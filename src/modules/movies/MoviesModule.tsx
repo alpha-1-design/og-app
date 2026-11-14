@@ -254,7 +254,7 @@ export function MoviesModule({
               </select>
             </label>
           </div>
-          <div role="group" aria-label="Filter movies by watch status" className="no-scrollbar mb-3 flex gap-2 overflow-x-auto pb-1">
+          <div role="group" aria-label="Filter movies by watch status" className="mb-3 flex flex-wrap gap-2 pb-1">
             {([
               ['all', 'All'],
               ['progress', 'In progress'],
@@ -285,7 +285,7 @@ export function MoviesModule({
             </div>
           )}
           {genres.length > 0 && (
-            <div role="group" aria-label="Filter movies by genre" className="flex gap-2 overflow-x-auto pb-1">
+            <div role="group" aria-label="Filter movies by genre" className="flex flex-wrap gap-2 pb-1">
               {[['', 'All genres'], ...genres.map((value) => [value, value])].map(([value, label]) => (
                 <button
                   key={value || 'all'}

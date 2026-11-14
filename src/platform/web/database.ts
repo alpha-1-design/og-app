@@ -2,6 +2,9 @@ import type { DatabaseApi } from '../index';
 
 const DB_NAME = 'og';
 
+const BLOCKED_MESSAGE =
+  'The library is open in another tab or window. Close the other OG tabs and try again.';
+
 function open(version?: number, create: string[] = []): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, version);
@@ -11,8 +14,15 @@ function open(version?: number, create: string[] = []): Promise<IDBDatabase> {
         if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: 'id' });
       }
     };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      // Never hold an upgrade hostage: release the connection when another
+      // instance needs a newer schema, otherwise the app hangs on startup.
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
+    request.onblocked = () => reject(new Error(BLOCKED_MESSAGE));
+    request.onerror = () => reject(request.error ?? new Error('Could not open the library database.'));
   });
 }
 
@@ -37,16 +47,19 @@ export class WebDatabase implements DatabaseApi {
 
   async #ensure(store: string): Promise<IDBDatabase> {
     let db = this.#db;
-    if (!db) {
-      db = await open(undefined, [store]);
+    if (!db || !db.objectStoreNames.contains(store)) {
+      db?.close();
+      this.#db = null;
+      // Upgrade in one step to the next version that carries this store, and
+      // leave the previous connection closed so the upgrade cannot block itself.
+      const version = db ? db.version + 1 : undefined;
+      db = await open(version, [store]).catch((error: unknown) => {
+        this.#db = null;
+        throw error;
+      });
       this.#db = db;
     }
-    if (db.objectStoreNames.contains(store)) return db;
-    const version = db.version + 1;
-    db.close();
-    const upgraded = await open(version, [store]);
-    this.#db = upgraded;
-    return upgraded;
+    return db;
   }
 
   #serialize<T>(task: () => Promise<T>): Promise<T> {

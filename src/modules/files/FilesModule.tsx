@@ -509,7 +509,7 @@ export function FilesModule({
         <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 id="files-title" className="text-2xl font-semibold tracking-tight">Files</h1>
+              <h1 id="files-title" className="sr-only">Files</h1>
               <p className="mt-1 text-sm text-[var(--muted)]">
                 {onScanDevice
                   ? 'From Android media you authorize and folders you choose. Some system locations may be unavailable.'
@@ -591,7 +591,7 @@ export function FilesModule({
               />
               {query && <button type="button" aria-label="Clear title filter" onClick={() => setQuery('')} className="flex h-9 w-9 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--hover)]"><X aria-hidden size={15} /></button>}
             </div>
-            <div role="group" aria-label="Filter files" className="flex gap-2 overflow-x-auto pb-1 sm:pb-0">
+            <div role="group" aria-label="Filter files" className="flex flex-wrap gap-2 pb-1 sm:pb-0">
               {FILTERS.map(({ id, label }) => (
                 <button
                   key={id}

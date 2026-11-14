@@ -153,7 +153,7 @@ export function NotesList({
               }}
               placeholder="Search notes… #tag · @todo · is:pinned"
               aria-label="Search notes"
-              className="w-full rounded-[var(--r-md)] border border-[var(--og-border)] bg-[var(--og-surface)] py-2 pl-9 pr-14 text-sm text-[var(--og-text)] outline-none placeholder:text-[var(--og-muted-2)] focus:border-[var(--og-accent)]"
+              className="w-full rounded-[var(--r-md)] border border-[var(--og-border)] bg-[var(--og-surface)] py-2 pl-9 pr-9 text-sm text-[var(--og-text)] outline-none placeholder:text-[var(--og-muted-2)] focus:border-[var(--og-accent)] sm:pr-14"
             />
             {query ? (
               <button
@@ -165,7 +165,7 @@ export function NotesList({
                 <X size={14} />
               </button>
             ) : (
-              <kbd className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded border border-[var(--og-border)] bg-[var(--og-surface-2)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--og-muted-2)]">
+              <kbd className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded border border-[var(--og-border)] bg-[var(--og-surface-2)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--og-muted-2)] sm:block">
                 ⌘K
               </kbd>
             )}

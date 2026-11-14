@@ -44,7 +44,7 @@ export function ProfileDialog({ profile, saving, error, onSave, onLogout, onOpen
             <ProfileAvatar avatarId={avatarId} size="lg" />
             <div className="min-w-0">
               <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-[var(--muted-2)]">This device</p>
-              <h2 id="profile-title" className="truncate text-lg font-semibold">
+              <h2 id="profile-title" className="text-lg font-semibold leading-tight">
                 {profile.displayName || 'Your profile'}
               </h2>
             </div>

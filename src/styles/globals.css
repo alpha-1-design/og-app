@@ -1,6 +1,16 @@
 @import 'tailwindcss';
 @import './tokens.css';
 
+/* The shell owns the frame, so native scrollbars would double the chrome and
+   clip the rounded edges on touch devices. Scrolling still works normally. */
+* {
+  scrollbar-width: none;
+}
+
+*::-webkit-scrollbar {
+  display: none;
+}
+
 /* Theme tokens resolve to the runtime CSS vars, so `bg-surface`,
    `text-muted`, `rounded-lg` … follow [data-theme] without a rebuild. */
 @theme inline {

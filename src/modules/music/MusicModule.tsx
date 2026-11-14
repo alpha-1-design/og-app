@@ -194,7 +194,7 @@ export function MusicModule({
               </select>
             </label>
           </div>
-          <div role="group" aria-label="Smart playlists" className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
+          <div role="group" aria-label="Smart playlists" className="flex flex-wrap gap-2 pb-1">
             {SMART_PLAYLISTS.map((playlist) => (
               <button
                 key={playlist.id}
@@ -208,7 +208,7 @@ export function MusicModule({
             ))}
           </div>
           {genres.length > 0 && (
-            <div role="group" aria-label="Filter music by genre" className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
+            <div role="group" aria-label="Filter music by genre" className="flex flex-wrap gap-2 pb-1">
               {[['', 'All genres'], ...genres.map((value) => [value, value])].map(([value, label]) => (
                 <button
                   key={value || 'all'}

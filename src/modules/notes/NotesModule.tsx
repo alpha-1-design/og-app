@@ -78,6 +78,7 @@ export function NotesModule({ dataSource, initialNoteId, className }: NotesModul
   } = notes;
 
   const [selectedId, setSelectedId] = useState<string | null>(initialNoteId ?? null);
+  const [sketchNoteId, setSketchNoteId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<NoteSort>('edited');
   const [filter, setFilter] = useState<'all' | 'trash'>('all');
@@ -247,6 +248,7 @@ export function NotesModule({ dataSource, initialNoteId, className }: NotesModul
     setTagFilter(null);
     setSelection(new Set());
     setSelectedId(note.id);
+    setSketchNoteId(note.id);
   }, [createNote]);
 
   const handleClearSearch = useCallback(() => {
@@ -572,6 +574,7 @@ export function NotesModule({ dataSource, initialNoteId, className }: NotesModul
               key={selectedItem.id}
               item={selectedItem}
               allTags={allTags}
+              startInSketch={sketchNoteId === selectedItem.id}
               saving={saving}
               savedAt={savedAt}
               focusMode={focusMode}

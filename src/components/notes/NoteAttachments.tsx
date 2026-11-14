@@ -1,4 +1,5 @@
 import { clsx } from 'clsx';
+import { describeRecorderFailure, ensureMicrophoneAccess } from '../../services/microphone';
 import { Camera, Mic, Square, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import {
@@ -72,14 +73,21 @@ export function NoteAttachments({ attachments, onChange }: NoteAttachmentsProps)
   };
 
   const startRecording = async () => {
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setError(UNSUPPORTED);
+    setError(null);
+    const access = await ensureMicrophoneAccess();
+    if (!access.ok) {
+      setError(access.message ?? UNSUPPORTED);
       return;
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
-      const recorder = new MediaRecorder(stream);
+      const preferred = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'];
+      const mimeType = preferred.find((type) => MediaRecorder.isTypeSupported?.(type));
+      const recorder = new MediaRecorder(stream, {
+        ...(mimeType ? { mimeType } : {}),
+        audioBitsPerSecond: 32000,
+      });
       recorderRef.current = recorder;
       const chunks: Blob[] = [];
       recorder.ondataavailable = (event) => {
@@ -96,12 +104,15 @@ export function NoteAttachments({ attachments, onChange }: NoteAttachmentsProps)
           .then((dataUrl) => add(makeAttachment('audio', mime, dataUrl)))
           .catch(() => setError('Could not save that voice note'));
       };
-      setError(null);
       setSeconds(0);
       recorder.start();
       setRecording(true);
-    } catch {
-      setError('Microphone access was denied');
+    } catch (cause) {
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+      recorderRef.current = null;
+      setRecording(false);
+      setError(describeRecorderFailure(cause));
     }
   };
 
@@ -146,12 +157,13 @@ export function NoteAttachments({ attachments, onChange }: NoteAttachmentsProps)
         ) : (
           <span className="text-xs text-[var(--og-muted)]">{UNSUPPORTED}</span>
         )}
-        {error && (
-          <span role="alert" className="text-xs text-[var(--og-danger)]">
-            {error}
-          </span>
-        )}
       </div>
+
+      {error && (
+        <p role="alert" className="rounded-[var(--r-sm)] bg-[var(--og-danger-soft,var(--og-surface-2))] px-2.5 py-2 text-xs leading-relaxed text-[var(--og-danger)]">
+          {error}
+        </p>
+      )}
 
       {attachments.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">

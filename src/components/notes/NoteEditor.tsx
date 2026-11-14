@@ -123,6 +123,8 @@ interface NoteEditorProps {
   onBack: () => void;
   drawing?: Stroke[];
   onChangeDrawing?: (strokes: Stroke[]) => void;
+  /** Opened straight into the sketch surface, used by "New sketch". */
+  startInSketch?: boolean;
 }
 
 function formatTime(ts: number): string {
@@ -183,6 +185,7 @@ export function NoteEditor({
   onBack,
   drawing = [],
   onChangeDrawing,
+  startInSketch = false,
 }: NoteEditorProps) {
   const [text, setText] = useState(() => {
     const body = item.metadata.body;
@@ -199,7 +202,7 @@ export function NoteEditor({
   const [findActive, setFindActive] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [themeOpen, setThemeOpen] = useState(false);
-  const [sketchOpen, setSketchOpen] = useState(false);
+  const [sketchOpen, setSketchOpen] = useState(() => Boolean(startInSketch) && Boolean(onChangeDrawing));
   const [reminderOpen, setReminderOpen] = useState(false);
   const [reminderInput, setReminderInput] = useState('');
   const [tagInput, setTagInput] = useState('');
