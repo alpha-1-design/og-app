@@ -1,0 +1,163 @@
+package com.og.library;
+
+import android.content.Intent;
+import android.net.Uri;
+
+import androidx.activity.result.ActivityResult;
+
+import com.getcapacitor.JSArray;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
+import com.getcapacitor.annotation.CapacitorPlugin;
+
+@CapacitorPlugin(name = "NativeMediaPlayer")
+public class NativeMediaPlayerPlugin extends Plugin implements MediaPlaybackEventHub.Listener {
+    private boolean playerActive;
+    private String activeUri;
+
+    @PluginMethod
+    public void open(PluginCall call) {
+        String uriValue = call.getString("uri");
+        Uri uri = uriValue == null ? null : Uri.parse(uriValue);
+        if (uri == null || !"content".equals(uri.getScheme()) || uri.getAuthority() == null) {
+            call.reject("Android playback requires a readable content:// media URI.");
+            return;
+        }
+        if (playerActive) {
+            call.reject("The native media player is already open.");
+            return;
+        }
+
+        playerActive = true;
+        activeUri = uriValue;
+        MediaPlaybackEventHub.setListener(this);
+        Intent intent = new Intent(getContext(), NativeMediaPlayerActivity.class);
+        intent.setData(uri);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        intent.putExtra(NativeMediaPlayerActivity.EXTRA_TITLE, call.getData().optString("title", "Now playing"));
+        intent.putExtra(NativeMediaPlayerActivity.EXTRA_START_POSITION_MS, Math.max(0, call.getData().optLong("startPositionMs", 0)));
+        try {
+            startActivityForResult(call, intent, "playerResult");
+        } catch (RuntimeException exception) {
+            playerActive = false;
+            activeUri = null;
+            MediaPlaybackEventHub.clearListener(this);
+            call.reject("The Android media player could not be opened.", exception);
+        }
+    }
+
+    @ActivityCallback
+    private void playerResult(PluginCall call, ActivityResult result) {
+        playerActive = false;
+        MediaPlaybackEventHub.clearListener(this);
+        JSObject response = new JSObject();
+        String resultUri = result.getData() == null
+            ? activeUri
+            : result.getData().getStringExtra(NativeMediaPlayerActivity.EXTRA_URI);
+        response.put("uri", resultUri == null ? "" : resultUri);
+        if (result.getData() != null) {
+            response.put("positionMs", result.getData().getLongExtra(NativeMediaPlayerActivity.EXTRA_POSITION_MS, 0));
+            response.put("durationMs", result.getData().getLongExtra(NativeMediaPlayerActivity.EXTRA_DURATION_MS, 0));
+        } else {
+            response.put("positionMs", 0);
+            response.put("durationMs", 0);
+        }
+        activeUri = null;
+        call.resolve(response);
+    }
+
+    @Override
+    public void onPlaybackPosition(String uri, long positionMs, long durationMs, boolean isPlaying) {
+        JSObject event = new JSObject();
+        event.put("uri", uri);
+        event.put("positionMs", positionMs);
+        event.put("durationMs", durationMs);
+        event.put("isPlaying", isPlaying);
+        notifyListeners("position", event);
+    }
+
+    @Override
+    public void onPlaybackState(String uri, String state) {
+        JSObject event = new JSObject();
+        event.put("uri", uri);
+        event.put("state", state);
+        notifyListeners("state", event);
+    }
+
+    @Override
+    public void onPlaybackAction(String action) {
+        JSObject event = new JSObject();
+        event.put("action", action);
+        notifyListeners("state", event);
+    }
+
+    private void dispatch(PluginCall call, String action, double argument) {
+        if (NativeMediaPlayerActivity.command(action, argument)) {
+            call.resolve();
+        } else {
+            call.reject("No active playback session.");
+        }
+    }
+
+    @PluginMethod
+    public void toggle(PluginCall call) {
+        dispatch(call, "toggle", 0);
+    }
+
+    @PluginMethod
+    public void play(PluginCall call) {
+        dispatch(call, "play", 0);
+    }
+
+    @PluginMethod
+    public void pause(PluginCall call) {
+        dispatch(call, "pause", 0);
+    }
+
+    @PluginMethod
+    public void seekTo(PluginCall call) {
+        dispatch(call, "seekTo", Math.max(0, call.getDouble("positionMs", 0.0)));
+    }
+
+    @PluginMethod
+    public void setSpeed(PluginCall call) {
+        double speed = call.getDouble("speed", 1.0);
+        dispatch(call, "setSpeed", Math.min(4.0, Math.max(0.25, speed)));
+    }
+
+    @PluginMethod
+    public void listTracks(PluginCall call) {
+        JSArray tracks = new JSArray();
+        for (String[] track : NativeMediaPlayerActivity.describeActiveTracks()) {
+            JSObject entry = new JSObject();
+            entry.put("type", track[0]);
+            entry.put("groupId", track[1]);
+            entry.put("label", track[2]);
+            entry.put("selected", Boolean.parseBoolean(track[3]));
+            entry.put("trackIndex", Integer.parseInt(track[4]));
+            tracks.put(entry);
+        }
+        JSObject result = new JSObject();
+        result.put("tracks", tracks);
+        call.resolve(result);
+    }
+
+    @PluginMethod
+    public void selectTrack(PluginCall call) {
+        String type = call.getString("type");
+        String groupId = call.getString("groupId");
+        Integer trackIndex = call.getInt("trackIndex");
+        if (type == null || groupId == null || trackIndex == null) {
+            call.reject("type, groupId and trackIndex are required.");
+            return;
+        }
+        if (!NativeMediaPlayerActivity.selectActiveTrack(type, groupId, trackIndex)) {
+            call.reject("That track could not be selected on this media session.");
+            return;
+        }
+        call.resolve();
+    }
+}

@@ -1,0 +1,354 @@
+import { useMemo, useState } from 'react';
+import { Disc3, Music2, Play, Search } from 'lucide-react';
+import { useStore, type StoreApi } from 'zustand';
+import type { OgItem } from '../../types/OgItem';
+import { MediaArtwork } from '../media/MediaArtwork';
+import { MediaItemDetail } from '../media/MediaItemDetail';
+import { formatMediaTime, mediaDuration, metadataList, metadataText } from '../media/metadata';
+import { SMART_PLAYLISTS, type SmartPlaylistId } from '../../services/smartPlaylists';
+import { trackQuality } from '../../services/trackQuality';
+import { MediaOrganizationBar } from '../media/MediaOrganizationBar';
+import { useMediaOrganizations } from '../media/useMediaOrganizations';
+import { useMediaOrganizationStore, type MediaOrganizationState } from '../../store/useMediaOrganizationStore';
+import { useLibraryStore } from '../../store/useLibraryStore';
+
+type MusicSort = 'recent' | 'title' | 'artist' | 'album' | 'duration';
+
+export interface MusicModuleProps {
+  items: OgItem[];
+  loading?: boolean;
+  error?: string;
+  onRetry?: () => void;
+  onSelect?: (item: OgItem) => void;
+  onPlay?: (item: OgItem) => void;
+  onScanDevice?: () => Promise<number>;
+  organizationStore?: StoreApi<MediaOrganizationState>;
+  onUpdateItem?: (item: OgItem) => Promise<void>;
+}
+
+function visibleAudio(items: OgItem[]): OgItem[] {
+  return items.filter((item) => item.kind === 'audio' && !item.flags.hidden && !item.flags.vault);
+}
+
+function compareTracks(a: OgItem, b: OgItem, sort: MusicSort): number {
+  if (sort === 'recent') return b.createdAt - a.createdAt || a.title.localeCompare(b.title);
+  if (sort === 'duration') return (mediaDuration(b) ?? 0) - (mediaDuration(a) ?? 0) || a.title.localeCompare(b.title);
+  const keys = sort === 'artist' ? ['artist', 'artists'] : sort === 'album' ? ['album', 'albumTitle'] : [];
+  return (keys.length ? metadataText(a, ...keys) ?? '' : a.title).localeCompare(keys.length ? metadataText(b, ...keys) ?? '' : b.title)
+    || a.title.localeCompare(b.title);
+}
+
+function albumKey(item: OgItem): string {
+  return `${metadataText(item, 'artist', 'artists') ?? 'Unknown artist'}\u0000${metadataText(item, 'album', 'albumTitle') ?? 'Singles'}`;
+}
+
+export function MusicModule({
+  items,
+  loading = false,
+  error,
+  onRetry,
+  onSelect,
+  onPlay,
+  onScanDevice,
+  organizationStore = useMediaOrganizationStore,
+  onUpdateItem,
+}: MusicModuleProps) {
+  const [query, setQuery] = useState('');
+  const [genre, setGenre] = useState('');
+  const [smart, setSmart] = useState<SmartPlaylistId | ''>('');
+  const [organizationId, setOrganizationId] = useState('');
+  const [sort, setSort] = useState<MusicSort>('recent');
+  const [selected, setSelected] = useState<OgItem | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const [scanCount, setScanCount] = useState<number | null>(null);
+  const [scanError, setScanError] = useState<string | null>(null);
+  const [itemSaveError, setItemSaveError] = useState<string | null>(null);
+  const { organizations, create: createOrganization, remove: removeOrganization } = useMediaOrganizations(organizationStore);
+  const organizationError = useStore(organizationStore, (state) => state.error);
+  const audio = useMemo(() => visibleAudio(items), [items]);
+  const genres = useMemo(
+    () => [...new Set(audio.flatMap((item) => metadataList(item, 'genres', 'genre')))].sort((a, b) => a.localeCompare(b)),
+    [audio],
+  );
+  const smartPick = SMART_PLAYLISTS.find((playlist) => playlist.id === smart);
+  const filtered = useMemo(() => {
+    const search = query.trim().toLocaleLowerCase();
+    const base = smartPick ? smartPick.pick(audio) : audio;
+    return base.filter((item) => {
+      const artist = metadataText(item, 'artist', 'artists') ?? '';
+      const album = metadataText(item, 'album', 'albumTitle') ?? '';
+      const itemGenres = metadataList(item, 'genres', 'genre');
+      return (!search || [item.title, artist, album, ...itemGenres, ...item.tags].some((value) => value.toLocaleLowerCase().includes(search)))
+        && (!genre || itemGenres.includes(genre))
+        && (!organizationId || item.organizationIds?.includes(organizationId));
+    }).sort((a, b) => compareTracks(a, b, sort));
+  }, [audio, genre, organizationId, query, sort, smartPick]);
+  const groups = useMemo(() => {
+    const map = new Map<string, OgItem[]>();
+    filtered.forEach((item) => map.set(albumKey(item), [...(map.get(albumKey(item)) ?? []), item]));
+    return [...map.entries()].map(([key, tracks]) => {
+      const [artist, album] = key.split('\u0000');
+      return { key, artist, album, tracks };
+    }).sort((a, b) => {
+      if (sort === 'artist') return a.artist.localeCompare(b.artist) || a.album.localeCompare(b.album);
+      if (sort === 'album' || sort === 'title') return a.album.localeCompare(b.album) || a.artist.localeCompare(b.artist);
+      if (sort === 'duration') return (mediaDuration(b.tracks[0]) ?? 0) - (mediaDuration(a.tracks[0]) ?? 0);
+      return (b.tracks[0]?.createdAt ?? 0) - (a.tracks[0]?.createdAt ?? 0) || a.album.localeCompare(b.album);
+    });
+  }, [filtered, sort]);
+
+  const selectItem = (item: OgItem) => {
+    onSelect?.(item);
+    setSelected(item);
+  };
+  const clearFilters = () => {
+    setQuery('');
+    setGenre('');
+    setSmart('');
+    setOrganizationId('');
+  };
+  const updateItem = onUpdateItem ?? ((item: OgItem) => useLibraryStore.getState().upsertItem(item));
+  const assignOrganization = async (item: OgItem, id: string, assigned: boolean) => {
+    const organizationIds = new Set(item.organizationIds ?? []);
+    if (assigned) organizationIds.add(id);
+    else organizationIds.delete(id);
+    const updated = { ...item, organizationIds: [...organizationIds] };
+    setSelected(updated);
+    setItemSaveError(null);
+    try {
+      await updateItem(updated);
+    } catch (error) {
+      setSelected(item);
+      setItemSaveError(error instanceof Error ? error.message : String(error));
+    }
+  };
+  const deleteOrganization = async (id: string) => {
+    await Promise.all(items.filter((item) => item.organizationIds?.includes(id)).map((item) =>
+      updateItem({ ...item, organizationIds: item.organizationIds?.filter((organizationId) => organizationId !== id) }),
+    ));
+    await removeOrganization(id);
+  };
+  const feature = groups[0]?.tracks[0];
+  const scanDevice = async () => {
+    if (!onScanDevice) return;
+    setScanning(true);
+    setScanError(null);
+    try {
+      setScanCount(await onScanDevice());
+    } catch (error) {
+      setScanError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setScanning(false);
+    }
+  };
+
+  return (
+    <section aria-labelledby="music-title" aria-busy={loading || scanning} className="flex h-full min-h-0 flex-col overflow-y-auto bg-[var(--bg)] text-[var(--text)]">
+      <header className="flex-none border-b border-[var(--border)] px-4 py-5 sm:px-6">
+        <div className="mx-auto w-full max-w-6xl">
+          <div className="mb-4 flex items-center gap-3">
+            <Disc3 aria-hidden="true" size={24} className="text-[var(--accent-music)]" />
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wide text-[var(--accent-music)]">Library</p>
+              <h1 id="music-title" className="text-2xl font-semibold tracking-tight">Music</h1>
+            </div>
+            <div className="mb-4 grid grid-cols-[minmax(0,1fr)_auto] items-end gap-3">
+              <div className="min-w-0">
+                <p className="text-sm text-[var(--muted)]">A home for every indexed audio file</p>
+                <p className="mt-1 text-xs text-[var(--muted-2)]">{audio.length} {audio.length === 1 ? 'track' : 'tracks'} · Stored on this device</p>
+              </div>
+              {feature && (
+                <button type="button" onClick={() => selectItem(feature)} aria-label={`View featured album ${metadataText(feature, 'album', 'albumTitle') ?? feature.title}`} className="relative h-16 w-16 overflow-hidden rounded-lg shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-music)]">
+                  <MediaArtwork item={feature} />
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="mb-4 flex flex-col gap-3 sm:flex-row">
+            <label className="flex min-h-12 min-w-0 flex-1 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3">
+              <Search aria-hidden="true" size={17} className="shrink-0 text-[var(--muted)]" />
+              <span className="sr-only">Search music</span>
+              <input
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Search songs, artists, albums"
+                className="h-11 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-[var(--muted-2)]"
+              />
+            </label>
+            <label className="flex min-h-12 items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--muted)]">
+              <span>Sort</span>
+              <select aria-label="Sort music" value={sort} onChange={(event) => setSort(event.target.value as MusicSort)} className="min-h-10 bg-transparent text-[var(--text)]">
+                <option value="recent">Recently added</option>
+                <option value="title">Title</option>
+                <option value="artist">Artist</option>
+                <option value="album">Album</option>
+                <option value="duration">Longest</option>
+              </select>
+            </label>
+          </div>
+          <div role="group" aria-label="Smart playlists" className="flex gap-2 overflow-x-auto pb-1">
+            {SMART_PLAYLISTS.map((playlist) => (
+              <button
+                key={playlist.id}
+                type="button"
+                aria-pressed={smart === playlist.id}
+                onClick={() => setSmart(smart === playlist.id ? '' : playlist.id)}
+                className={`min-h-11 shrink-0 rounded-full border px-3 text-sm ${smart === playlist.id ? 'border-[var(--accent-music)] bg-[var(--accent-music-soft)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)]'}`}
+              >
+                {playlist.label}
+              </button>
+            ))}
+          </div>
+          {genres.length > 0 && (
+            <div role="group" aria-label="Filter music by genre" className="flex gap-2 overflow-x-auto pb-1">
+              {[['', 'All genres'], ...genres.map((value) => [value, value])].map(([value, label]) => (
+                <button
+                  key={value || 'all'}
+                  type="button"
+                  aria-pressed={genre === value}
+                  onClick={() => setGenre(value)}
+                  className={`min-h-11 shrink-0 rounded-full border px-3 text-sm ${genre === value ? 'border-[var(--accent-music)] bg-[var(--accent-music-soft)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)]'}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+          <MediaOrganizationBar
+            organizations={organizations}
+            activeId={organizationId}
+            onSelect={setOrganizationId}
+            onCreate={createOrganization}
+            onRemove={deleteOrganization}
+          />
+          {organizationError && <p role="status" className="mt-2 text-xs text-[var(--danger)]">{organizationError}</p>}
+        </div>
+      </header>
+
+      <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 pb-[calc(var(--space-16)+var(--safe-area-bottom))] sm:px-6">
+        {loading ? (
+          <div role="status" aria-label="Loading music" className="space-y-5">
+            <span className="sr-only">Loading music…</span>
+            {[0, 1, 2].map((group) => (
+              <div key={group} aria-hidden="true" className="space-y-3">
+                <div className="h-5 w-36 animate-pulse rounded bg-[var(--surface-2)]" />
+                {[0, 1, 2].map((row) => <div key={row} className="h-16 animate-pulse rounded-xl bg-[var(--surface)]" />)}
+              </div>
+            ))}
+          </div>
+        ) : error ? (
+          <div role="alert" className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-5 py-10 text-center">
+            <Music2 aria-hidden="true" size={28} className="mx-auto mb-3 text-[var(--accent-music)]" />
+            <h2 className="font-semibold">Music couldn’t be loaded</h2>
+            <p className="mt-2 text-sm text-[var(--muted)]">{error}</p>
+            {onRetry && <button type="button" onClick={onRetry} className="mt-4 min-h-12 rounded-lg bg-[var(--accent-ink)] px-5 text-sm font-semibold text-[var(--bg)]">Try again</button>}
+          </div>
+        ) : audio.length === 0 ? (
+          <div className="flex min-h-72 flex-col items-center justify-center overflow-hidden rounded-2xl bg-[var(--surface)] px-5 py-8 text-center">
+            <div aria-hidden="true" className="relative mb-5 h-32 w-40">
+              <div className="absolute left-1 top-4 h-24 w-24 rotate-[-12deg] rounded-xl bg-[var(--accent-music-soft)] shadow-sm" />
+              <div className="absolute right-0 top-0 flex h-28 w-28 rotate-[8deg] items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface-2)] shadow-md">
+                <Disc3 size={48} strokeWidth={1.2} className="text-[var(--accent-music)]" />
+              </div>
+            </div>
+            <h2 className="text-base font-semibold">No music yet</h2>
+            <p className="mt-2 max-w-sm text-sm text-[var(--muted)]">
+              {onScanDevice ? 'Scan this device to find your music.' : 'Device scanning is available in the Android app.'}
+            </p>
+            {onScanDevice && <button type="button" onClick={() => void scanDevice()} disabled={scanning} className="mt-5 min-h-12 rounded-lg bg-[var(--accent-ink)] px-5 text-sm font-semibold text-[var(--bg)] disabled:opacity-60">{scanning ? 'Scanning…' : 'Scan device'}</button>}
+            {scanning && <p role="status" className="mt-3 text-sm text-[var(--muted)]">Scanning device files…</p>}
+            {!scanning && scanError && <p role="alert" className="mt-3 text-sm text-[var(--danger)]">{scanError}</p>}
+            {!scanning && !scanError && scanCount !== null && <p className="mt-3 text-sm text-[var(--muted)]">Found {scanCount} device files.</p>}
+          </div>
+        ) : filtered.length === 0 ? (
+          <div role="status" className="flex min-h-48 flex-col items-center justify-center text-center">
+            <h2 className="font-semibold">No music matches those filters</h2>
+            <p className="mt-2 text-sm text-[var(--muted)]">Try a different search or clear the selected genre.</p>
+            <button type="button" onClick={clearFilters} className="mt-4 min-h-12 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 text-sm font-medium hover:bg-[var(--hover)]">Clear search and filters</button>
+          </div>
+        ) : (
+          <div className="space-y-7">
+            {groups.length > 0 && (
+              <section aria-label="Featured album" className="relative isolate overflow-hidden rounded-2xl bg-[var(--surface-2)] p-4 sm:p-6">
+                <div aria-hidden="true" className="absolute inset-0 -z-10 opacity-20">
+                  <MediaArtwork item={groups[0].tracks[0]} />
+                </div>
+                <div className="absolute inset-0 -z-10 bg-gradient-to-r from-[var(--bg)] via-[var(--bg)]/85 to-[var(--bg)]/35" />
+                <div className="flex items-center gap-4">
+                  <div className="h-24 w-24 shrink-0 overflow-hidden rounded-xl shadow-lg sm:h-32 sm:w-32">
+                    <MediaArtwork item={groups[0].tracks[0]} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-[var(--accent-music)]">In your library</p>
+                    <h2 className="mt-1 truncate text-xl font-semibold sm:text-2xl">{groups[0].album}</h2>
+                    <p className="truncate text-sm text-[var(--muted)]">{groups[0].artist} · {groups[0].tracks.length} {groups[0].tracks.length === 1 ? 'track' : 'tracks'}</p>
+                    <button type="button" onClick={() => selectItem(groups[0].tracks[0])} className="mt-3 min-h-11 rounded-lg border border-[var(--border-2)] px-4 text-sm font-medium hover:bg-[var(--hover)]">
+                      Explore album
+                    </button>
+                  </div>
+                </div>
+              </section>
+            )}
+            {!onPlay && <p className="text-xs text-[var(--muted)]">Playback is unavailable until a player is connected.</p>}
+            {groups.map((group, groupIndex) => (
+              <section key={group.key} aria-labelledby={`music-group-${groupIndex}`}>
+                <div className="mb-2 flex items-baseline justify-between gap-3">
+                  <div className="min-w-0">
+                    <h2 id={`music-group-${groupIndex}`} className="truncate text-base font-semibold">{group.album}</h2>
+                    <p className="truncate text-xs text-[var(--muted)]">{group.artist}</p>
+                  </div>
+                  <span className="shrink-0 text-xs tabular-nums text-[var(--muted)]">{group.tracks.length} {group.tracks.length === 1 ? 'track' : 'tracks'}</span>
+                </div>
+                <ul className="divide-y divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+                  {group.tracks.map((item, index) => {
+                    const duration = mediaDuration(item);
+                    return (
+                      <li key={item.id} className="flex min-h-16 items-center gap-3 px-3 py-2">
+                        <span aria-hidden="true" className="w-5 shrink-0 text-center font-mono text-xs tabular-nums text-[var(--muted)]">{index + 1}</span>
+                        <button type="button" onClick={() => selectItem(item)} aria-label={`View details for ${item.title}`} className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-left focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--accent-music)]">
+                          <span className="h-11 w-11 shrink-0">
+                            <MediaArtwork item={item} />
+                          </span>
+                          <span className="min-w-0">
+                            <span className="block truncate text-sm font-medium">{item.title}</span>
+                            <span className="block truncate text-xs text-[var(--muted)]">
+                              {metadataText(item, 'artist', 'artists') ?? group.artist}
+                              {metadataList(item, 'genres', 'genre')[0] ? ` · ${metadataList(item, 'genres', 'genre')[0]}` : ''}
+                            </span>
+                            {(() => {
+                              const quality = trackQuality(item);
+                              if (!quality.lossless && !quality.hiRes) return null;
+                              return (
+                                <span className="mt-0.5 inline-flex gap-1 align-middle">
+                                  {quality.lossless && <span className="rounded bg-[var(--surface-2)] px-1 text-[10px] font-medium">Lossless</span>}
+                                  {quality.hiRes && <span className="rounded bg-[var(--surface-2)] px-1 text-[10px] font-medium">Hi-Res</span>}
+                                </span>
+                              );
+                            })()}
+                          </span>
+                        </button>
+                        <span className="hidden shrink-0 font-mono text-xs tabular-nums text-[var(--muted)] sm:block">{duration === undefined ? '—' : formatMediaTime(duration)}</span>
+                        <button
+                          type="button"
+                          onClick={() => onPlay?.(item)}
+                          disabled={!onPlay}
+                          aria-label={onPlay ? `Play ${item.title}` : `Playback unavailable for ${item.title}`}
+                          className="flex min-h-12 min-w-12 items-center justify-center rounded-lg text-[var(--accent-music)] disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <Play aria-hidden="true" size={17} fill="currentColor" />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {selected && <MediaItemDetail item={selected} kind="audio" onClose={() => setSelected(null)} onPlay={onPlay} organizations={organizations} organizationError={itemSaveError} onOrganizationChange={(item, id, assigned) => void assignOrganization(item, id, assigned)} />}
+    </section>
+  );
+}

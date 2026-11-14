@@ -1,0 +1,182 @@
+@import 'tailwindcss';
+@import './tokens.css';
+
+/* Theme tokens resolve to the runtime CSS vars, so `bg-surface`,
+   `text-muted`, `rounded-lg` … follow [data-theme] without a rebuild. */
+@theme inline {
+  /* ---- color ---- */
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-card: var(--card);
+  --color-text: var(--text);
+  --color-text-2: var(--text-2);
+  --color-muted: var(--muted);
+  --color-muted-2: var(--muted-2);
+  --color-border: var(--border);
+  --color-border-2: var(--border-2);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-glow: var(--accent-glow);
+  --color-hover: var(--hover);
+  --color-selected: var(--selected);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-success-soft: var(--success-soft);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger-soft: var(--danger-soft);
+  --color-scrim: var(--scrim);
+  --color-glass-bg: var(--glass-bg);
+  --color-glass-bg-strong: var(--glass-bg-strong);
+  --color-glass-border: var(--glass-border);
+  --color-accent-notes: var(--accent-notes);
+  --color-accent-files: var(--accent-files);
+  --color-accent-music: var(--accent-music);
+  --color-accent-movies: var(--accent-movies);
+  --color-accent-photos: var(--accent-photos);
+  --color-accent-notes-soft: var(--accent-notes-soft);
+  --color-accent-files-soft: var(--accent-files-soft);
+  --color-accent-music-soft: var(--accent-music-soft);
+  --color-accent-movies-soft: var(--accent-movies-soft);
+  --color-accent-photos-soft: var(--accent-photos-soft);
+
+  /* ---- type ---- */
+  --font-sans: var(--font-ui);
+  --font-serif: var(--font-serif);
+  --font-mono: var(--font-mono);
+
+  --text-xs: var(--text-xs);
+  --text-sm: var(--text-sm);
+  --text-base: var(--text-base);
+  --text-md: var(--text-md);
+  --text-lg: var(--text-lg);
+  --text-xl: var(--text-xl);
+  --text-2xl: var(--text-2xl);
+  --text-display: var(--text-display);
+
+  --leading-xs: var(--leading-xs);
+  --leading-sm: var(--leading-sm);
+  --leading-base: var(--leading-base);
+  --leading-md: var(--leading-md);
+  --leading-lg: var(--leading-lg);
+  --leading-xl: var(--leading-xl);
+  --leading-2xl: var(--leading-2xl);
+  --leading-display: var(--leading-display);
+
+  --tracking-tight: var(--tracking-tight);
+  --tracking-snug: var(--tracking-snug);
+  --tracking-base: var(--tracking-base);
+  --tracking-wide: var(--tracking-wide);
+  --tracking-normal: var(--tracking-normal);
+
+  /* ---- radius ---- */
+  --radius-sm: var(--r-sm);
+  --radius-md: var(--r-md);
+  --radius-lg: var(--r-lg);
+  --radius-xl: var(--r-xl);
+  --radius-full: var(--r-full);
+
+  /* ---- spacing ---- */
+  --spacing: var(--space-unit);
+
+  /* ---- motion ---- */
+  --ease-fast-effects: var(--ease-fast-effects);
+  --ease-default-effects: var(--ease-default-effects);
+  --ease-slow-effects: var(--ease-slow-effects);
+  --ease-fast-spatial: var(--ease-fast-spatial);
+  --ease-default-spatial: var(--ease-default-spatial);
+  --ease-slow-spatial: var(--ease-slow-spatial);
+
+  --duration-fast: var(--duration-fast);
+  --duration-default: var(--duration-default);
+  --duration-slow: var(--duration-slow);
+  --duration-fast-spatial: var(--duration-fast-spatial);
+  --duration-default-spatial: var(--duration-default-spatial);
+  --duration-slow-spatial: var(--duration-slow-spatial);
+
+  /* ---- window size classes ---- */
+  --breakpoint-sm: 600px;
+  --breakpoint-md: 840px;
+  --breakpoint-lg: 1200px;
+  --breakpoint-xl: 1600px;
+}
+
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-ui);
+    font-size: var(--text-base);
+    line-height: var(--leading-base);
+    letter-spacing: var(--tracking-base);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-variant-numeric: tabular-nums;
+    transition:
+      background-color var(--motion-slow-effects),
+      color var(--motion-slow-effects);
+  }
+
+  :focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
+  }
+
+  :focus:not(:focus-visible) {
+    outline: 0;
+  }
+
+  ::selection {
+    background: var(--selected);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast-effects: 0.001ms linear;
+    --motion-default-effects: 0.001ms linear;
+    --motion-slow-effects: 0.001ms linear;
+    --motion-fast-spatial: 0.001ms linear;
+    --motion-default-spatial: 0.001ms linear;
+    --motion-slow-spatial: 0.001ms linear;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass-bg: var(--surface);
+    --glass-bg-strong: var(--surface);
+    --glass-border: var(--border-2);
+    --glass-blur: 0px;
+    --glass-saturate: 1;
+  }
+}

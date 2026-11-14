@@ -1,0 +1,135 @@
+import { useCallback, useEffect, useState, type CSSProperties } from 'react';
+import { MODULES } from '../config/appModules';
+import { useOgStore, type Module } from '../store/useOgStore';
+import { useAuthStore } from '../store/useAuthStore';
+import { useProfileStore } from '../store/useProfileStore';
+import { ModuleView } from '../modules/ModuleView';
+import { PlayerSurface } from './player/PlayerSurface';
+import { ProfileAvatar } from './profile/ProfileAvatar';
+import { ProfileDialog } from './profile/ProfileDialog';
+
+const availableModules = MODULES.filter(({ id }) => ['home', 'notes', 'files', 'projects', 'music', 'movies'].includes(id));
+
+function Navigation({
+  currentModule,
+  onSelect,
+  className,
+  itemClassName = 'min-h-12 px-3 text-sm',
+  activeClassName = 'bg-accent-soft text-accent-ink',
+  style,
+}: {
+  currentModule: Module;
+  onSelect: (module: Module) => void;
+  className: string;
+  itemClassName?: string;
+  activeClassName?: string;
+  style?: CSSProperties;
+}) {
+  return (
+    <nav aria-label="Primary navigation" className={className} style={style}>
+      {availableModules.map((module) => (
+        <button
+          key={module.id}
+          type="button"
+          onClick={() => onSelect(module.id)}
+          aria-current={currentModule === module.id ? 'page' : undefined}
+          className={`flex items-center gap-3 rounded-xl font-medium transition-colors ${itemClassName} ${
+            currentModule === module.id
+              ? activeClassName
+              : 'text-muted hover:bg-hover hover:text-text'
+          }`}
+        >
+          {module.icon}
+          <span>{module.label}</span>
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+export function Shell() {
+  const currentModule = useOgStore((s) => s.currentModule);
+  const setModule = useOgStore((s) => s.setModule);
+  const currentLabel = MODULES.find(({ id }) => id === currentModule)?.label ?? 'Notes';
+  const [profileOpen, setProfileOpen] = useState(false);
+  const profile = useProfileStore((s) => s.profile);
+  const savingProfile = useProfileStore((s) => s.saving);
+  const profileError = useProfileStore((s) => s.error);
+  const loadProfile = useProfileStore((s) => s.load);
+  const saveProfile = useProfileStore((s) => s.save);
+
+  useEffect(() => {
+    void loadProfile().catch(() => undefined);
+  }, [loadProfile]);
+
+  const openProfile = useCallback(() => setProfileOpen(true), []);
+  const openSettings = useCallback(() => {
+    setProfileOpen(false);
+    setModule('settings');
+  }, [setModule]);
+  const logout = useCallback(() => {
+    setProfileOpen(false);
+    useAuthStore.getState().logout();
+  }, []);
+
+  return (
+    <div
+      className="flex h-full min-h-0 flex-col overflow-hidden bg-bg text-text md:flex-row"
+      style={{ paddingTop: 'var(--safe-area-inset-top, env(safe-area-inset-top, 0px))' }}
+    >
+      <header className="flex min-h-14 shrink-0 items-center justify-between border-b border-border px-4 md:hidden">
+        <h1 className="text-base font-semibold">{currentLabel}</h1>
+        <button
+          type="button"
+          onClick={openProfile}
+          aria-label="Open profile"
+          title="Open profile and settings"
+          className="flex size-11 items-center justify-center rounded-xl hover:bg-hover"
+        >
+          <ProfileAvatar avatarId={profile.avatarId} size="sm" />
+        </button>
+      </header>
+      <aside className="hidden w-60 shrink-0 flex-col border-r border-border bg-surface px-3 py-4 md:flex">
+        <div className="flex h-12 items-center px-3 text-lg font-semibold tracking-tight">oG</div>
+        <Navigation currentModule={currentModule} onSelect={setModule} className="mt-4 flex flex-col gap-1" />
+      </aside>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <header className="hidden min-h-14 shrink-0 items-center justify-between border-b border-border px-6 md:flex">
+          <h1 className="text-base font-semibold">{currentLabel}</h1>
+          <button
+            type="button"
+            onClick={openProfile}
+            aria-label="Open profile"
+            className="flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm text-muted hover:bg-hover hover:text-text"
+          >
+            <ProfileAvatar avatarId={profile.avatarId} size="sm" />
+            <span>{profile.displayName || 'Profile'}</span>
+          </button>
+        </header>
+        <main className="min-h-0 flex-1 overflow-hidden">
+          <ModuleView onOpenProfile={openProfile} />
+        </main>
+        <Navigation
+          currentModule={currentModule}
+          onSelect={setModule}
+          className="flex shrink-0 items-stretch gap-1 border-t border-border bg-surface px-2 pt-1 md:hidden"
+          itemClassName="min-h-14 flex-1 flex-col justify-center gap-1 px-1 py-2 text-xs"
+          activeClassName="text-accent-ink"
+          style={{ paddingBottom: 'var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))' }}
+        />
+      </div>
+      {profileOpen && (
+        <ProfileDialog
+          profile={profile}
+          saving={savingProfile}
+          error={profileError}
+          onSave={saveProfile}
+          onLogout={logout}
+          onOpenSettings={openSettings}
+          onClose={() => setProfileOpen(false)}
+        />
+      )}
+      <PlayerSurface />
+    </div>
+  );
+}

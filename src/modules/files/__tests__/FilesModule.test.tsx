@@ -1,0 +1,225 @@
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { OgItem } from '../../../types/OgItem';
+import { useLibraryStore } from '../../../store/useLibraryStore';
+
+const mocks = vi.hoisted(() => ({
+  platform: 'web' as 'web' | 'capacitor',
+  requestMediaDelete: vi.fn(async () => ({ deleted: false, ids: [] as string[] })),
+}));
+
+vi.mock('../../../platform/runtime', () => ({
+  getPlatform: () => ({ kind: mocks.platform }),
+}));
+
+vi.mock('../../../platform/capacitor/deviceScanner', () => ({
+  deviceScanner: { requestMediaDelete: mocks.requestMediaDelete },
+}));
+
+import { FilesModule } from '../FilesModule';
+
+let container: HTMLDivElement;
+let root: Root;
+
+function item(id: string, kind: OgItem['kind'] = 'document', options: Partial<OgItem> = {}): OgItem {
+  return {
+    id,
+    kind,
+    title: id,
+    mime: 'application/octet-stream',
+    size: 1024,
+    blobKey: null,
+    sourceDevice: 'test',
+    createdAt: 0,
+    modifiedAt: 0,
+    tags: [],
+    collections: [],
+    flags: { pinned: false, hidden: false, vault: false },
+    metadata: {},
+    ...options,
+  };
+}
+
+function mount(items: OgItem[], props: {
+  loading?: boolean;
+  onScanDevice?: () => Promise<number>;
+  onAddDocumentFolder?: () => Promise<number>;
+} = {}) {
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  act(() => root.render(<FilesModule items={items} {...props} />));
+}
+
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+  mocks.platform = 'web';
+  mocks.requestMediaDelete.mockClear();
+  vi.restoreAllMocks();
+});
+
+describe('FilesModule', () => {
+  it('shows loading and empty states, excluding notes, hidden files, and vault items', () => {
+    mount([item('A note', 'note'), item('Hidden', 'image', { flags: { pinned: false, hidden: true, vault: false } }), item('Vault', 'video', { flags: { pinned: false, hidden: false, vault: true } })], { loading: true });
+
+    expect(container.textContent).toContain('Loading files…');
+    expect(container.textContent).not.toContain('A note');
+    expect(container.querySelector('[aria-label="Hidden, Photo"]')).toBeNull();
+    expect(container.querySelector('[aria-label="Vault, Video"]')).toBeNull();
+
+    act(() => root.render(<FilesModule items={[]} />));
+    expect(container.textContent).toContain('No device files found');
+  });
+
+  it('filters by category and title, toggles layout, and opens a selected details view', () => {
+    mount([
+      item('Holiday photo', 'image', { mime: 'image/jpeg', tags: ['summer'] }),
+      item('Meeting audio', 'audio', { mime: 'audio/mpeg' }),
+      item('Trip notes', 'note'),
+    ]);
+
+    expect(container.querySelectorAll('ul > li')).toHaveLength(2);
+    act(() => [...container.querySelectorAll('button')].find((button) => button.textContent === 'Photos')?.click());
+    const titleFilter = container.querySelector<HTMLInputElement>('input[aria-label="Filter files by title"]')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(titleFilter, 'photo');
+      titleFilter.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(container.textContent).toContain('Holiday photo');
+    expect(container.textContent).not.toContain('Meeting audio');
+
+    act(() => container.querySelector<HTMLButtonElement>('button[aria-label="List view"]')?.click());
+    expect(container.querySelector<HTMLButtonElement>('button[aria-label="List view"]')?.getAttribute('aria-pressed')).toBe('true');
+    act(() => container.querySelector<HTMLButtonElement>('button[aria-label="Holiday photo, Photo"]')?.click());
+    expect(container.querySelector('[aria-label="File details"]')?.textContent).toContain('image/jpeg');
+    expect(container.querySelector('[role="dialog"]')?.textContent).toContain('summer');
+  });
+
+  it('automatically scans device media and reports permission errors', async () => {
+    let finishScan!: (count: number) => void;
+    const onScanDevice = vi.fn(() => new Promise<number>((resolve) => { finishScan = resolve; }));
+    mount([], { onScanDevice });
+
+    expect(onScanDevice).toHaveBeenCalledOnce();
+    expect(container.textContent).toContain('Scanning device files…');
+    await act(async () => finishScan(4));
+    expect(container.textContent).toContain('Found 4 device files.');
+
+    const deniedScan = vi.fn(async () => { throw new Error('Media permission denied'); });
+    await act(async () => root.render(<FilesModule items={[]} onScanDevice={deniedScan} />));
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe('Media permission denied');
+  });
+
+  it('shows hidden files only in the dedicated Hidden category and keeps vault items excluded', () => {
+    mount([
+      item('Visible photo', 'image'),
+      item('Dotfile', 'document', {
+        flags: { pinned: false, hidden: true, vault: false },
+        metadata: { hiddenReason: 'dotfile' },
+      }),
+      item('Vault photo', 'image', {
+        flags: { pinned: false, hidden: true, vault: true },
+      }),
+    ]);
+
+    expect(container.textContent).not.toContain('Dotfile');
+    expect(container.textContent).not.toContain('Vault photo');
+    act(() => [...container.querySelectorAll('button')].find((button) => button.textContent === 'Hidden')?.click());
+    expect(container.textContent).toContain('Dotfile');
+    expect(container.textContent).toContain('dotfile');
+    expect(container.textContent).not.toContain('Visible photo');
+    expect(container.textContent).not.toContain('Vault photo');
+  });
+
+  it('explains partial scans from inaccessible locations', () => {
+    mount([
+      item('Accessible photo', 'image', {
+        metadata: { scanWarnings: ['Document folder content://provider/tree/locked could not be read.'] },
+      }),
+    ]);
+
+    expect(container.textContent).toContain('Some locations were only partially scanned.');
+    expect(container.textContent).toContain('content://provider/tree/locked');
+  });
+
+  it('discloses extension-based media classification without promising playback support', () => {
+    mount([
+      item('movie.mkv', 'video', {
+        mime: 'application/octet-stream',
+        metadata: { kindInferredFromExtension: true },
+      }),
+    ]);
+
+    act(() => container.querySelector<HTMLButtonElement>('button[aria-label="movie.mkv, Video"]')?.click());
+    expect(container.querySelector('[aria-label="File details"]')?.textContent).toContain('Playback support depends on this device and its codecs.');
+  });
+
+  it('reviews only exact photo hash matches, prevents removing every copy, and requires explicit confirmation', () => {
+    const hash = 'a'.repeat(64);
+    mount([
+      item('photo-a.jpg', 'image', { sourcePath: 'content://media/external/images/media/1', metadata: { sha256: hash } }),
+      item('photo-b.jpg', 'image', { sourcePath: 'content://media/external/images/media/2', metadata: { sha256: hash } }),
+      item('same-size-different-content.jpg', 'image', { size: 1024, metadata: { sha256: 'b'.repeat(64) } }),
+    ]);
+
+    act(() => [...container.querySelectorAll('button')].find((button) => button.textContent === 'Duplicates')?.click());
+    expect(container.textContent).toContain('2 identical photos');
+    expect(container.textContent).not.toContain('same-size-different-content.jpg');
+    expect(container.textContent).toContain('File names and sizes are never used as proof.');
+
+    const checkboxes = container.querySelectorAll<HTMLInputElement>('input[type="checkbox"][aria-label$="for removal"]');
+    act(() => checkboxes[0].click());
+    act(() => checkboxes[1].click());
+    expect(container.textContent).toContain('Keep at least one photo');
+    expect(container.textContent).toContain('1 selected for removal');
+    expect(container.querySelector<HTMLButtonElement>('button')?.textContent).not.toBe('Continue to Android confirmation');
+    expect([...container.querySelectorAll('button')].find((button) => button.textContent === 'Review removal')?.disabled).toBe(true);
+    expect(container.textContent).toContain('Removal is available only for Android MediaStore photos.');
+  });
+
+  it('sends explicitly selected Android photos through system confirmation and leaves them when canceled', async () => {
+    mocks.platform = 'capacitor';
+    const hash = 'a'.repeat(64);
+    mount([
+      item('photo-a.jpg', 'image', { sourcePath: 'content://media/external/images/media/1', metadata: { sha256: hash } }),
+      item('photo-b.jpg', 'image', { sourcePath: 'content://media/external/images/media/2', metadata: { sha256: hash } }),
+    ]);
+
+    act(() => [...container.querySelectorAll('button')].find((button) => button.textContent === 'Duplicates')?.click());
+    const checkbox = container.querySelector<HTMLInputElement>('input[type="checkbox"][aria-label="Select photo-a.jpg for removal"]')!;
+    act(() => checkbox.click());
+    act(() => [...container.querySelectorAll('button')].find((button) => button.textContent === 'Review removal')?.click());
+    expect(container.querySelector('[role="dialog"]')?.textContent).toContain('Nothing is removed unless you approve the system prompt.');
+
+    await act(async () => {
+      [...container.querySelectorAll('button')].find((button) => button.textContent === 'Continue to Android confirmation')?.click();
+    });
+
+    expect(mocks.requestMediaDelete).toHaveBeenCalledWith({ uris: ['content://media/external/images/media/1'] });
+    expect(container.textContent).toContain('Android canceled the request. No photos were removed.');
+    expect(container.textContent).toContain('2 identical photos');
+  });
+
+  it('updates the library only after Android confirms selected photo removal', async () => {
+    mocks.platform = 'capacitor';
+    mocks.requestMediaDelete.mockResolvedValueOnce({ deleted: true, ids: ['photo-a.jpg'] });
+    const removeItem = vi.spyOn(useLibraryStore.getState(), 'removeItem').mockResolvedValue();
+    const hash = 'a'.repeat(64);
+    mount([
+      item('photo-a.jpg', 'image', { sourcePath: 'content://media/external/images/media/1', metadata: { sha256: hash } }),
+      item('photo-b.jpg', 'image', { sourcePath: 'content://media/external/images/media/2', metadata: { sha256: hash } }),
+    ]);
+
+    act(() => [...container.querySelectorAll('button')].find((button) => button.textContent === 'Duplicates')?.click());
+    act(() => container.querySelector<HTMLInputElement>('input[aria-label="Select photo-a.jpg for removal"]')?.click());
+    act(() => [...container.querySelectorAll('button')].find((button) => button.textContent === 'Review removal')?.click());
+    await act(async () => {
+      [...container.querySelectorAll('button')].find((button) => button.textContent === 'Continue to Android confirmation')?.click();
+    });
+
+    expect(removeItem).toHaveBeenCalledWith('photo-a.jpg');
+    expect(container.textContent).toContain('Removed 1 selected photo after Android confirmation.');
+  });
+});

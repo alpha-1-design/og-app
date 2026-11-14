@@ -1,0 +1,153 @@
+import { useCallback, useEffect, useState } from 'react';
+import { MODULES } from '../config/appModules';
+import { useOgStore } from '../store/useOgStore';
+import { useLibraryStore } from '../store/useLibraryStore';
+import { addDocumentFolder, scanDeviceLibrary } from '../services/deviceLibrary';
+import { getPlatform } from '../platform/runtime';
+import { attachPlaybackListeners, entryFrom, usePlayerStore } from '../store/usePlayerStore';
+import type { OgItem } from '../types/OgItem';
+import { NotesModule } from './notes';
+import { createLibraryNotesDataSource } from './notes/libraryNotesDataSource';
+import { FilesModule } from './files/FilesModule';
+import { ProjectsModule } from './projects/ProjectsModule';
+import { HomeModule } from './home/HomeModule';
+import { MoviesModule } from './movies/MoviesModule';
+import { MusicModule } from './music/MusicModule';
+import { SearchModule } from './search/SearchModule';
+import { SettingsModule } from './settings/SettingsModule';
+import { VaultModule } from './vault/VaultModule';
+
+function PlaybackErrorNotice({ message, onDismiss }: { message: string; onDismiss: () => void }) {
+  return (
+    <div role="alert" aria-live="assertive" className="fixed left-4 right-4 top-[calc(var(--safe-area-top)+4.5rem)] z-[70] mx-auto flex max-w-xl items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm text-[var(--text)] shadow-xl">
+      <p className="min-w-0 flex-1">{message}</p>
+      <button type="button" onClick={onDismiss} className="min-h-11 shrink-0 rounded-lg px-3 font-medium text-[var(--accent-ink)] hover:bg-[var(--hover)]">
+        Dismiss
+      </button>
+    </div>
+  );
+}
+
+export function ModuleView({ onOpenProfile }: { onOpenProfile?: () => void } = {}) {
+  const currentModule = useOgStore((s) => s.currentModule);
+  const setModule = useOgStore((s) => s.setModule);
+  const items = useLibraryStore((s) => s.items);
+  const loading = useLibraryStore((s) => s.loading);
+  const error = useLibraryStore((s) => s.error);
+  const initialized = useLibraryStore((s) => s.initialized);
+  const initialize = useLibraryStore((s) => s.initialize);
+  const upsertItem = useLibraryStore((s) => s.upsertItem);
+  const [notesDataSource] = useState(() => createLibraryNotesDataSource());
+  const [playbackError, setPlaybackError] = useState<string | null>(null);
+  const isAndroid = getPlatform().kind === 'capacitor';
+
+  const playMedia = useCallback(async (item: OgItem) => {
+    const uri = item.sourcePath;
+    if (!uri) {
+      setPlaybackError('This item has no readable device URI. Rescan it from Files and try again.');
+      return;
+    }
+
+    setPlaybackError(null);
+    const queue = items
+      .filter((candidate) => candidate.kind === item.kind && candidate.sourcePath)
+      .map((candidate) => entryFrom(candidate));
+    await attachPlaybackListeners().catch(() => undefined);
+    usePlayerStore.getState().play(entryFrom(item), queue, (item.progress?.pos ?? 0) * 1000);
+  }, [items]);
+
+  useEffect(() => {
+    if (!isAndroid) return;
+    let lastSavedAt = 0;
+    return usePlayerStore.subscribe((state) => {
+      const { current, positionMs, isPlaying } = state;
+      if (!current || !isPlaying) return;
+      const now = Date.now();
+      if (now - lastSavedAt < 10_000) return;
+      lastSavedAt = now;
+      const found = useLibraryStore.getState().items.find((item) => item.id === current.id);
+      if (!found) return;
+      void upsertItem({
+        ...found,
+        progress: { pos: Math.floor(positionMs / 1000), updatedAt: now },
+      }).catch(() => undefined);
+    });
+  }, [isAndroid, upsertItem]);
+
+  useEffect(() => {
+    if (currentModule === 'home' || currentModule === 'files' || currentModule === 'projects' || currentModule === 'music' || currentModule === 'movies' || currentModule === 'search' || currentModule === 'vault') {
+      void initialize().catch(() => undefined);
+    }
+  }, [currentModule, initialize]);
+
+  if (currentModule === 'notes') return <NotesModule dataSource={notesDataSource} />;
+  if (currentModule === 'settings') return <SettingsModule onOpenProfile={onOpenProfile} onOpenVault={() => setModule('vault')} />;
+  if (currentModule === 'home' || currentModule === 'files' || currentModule === 'projects' || currentModule === 'music' || currentModule === 'movies' || currentModule === 'search' || currentModule === 'vault') {
+    if (error && !initialized) {
+      return (
+        <section role="alert" className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+          <p>Could not load your library: {error}</p>
+          <button type="button" onClick={() => void initialize().catch(() => undefined)}>
+            Retry
+          </button>
+        </section>
+      );
+    }
+    if (currentModule === 'files') {
+      return (
+        <FilesModule
+          items={items}
+          loading={loading}
+          onScanDevice={getPlatform().kind === 'capacitor' ? scanDeviceLibrary : undefined}
+          onAddDocumentFolder={getPlatform().kind === 'capacitor' ? addDocumentFolder : undefined}
+        />
+      );
+    }
+    if (currentModule === 'projects') {
+      return <ProjectsModule items={items} />;
+    }
+    if (currentModule === 'music') {
+      return (
+        <>
+          <MusicModule
+            items={items}
+            loading={loading}
+            error={error ?? undefined}
+            onRetry={() => void initialize().catch(() => undefined)}
+            onScanDevice={isAndroid ? scanDeviceLibrary : undefined}
+            onPlay={isAndroid ? (item) => void playMedia(item) : undefined}
+          />
+          {playbackError && <PlaybackErrorNotice message={playbackError} onDismiss={() => setPlaybackError(null)} />}
+        </>
+      );
+    }
+    if (currentModule === 'movies') {
+      return (
+        <>
+          <MoviesModule
+            items={items}
+            loading={loading}
+            error={error ?? undefined}
+            onRetry={() => void initialize().catch(() => undefined)}
+            onScanDevice={isAndroid ? scanDeviceLibrary : undefined}
+            onPlay={isAndroid ? (item) => void playMedia(item) : undefined}
+          />
+          {playbackError && <PlaybackErrorNotice message={playbackError} onDismiss={() => setPlaybackError(null)} />}
+        </>
+      );
+    }
+    if (currentModule === 'vault') {
+      return <VaultModule items={items} loading={loading} upsertItem={upsertItem} />;
+    }
+    return currentModule === 'home'
+      ? <HomeModule items={items} loading={loading} onNavigate={setModule} />
+      : <SearchModule items={items} loading={loading} />;
+  }
+
+  const label = MODULES.find((module) => module.id === currentModule)?.label ?? currentModule;
+  return (
+    <section className="flex h-full items-center justify-center">
+      <h1 className="text-lg font-semibold text-[var(--text)]">{label}</h1>
+    </section>
+  );
+}

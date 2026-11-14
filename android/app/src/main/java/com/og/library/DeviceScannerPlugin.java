@@ -1,0 +1,738 @@
+package com.og.library;
+
+import android.Manifest;
+import android.app.PendingIntent;
+import android.content.ContentUris;
+import android.content.ContentResolver;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.DocumentsContract;
+import android.provider.MediaStore;
+import android.text.TextUtils;
+
+import androidx.activity.result.ActivityResult;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.IntentSenderRequest;
+import androidx.activity.result.contract.ActivityResultContracts;
+
+import com.getcapacitor.JSArray;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
+
+import java.nio.charset.StandardCharsets;
+import java.io.IOException;
+import java.io.InputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+@CapacitorPlugin(
+    name = "DeviceScanner",
+    permissions = {
+        @Permission(alias = "legacyStorage", strings = { Manifest.permission.READ_EXTERNAL_STORAGE }),
+        @Permission(alias = "images", strings = { Manifest.permission.READ_MEDIA_IMAGES }),
+        @Permission(alias = "video", strings = { Manifest.permission.READ_MEDIA_VIDEO }),
+        @Permission(alias = "audio", strings = { Manifest.permission.READ_MEDIA_AUDIO }),
+        @Permission(alias = "selectedVisual", strings = { Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED })
+    }
+)
+public class DeviceScannerPlugin extends Plugin {
+    private static final String FOLDERS_PREFS = "device_scanner";
+    private static final String FOLDERS_KEY = "document_trees";
+    private final ExecutorService scanner = Executors.newSingleThreadExecutor(r -> {
+        Thread thread = new Thread(r, "og-device-scanner");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private String pendingDeleteCallbackId;
+    private List<String> pendingDeleteIds = Collections.emptyList();
+    private ActivityResultLauncher<IntentSenderRequest> deleteRequestLauncher;
+
+    @Override
+    public void load() {
+        deleteRequestLauncher = getBridge().registerForActivityResult(
+            new ActivityResultContracts.StartIntentSenderForResult(),
+            result -> completeMediaDelete(result.getResultCode())
+        );
+    }
+
+    @PluginMethod
+    public void scanMedia(PluginCall call) {
+        String[] permissions = mediaPermissionAliases();
+        if (permissions.length > 0) {
+            requestPermissionForAliases(permissions, call, "mediaPermissionResult");
+        } else {
+            scanMediaAsync(call);
+        }
+    }
+
+    @PermissionCallback
+    private void mediaPermissionResult(PluginCall call) {
+        scanMediaAsync(call);
+    }
+
+    @PluginMethod
+    public void chooseDocumentFolder(PluginCall call) {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        startActivityForResult(call, intent, "documentFolderResult");
+    }
+
+    @ActivityCallback
+    private void documentFolderResult(PluginCall call, ActivityResult result) {
+        JSObject response = new JSObject();
+        Uri treeUri = result.getResultCode() == android.app.Activity.RESULT_OK && result.getData() != null
+            ? result.getData().getData()
+            : null;
+        if (treeUri == null) {
+            response.put("added", false);
+            call.resolve(response);
+            return;
+        }
+
+        int grantFlags = result.getData().getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION;
+        if (grantFlags == 0) {
+            response.put("added", false);
+            call.resolve(response);
+            return;
+        }
+
+        try {
+            getContext().getContentResolver().takePersistableUriPermission(treeUri, grantFlags);
+            Set<String> folders = new HashSet<>(folderPreferences().getStringSet(FOLDERS_KEY, Collections.emptySet()));
+            boolean added = folders.add(treeUri.toString());
+            folderPreferences().edit().putStringSet(FOLDERS_KEY, folders).apply();
+            response.put("added", added);
+            call.resolve(response);
+        } catch (SecurityException exception) {
+            call.reject("Document folder access could not be persisted", exception);
+        }
+    }
+
+    @PluginMethod
+    public void scanDocuments(PluginCall call) {
+        scanner.execute(() -> {
+            try {
+                List<String> warnings = new ArrayList<>();
+                List<JSObject> items = scanGrantedDocuments(warnings);
+                attachWarningsOrReject(items, warnings, call, "No selected document folders could be scanned.");
+                resolveItems(call, items);
+            } catch (Exception exception) {
+                rejectOnMainThread(call, "Granted document folders could not be scanned", exception);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void requestMediaDelete(PluginCall call) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            call.reject("Android system-confirmed photo removal requires Android 11 or later.");
+            return;
+        }
+        JSArray sourceUris = call.getArray("uris");
+        if (sourceUris == null || sourceUris.length() == 0) {
+            call.reject("Select at least one duplicate photo to remove.");
+            return;
+        }
+
+        List<Uri> uris = new ArrayList<>();
+        List<String> ids = new ArrayList<>();
+        try {
+            for (int index = 0; index < sourceUris.length(); index++) {
+                Uri uri = Uri.parse(sourceUris.getString(index));
+                List<String> segments = uri.getPathSegments();
+                if (!"content".equals(uri.getScheme()) || !"media".equals(uri.getAuthority())
+                    || !segments.contains("images") || !segments.contains("media")) {
+                    call.reject("Only photos in Android MediaStore can be sent for system-confirmed removal.");
+                    return;
+                }
+                uris.add(uri);
+                ids.add(stableId(uri));
+            }
+        } catch (JSONException | IllegalArgumentException exception) {
+            call.reject("The selected photo locations are invalid.", exception);
+            return;
+        }
+
+        if (pendingDeleteCallbackId != null) {
+            call.reject("Another photo removal confirmation is already open.");
+            return;
+        }
+
+        try {
+            PendingIntent request = MediaStore.createDeleteRequest(getContext().getContentResolver(), uris);
+            if (deleteRequestLauncher == null) {
+                call.reject("Android could not open the system photo-removal confirmation.");
+                return;
+            }
+            pendingDeleteCallbackId = call.getCallbackId();
+            pendingDeleteIds = ids;
+            getBridge().saveCall(call);
+            deleteRequestLauncher.launch(new IntentSenderRequest.Builder(request.getIntentSender()).build());
+        } catch (Exception exception) {
+            getBridge().releaseCall(call);
+            pendingDeleteCallbackId = null;
+            pendingDeleteIds = Collections.emptyList();
+            call.reject("Android could not open the system photo-removal confirmation.", exception);
+        }
+    }
+
+    private void completeMediaDelete(int resultCode) {
+        PluginCall call = getBridge().getSavedCall(pendingDeleteCallbackId);
+        boolean deleted = resultCode == android.app.Activity.RESULT_OK;
+        if (call != null) {
+            JSObject response = new JSObject();
+            response.put("deleted", deleted);
+            response.put("ids", deleted ? new JSArray(pendingDeleteIds) : new JSArray());
+            call.resolve(response);
+            getBridge().releaseCall(call);
+        }
+        pendingDeleteCallbackId = null;
+        pendingDeleteIds = Collections.emptyList();
+    }
+
+    private void scanMediaAsync(PluginCall call) {
+        scanner.execute(() -> {
+            try {
+                List<String> warnings = new ArrayList<>();
+                List<JSObject> items = scanMediaItems(warnings);
+                attachWarningsOrReject(items, warnings, call, "No accessible media locations could be scanned.");
+                resolveItems(call, items);
+            } catch (Exception exception) {
+                rejectOnMainThread(call, "Media could not be scanned", exception);
+            }
+        });
+    }
+
+    private String[] mediaPermissionAliases() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return new String[0];
+        List<String> aliases = new ArrayList<>();
+        if (Build.VERSION.SDK_INT >= 33) {
+            if (!hasPermission(Manifest.permission.READ_MEDIA_IMAGES)
+                && !(Build.VERSION.SDK_INT >= 34 && hasPermission(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED))) {
+                aliases.add("images");
+            }
+            if (!hasPermission(Manifest.permission.READ_MEDIA_VIDEO)
+                && !(Build.VERSION.SDK_INT >= 34 && hasPermission(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED))) {
+                aliases.add("video");
+            }
+            if (!hasPermission(Manifest.permission.READ_MEDIA_AUDIO)) aliases.add("audio");
+            if (Build.VERSION.SDK_INT >= 34
+                && !hasPermission(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+                && (aliases.contains("images") || aliases.contains("video"))) {
+                aliases.add("selectedVisual");
+            }
+        } else if (!hasPermission(Manifest.permission.READ_EXTERNAL_STORAGE)) {
+            aliases.add("legacyStorage");
+        }
+        return aliases.toArray(new String[0]);
+    }
+
+    private List<JSObject> scanMediaItems(List<String> warnings) {
+        List<JSObject> items = new ArrayList<>();
+        if (Build.VERSION.SDK_INT < 33) {
+            if (!hasPermission(Manifest.permission.READ_EXTERNAL_STORAGE)) {
+                throw new SecurityException("Media access was denied. Allow media access in Android settings and scan again.");
+            }
+            scanMediaCollection(items, "image", externalImageCollections(warnings), warnings);
+            scanMediaCollection(items, "audio", externalAudioCollections(warnings), warnings);
+            scanMediaCollection(items, "video", externalVideoCollections(warnings), warnings);
+            return items;
+        }
+
+        boolean selectedVisual = Build.VERSION.SDK_INT >= 34
+            && hasPermission(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED);
+        if (hasPermission(Manifest.permission.READ_MEDIA_IMAGES) || selectedVisual) {
+            scanMediaCollection(items, "image", externalImageCollections(warnings), warnings);
+        } else {
+            warnings.add("Photo access was denied; photos were not scanned.");
+        }
+        if (hasPermission(Manifest.permission.READ_MEDIA_AUDIO)) {
+            scanMediaCollection(items, "audio", externalAudioCollections(warnings), warnings);
+        } else {
+            warnings.add("Audio access was denied; audio was not scanned.");
+        }
+        if (hasPermission(Manifest.permission.READ_MEDIA_VIDEO) || selectedVisual) {
+            scanMediaCollection(items, "video", externalVideoCollections(warnings), warnings);
+        } else {
+            warnings.add("Video access was denied; videos were not scanned.");
+        }
+        if (selectedVisual && (!hasPermission(Manifest.permission.READ_MEDIA_IMAGES)
+            || !hasPermission(Manifest.permission.READ_MEDIA_VIDEO))) {
+            warnings.add("Android granted access to selected photos/videos only; other media may be inaccessible.");
+        }
+        if (items.isEmpty() && !warnings.isEmpty()) throw new SecurityException(TextUtils.join(" ", warnings));
+        return items;
+    }
+
+    private List<Uri> externalImageCollections(List<String> warnings) {
+        List<Uri> collections = new ArrayList<>();
+        if (Build.VERSION.SDK_INT >= 29) {
+            try {
+                for (String volume : MediaStore.getExternalVolumeNames(getContext())) {
+                    collections.add(MediaStore.Images.Media.getContentUri(volume));
+                }
+            } catch (Exception exception) {
+                warnings.add("External photo volumes are not accessible: " + exception.getMessage());
+            }
+        } else {
+            collections.add(MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
+        }
+        return collections;
+    }
+
+    private List<Uri> externalAudioCollections(List<String> warnings) {
+        List<Uri> collections = new ArrayList<>();
+        if (Build.VERSION.SDK_INT >= 29) {
+            try {
+                for (String volume : MediaStore.getExternalVolumeNames(getContext())) {
+                    collections.add(MediaStore.Audio.Media.getContentUri(volume));
+                }
+            } catch (Exception exception) {
+                warnings.add("External audio volumes are not accessible: " + exception.getMessage());
+            }
+        } else {
+            collections.add(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI);
+        }
+        return collections;
+    }
+
+    private List<Uri> externalVideoCollections(List<String> warnings) {
+        List<Uri> collections = new ArrayList<>();
+        if (Build.VERSION.SDK_INT >= 29) {
+            try {
+                for (String volume : MediaStore.getExternalVolumeNames(getContext())) {
+                    collections.add(MediaStore.Video.Media.getContentUri(volume));
+                }
+            } catch (Exception exception) {
+                warnings.add("External video volumes are not accessible: " + exception.getMessage());
+            }
+        } else {
+            collections.add(MediaStore.Video.Media.EXTERNAL_CONTENT_URI);
+        }
+        return collections;
+    }
+
+    private void scanMediaCollection(List<JSObject> items, String kind, List<Uri> collections, List<String> warnings) {
+        ContentResolver resolver = getContext().getContentResolver();
+        List<String> columnList = new ArrayList<>();
+        Collections.addAll(columnList,
+            MediaStore.MediaColumns._ID,
+            MediaStore.MediaColumns.DISPLAY_NAME,
+            MediaStore.MediaColumns.MIME_TYPE,
+            MediaStore.MediaColumns.SIZE,
+            MediaStore.MediaColumns.DATE_ADDED,
+            MediaStore.MediaColumns.DATE_MODIFIED);
+        if (kind.equals("image")) columnList.add(MediaStore.Images.ImageColumns.DATE_TAKEN);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) columnList.add(MediaStore.MediaColumns.RELATIVE_PATH);
+        String[] columns = columnList.toArray(new String[0]);
+        for (Uri collection : collections) {
+            try (Cursor cursor = resolver.query(collection, columns, null, null, null)) {
+                if (cursor == null) {
+                    warnings.add("Media location " + collection.getLastPathSegment() + " returned no scan results.");
+                    continue;
+                }
+                int idColumn = cursor.getColumnIndex(MediaStore.MediaColumns._ID);
+                int nameColumn = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME);
+                int mimeColumn = cursor.getColumnIndex(MediaStore.MediaColumns.MIME_TYPE);
+                int sizeColumn = cursor.getColumnIndex(MediaStore.MediaColumns.SIZE);
+                int addedColumn = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_ADDED);
+                int modifiedColumn = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED);
+                int relativePathColumn = cursor.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH);
+                int takenColumn = kind.equals("image")
+                    ? cursor.getColumnIndex(MediaStore.Images.ImageColumns.DATE_TAKEN)
+                    : -1;
+                while (cursor.moveToNext()) {
+                    if (idColumn < 0) continue;
+                    long rowId = cursor.getLong(idColumn);
+                    Uri itemUri = ContentUris.withAppendedId(collection, rowId);
+                    String title = stringValue(cursor, nameColumn, "Untitled");
+                    String mime = stringValue(cursor, mimeColumn, "application/octet-stream");
+                    long size = longValue(cursor, sizeColumn, 0);
+                    long modifiedAt = secondsToMillis(longValue(cursor, modifiedColumn, 0));
+                    long addedAt = secondsToMillis(longValue(cursor, addedColumn, 0));
+                    long dateTaken = longValue(cursor, takenColumn, 0);
+                    String relativePath = stringValue(cursor, relativePathColumn, "");
+                    long createdAt = modifiedAt;
+                    String createdAtSource = "dateModifiedFallback";
+                    if (addedAt > 0) {
+                        createdAt = addedAt;
+                        createdAtSource = "dateAdded";
+                    }
+                    if (dateTaken > 0) {
+                        createdAt = dateTaken;
+                        createdAtSource = "dateTaken";
+                    }
+
+                    JSObject metadata = new JSObject();
+                    metadata.put("source", "mediaStore");
+                    metadata.put("createdAtSource", createdAtSource);
+                    metadata.put("volume", collection.getLastPathSegment());
+                    String hiddenReason = hiddenReason(title, relativePath, null);
+                    if (hiddenReason != null) metadata.put("hiddenReason", hiddenReason);
+                    if (kind.equals("image")) {
+                        try {
+                            metadata.put("sha256", sha256(itemUri));
+                        } catch (IOException exception) {
+                            warnings.add("Could not fingerprint " + title + " (" + itemUri + "): " + exception.getMessage());
+                        }
+                    }
+                    if (dateTaken > 0) metadata.put("dateTaken", dateTaken);
+                    items.add(toItem(itemUri, title, mime, kind, size, createdAt, modifiedAt, metadata));
+                }
+            } catch (SecurityException ignored) {
+                warnings.add("Media location " + collection + " became inaccessible during the scan.");
+            } catch (Exception exception) {
+                warnings.add("Media location " + collection + " could not be scanned: " + exception.getMessage());
+            }
+        }
+    }
+
+    private List<JSObject> scanGrantedDocuments(List<String> warnings) {
+        List<JSObject> items = new ArrayList<>();
+        ContentResolver resolver = getContext().getContentResolver();
+        Set<String> persisted = new HashSet<>();
+        for (android.content.UriPermission permission : resolver.getPersistedUriPermissions()) {
+            if (permission.isReadPermission()) persisted.add(permission.getUri().toString());
+        }
+
+        Set<String> folders = new HashSet<>(folderPreferences().getStringSet(FOLDERS_KEY, Collections.emptySet()));
+        Set<String> staleFolders = new HashSet<>();
+        for (String folder : folders) {
+            if (!persisted.contains(folder)) {
+                staleFolders.add(folder);
+                warnings.add("Document folder access was revoked: " + folder);
+                continue;
+            }
+            Uri treeUri = Uri.parse(folder);
+            String rootDocumentId;
+            try {
+                rootDocumentId = DocumentsContract.getTreeDocumentId(treeUri);
+                indexDocumentFolder(treeUri, rootDocumentId, items, warnings);
+            } catch (Exception exception) {
+                warnings.add("Document folder " + folder + " could not be read: " + exception.getMessage());
+            }
+        }
+        folders.removeAll(staleFolders);
+        folderPreferences().edit().putStringSet(FOLDERS_KEY, folders).apply();
+        return items;
+    }
+
+    private void indexDocumentFolder(Uri treeUri, String rootDocumentId, List<JSObject> items, List<String> warnings) {
+        ContentResolver resolver = getContext().getContentResolver();
+        ArrayDeque<DocumentNode> pending = new ArrayDeque<>();
+        Set<String> visited = new HashSet<>();
+        pending.add(new DocumentNode(rootDocumentId, "", null));
+        while (!pending.isEmpty()) {
+            DocumentNode parent = pending.removeFirst();
+            if (!visited.add(parent.id)) continue;
+            Uri childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parent.id);
+            String[] columns = {
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE,
+                DocumentsContract.Document.COLUMN_SIZE,
+                DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+                DocumentsContract.Document.COLUMN_FLAGS
+            };
+            List<DocumentEntry> children = new ArrayList<>();
+            try (Cursor cursor = resolver.query(childrenUri, columns, null, null, null)) {
+                if (cursor == null) {
+                    warnings.add("Document folder " + parent.path + " could not be listed (" + childrenUri + ").");
+                    continue;
+                }
+                int idColumn = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID);
+                int nameColumn = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME);
+                int mimeColumn = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE);
+                int sizeColumn = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE);
+                int modifiedColumn = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED);
+                int flagsColumn = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_FLAGS);
+                while (cursor.moveToNext()) {
+                    if (idColumn < 0) continue;
+                    String documentId = cursor.getString(idColumn);
+                    if (documentId == null) continue;
+                    children.add(new DocumentEntry(
+                        documentId,
+                        stringValue(cursor, nameColumn, "Untitled"),
+                        stringValue(cursor, mimeColumn, "application/octet-stream"),
+                        longValue(cursor, sizeColumn, 0),
+                        longValue(cursor, modifiedColumn, 0),
+                        longValue(cursor, flagsColumn, 0)
+                    ));
+                }
+            } catch (Exception exception) {
+                warnings.add("Document folder " + parent.path + " could not be read (" + childrenUri + "): " + exception.getMessage());
+                continue;
+            }
+
+            boolean hasNoMedia = children.stream().anyMatch((child) -> child.title.equalsIgnoreCase(".nomedia"));
+            if (parent.hiddenReason == null && hasNoMedia) {
+                String reason = parent.hiddenReason != null ? parent.hiddenReason : "no-media-dir";
+                Uri directoryUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, parent.id);
+                addHiddenDirectory(items, treeUri, directoryUri, directoryTitle(parent.path), parent.path, reason);
+            }
+
+            for (DocumentEntry child : children) {
+                String path = parent.path.isEmpty() ? child.title : parent.path + "/" + child.title;
+                Uri documentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, child.id);
+                boolean directory = DocumentsContract.Document.MIME_TYPE_DIR.equals(child.mime);
+                String hiddenReason = parent.hiddenReason;
+                if (hiddenReason == null && hasNoMedia) hiddenReason = "no-media-dir";
+                if (hiddenReason == null && child.title.startsWith(".")) {
+                    hiddenReason = directory ? "dot-directory" : "dotfile";
+                }
+
+                if (directory) {
+                    if (hiddenReason != null) {
+                        addHiddenDirectory(items, treeUri, documentUri, child.title, path, hiddenReason);
+                    }
+                    pending.addLast(new DocumentNode(child.id, path, hiddenReason));
+                    continue;
+                }
+
+                JSObject metadata = documentMetadata(treeUri, child.id, child.flags, hiddenReason);
+                String kind = kindForFile(child.mime, child.title);
+                if (kindWasInferred(child.mime, child.title)) metadata.put("kindInferredFromExtension", true);
+                if (kind.equals("image")) {
+                    try {
+                        metadata.put("sha256", sha256(documentUri));
+                    } catch (IOException exception) {
+                        warnings.add("Could not fingerprint " + path + " (" + documentUri + "): " + exception.getMessage());
+                    }
+                }
+                items.add(toItem(documentUri, child.title, child.mime, kind, child.size, child.modifiedAt, child.modifiedAt, metadata));
+            }
+        }
+    }
+
+    private void addHiddenDirectory(List<JSObject> items, Uri treeUri, Uri directoryUri, String title, String path, String reason) {
+        JSObject metadata = documentMetadata(treeUri, DocumentsContract.getDocumentId(directoryUri), 0, reason);
+        metadata.put("relativePath", path);
+        items.add(toItem(directoryUri, title, DocumentsContract.Document.MIME_TYPE_DIR, "document", 0, 0, 0, metadata));
+    }
+
+    private JSObject documentMetadata(Uri treeUri, String documentId, long documentFlags, String hiddenReason) {
+        JSObject metadata = new JSObject();
+        metadata.put("source", "documentTree");
+        metadata.put("folderUri", treeUri.toString());
+        metadata.put("documentId", documentId);
+        metadata.put("createdAtSource", "lastModifiedFallback");
+        metadata.put("documentFlags", documentFlags);
+        if (hiddenReason != null) metadata.put("hiddenReason", hiddenReason);
+        return metadata;
+    }
+
+    private String directoryTitle(String path) {
+        if (path.isEmpty()) return "Selected folder";
+        int separator = path.lastIndexOf('/');
+        return separator >= 0 ? path.substring(separator + 1) : path;
+    }
+
+    private JSObject toItem(Uri uri, String title, String mime, String kind, long size,
+                            long createdAt, long modifiedAt, JSObject metadata) {
+        JSObject item = new JSObject();
+        item.put("id", stableId(uri));
+        item.put("kind", kind);
+        item.put("title", title);
+        item.put("mime", mime);
+        item.put("size", size);
+        item.put("blobKey", JSONObject.NULL);
+        item.put("sourcePath", uri.toString());
+        item.put("sourceDevice", "android");
+        item.put("createdAt", createdAt);
+        item.put("modifiedAt", modifiedAt);
+        item.put("tags", new JSArray());
+        item.put("collections", new JSArray());
+        JSObject flags = new JSObject();
+        flags.put("pinned", false);
+        flags.put("hidden", title.startsWith(".") || metadata.has("hiddenReason"));
+        flags.put("vault", false);
+        item.put("flags", flags);
+        item.put("metadata", metadata);
+        return item;
+    }
+
+    private String hiddenReason(String title, String relativePath, String inheritedReason) {
+        if (inheritedReason != null) return inheritedReason;
+        if (title.startsWith(".")) return "dotfile";
+        String normalized = relativePath.replace('\\', '/');
+        for (String segment : normalized.split("/")) {
+            if (segment.equalsIgnoreCase(".nomedia")) return "no-media-dir";
+            if (segment.startsWith(".")) return "dot-directory";
+        }
+        return null;
+    }
+
+    private String sha256(Uri uri) throws IOException {
+        MessageDigest digest;
+        try {
+            digest = MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256 is unavailable", exception);
+        }
+        try (InputStream input = getContext().getContentResolver().openInputStream(uri)) {
+            if (input == null) throw new IOException("provider returned no readable stream");
+            byte[] buffer = new byte[32 * 1024];
+            int count;
+            while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count);
+        }
+        byte[] bytes = digest.digest();
+        StringBuilder result = new StringBuilder(bytes.length * 2);
+        for (byte value : bytes) result.append(String.format(java.util.Locale.ROOT, "%02x", value & 0xff));
+        return result.toString();
+    }
+
+    private void attachWarningsOrReject(List<JSObject> items, List<String> warnings, PluginCall call, String emptyMessage) throws IOException {
+        LinkedHashSet<String> uniqueWarnings = new LinkedHashSet<>(warnings);
+        List<String> report = new ArrayList<>(uniqueWarnings);
+        if (report.size() > 20) {
+            report = new ArrayList<>(report.subList(0, 20));
+            report.add("Additional scan issues were omitted.");
+        }
+        if (items.isEmpty() && !report.isEmpty()) throw new IOException(emptyMessage + " " + TextUtils.join(" ", report));
+        if (report.isEmpty()) return;
+
+        JSArray warningArray = new JSArray(report);
+        for (JSObject item : items) {
+            JSObject metadata = item.getJSObject("metadata");
+            if (metadata != null) metadata.put("scanWarnings", warningArray);
+        }
+    }
+
+    private String stableId(Uri uri) {
+        String source = uri.toString();
+        return UUID.nameUUIDFromBytes(source.getBytes(StandardCharsets.UTF_8)).toString();
+    }
+
+    private String kindForFile(String mime, String title) {
+        String normalizedMime = mime == null ? "" : mime.trim().toLowerCase(java.util.Locale.ROOT);
+        if (normalizedMime.startsWith("image/")) return "image";
+        if (normalizedMime.startsWith("audio/")) return "audio";
+        if (normalizedMime.startsWith("video/")) return "video";
+        if (!isGenericMime(normalizedMime) && !normalizedMime.equals("application/x-matroska")) return "document";
+        String kind = kindForExtension(title);
+        return kind == null ? "document" : kind;
+    }
+
+    private boolean kindWasInferred(String mime, String title) {
+        String normalizedMime = mime == null ? "" : mime.trim().toLowerCase(java.util.Locale.ROOT);
+        return !normalizedMime.startsWith("image/") && !normalizedMime.startsWith("audio/")
+            && !normalizedMime.startsWith("video/")
+            && (isGenericMime(normalizedMime) || normalizedMime.equals("application/x-matroska"))
+            && kindForExtension(title) != null;
+    }
+
+    private boolean isGenericMime(String mime) {
+        return mime.isEmpty() || mime.equals("*/*") || mime.equals("application/octet-stream")
+            || mime.equals("application/binary") || mime.equals("application/unknown")
+            || mime.equals("application/x-unknown") || mime.equals("binary/octet-stream");
+    }
+
+    private String kindForExtension(String title) {
+        int dot = title.lastIndexOf('.');
+        String extension = dot >= 0 ? title.substring(dot).toLowerCase(java.util.Locale.ROOT) : "";
+        switch (extension) {
+            case ".m4v":
+            case ".mkv":
+            case ".avi":
+            case ".webm":
+            case ".mp4":
+            case ".mov":
+            case ".mpeg":
+            case ".mpg":
+            case ".3gp":
+                return "video";
+            case ".flac":
+            case ".ogg":
+            case ".oga":
+            case ".opus":
+            case ".wav":
+            case ".wave":
+            case ".m4a":
+            case ".aac":
+            case ".mp3":
+            case ".aiff":
+                return "audio";
+            default:
+                return null;
+        }
+    }
+
+    private String stringValue(Cursor cursor, int column, String fallback) {
+        return column >= 0 && !cursor.isNull(column) ? cursor.getString(column) : fallback;
+    }
+
+    private long longValue(Cursor cursor, int column, long fallback) {
+        return column >= 0 && !cursor.isNull(column) ? cursor.getLong(column) : fallback;
+    }
+
+    private long secondsToMillis(long seconds) {
+        return seconds > 0 ? seconds * 1000 : 0;
+    }
+
+    private SharedPreferences folderPreferences() {
+        return getContext().getSharedPreferences(FOLDERS_PREFS, android.content.Context.MODE_PRIVATE);
+    }
+
+    private void resolveItems(PluginCall call, List<JSObject> items) {
+        JSArray resultItems = new JSArray(items);
+        JSObject response = new JSObject();
+        response.put("items", resultItems);
+        getBridge().executeOnMainThread(() -> call.resolve(response));
+    }
+
+    private void rejectOnMainThread(PluginCall call, String message, Exception exception) {
+        String detail = exception.getMessage();
+        getBridge().executeOnMainThread(() -> call.reject(detail == null ? message : detail, exception));
+    }
+
+    private static final class DocumentNode {
+        final String id;
+        final String path;
+        final String hiddenReason;
+
+        DocumentNode(String id, String path, String hiddenReason) {
+            this.id = id;
+            this.path = path;
+            this.hiddenReason = hiddenReason;
+        }
+    }
+
+    private static final class DocumentEntry {
+        final String id;
+        final String title;
+        final String mime;
+        final long size;
+        final long modifiedAt;
+        final long flags;
+
+        DocumentEntry(String id, String title, String mime, long size, long modifiedAt, long flags) {
+            this.id = id;
+            this.title = title;
+            this.mime = mime;
+            this.size = size;
+            this.modifiedAt = modifiedAt;
+            this.flags = flags;
+        }
+    }
+}

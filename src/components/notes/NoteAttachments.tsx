@@ -1,0 +1,195 @@
+import { clsx } from 'clsx';
+import { Camera, Mic, Square, X } from 'lucide-react';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import {
+  addAttachment,
+  makeAttachment,
+  type Attachment,
+} from '../../modules/notes/attachments';
+import { IconButton } from './IconButton';
+
+interface NoteAttachmentsProps {
+  attachments: Attachment[];
+  onChange: (attachments: Attachment[]) => void;
+}
+
+const UNSUPPORTED = "Voice notes aren't supported in this browser";
+
+function readDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () =>
+      typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Could not read that file'));
+    reader.onerror = () => reject(reader.error ?? new Error('Could not read that file'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+export function NoteAttachments({ attachments, onChange }: NoteAttachmentsProps) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const attachmentsRef = useRef(attachments);
+  attachmentsRef.current = attachments;
+  const [recording, setRecording] = useState(false);
+  const [seconds, setSeconds] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const supported = typeof MediaRecorder !== 'undefined';
+
+  useEffect(() => {
+    if (!recording) return;
+    const timer = setInterval(() => setSeconds((value) => value + 1), 1000);
+    return () => clearInterval(timer);
+  }, [recording]);
+
+  useEffect(
+    () => () => {
+      const recorder = recorderRef.current;
+      if (recorder && recorder.state !== 'inactive') {
+        recorder.onstop = null;
+        recorder.stop();
+      }
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+    },
+    [],
+  );
+
+  const add = (attachment: Attachment) => {
+    const result = addAttachment(attachmentsRef.current, attachment);
+    setError(result.error);
+    if (!result.error) onChange(result.attachments);
+  };
+
+  const handleFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      add(makeAttachment('image', file.type || 'image/jpeg', await readDataUrl(file)));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not read that photo');
+    }
+  };
+
+  const startRecording = async () => {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setError(UNSUPPORTED);
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
+      const recorder = new MediaRecorder(stream);
+      recorderRef.current = recorder;
+      const chunks: Blob[] = [];
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) chunks.push(event.data);
+      };
+      recorder.onstop = () => {
+        stream.getTracks().forEach((track) => track.stop());
+        if (recorderRef.current === recorder) {
+          recorderRef.current = null;
+          streamRef.current = null;
+        }
+        const mime = recorder.mimeType || 'audio/webm';
+        void readDataUrl(new Blob(chunks, { type: mime }))
+          .then((dataUrl) => add(makeAttachment('audio', mime, dataUrl)))
+          .catch(() => setError('Could not save that voice note'));
+      };
+      setError(null);
+      setSeconds(0);
+      recorder.start();
+      setRecording(true);
+    } catch {
+      setError('Microphone access was denied');
+    }
+  };
+
+  const stopRecording = () => {
+    recorderRef.current?.stop();
+    setRecording(false);
+  };
+
+  const remove = (id: string) => {
+    setError(null);
+    onChange(attachments.filter((attachment) => attachment.id !== id));
+  };
+
+  return (
+    <div className="flex flex-none flex-col gap-2 border-b border-[var(--og-border)] px-4 py-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          className="btn-secondary px-2.5 py-1.5 text-xs"
+          onClick={() => fileRef.current?.click()}
+        >
+          <Camera size={14} /> Add photo
+        </button>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          aria-label="Choose photo"
+          className="hidden"
+          onChange={(event) => void handleFile(event)}
+        />
+        {supported ? (
+          <button
+            type="button"
+            className={clsx('btn-secondary px-2.5 py-1.5 text-xs', recording && 'text-[var(--og-danger)]')}
+            onClick={recording ? stopRecording : () => void startRecording()}
+          >
+            {recording ? <Square size={13} /> : <Mic size={14} />}
+            {recording ? `Stop · ${seconds}s` : 'Record voice'}
+          </button>
+        ) : (
+          <span className="text-xs text-[var(--og-muted)]">{UNSUPPORTED}</span>
+        )}
+        {error && (
+          <span role="alert" className="text-xs text-[var(--og-danger)]">
+            {error}
+          </span>
+        )}
+      </div>
+
+      {attachments.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          {attachments.map((attachment) =>
+            attachment.kind === 'image' ? (
+              <div
+                key={attachment.id}
+                className="relative h-16 w-16 flex-none overflow-hidden rounded-[var(--r-md)] border border-[var(--og-border)]"
+              >
+                <img src={attachment.dataUrl} alt="Note attachment" className="h-full w-full object-cover" />
+                <button
+                  type="button"
+                  aria-label="Remove photo"
+                  title="Remove photo"
+                  onClick={() => remove(attachment.id)}
+                  className="absolute right-1 top-1 rounded-full bg-black/60 p-1 text-white"
+                >
+                  <X size={11} />
+                </button>
+              </div>
+            ) : (
+              <div
+                key={attachment.id}
+                className="flex items-center gap-1.5 rounded-[var(--r-md)] border border-[var(--og-border)] bg-[var(--og-surface-2)] px-2 py-1"
+              >
+                <audio controls src={attachment.dataUrl} className="h-9 max-w-[220px]" />
+                <IconButton
+                  label="Remove voice note"
+                  icon={<X size={13} />}
+                  size="sm"
+                  danger
+                  onClick={() => remove(attachment.id)}
+                />
+              </div>
+            ),
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

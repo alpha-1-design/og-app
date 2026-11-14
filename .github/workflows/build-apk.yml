@@ -1,0 +1,67 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ "main", "staging" ]
+    tags: [ 'v*.*.*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Assemble + upload APK
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci --legacy-peer-deps
+
+      - run: npm run build
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v4
+        with:
+          # AGP resolves the platform + build-tools it needs on its own through
+          # the SDK root this action sets up.
+          packages: ''
+
+      - run: npx cap sync android
+
+      - run: chmod +x android/gradlew
+
+      - name: Generate fresh gradle wrapper
+        run: |
+          GRADLE_VERSION=$(grep 'distributionUrl' android/gradle/wrapper/gradle-wrapper.properties | sed 's/.*gradle-//;s/-.*//')
+          curl -sL "https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip" -o /tmp/gradle.zip
+          unzip -o -q /tmp/gradle.zip -d /tmp/gradle
+          cd android && /tmp/gradle/gradle-${GRADLE_VERSION}/bin/gradle wrapper --gradle-version ${GRADLE_VERSION}
+          rm -rf /tmp/gradle /tmp/gradle.zip
+
+      - name: Build debug APK
+        run: cd android && ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v6
+        with:
+          name: og-debug-${{ github.ref_name }}
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 3
+
+      - name: Create Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v3
+        with:
+          draft: true
+          generate_release_notes: true
+          files: android/app/build/outputs/apk/debug/app-debug.apk

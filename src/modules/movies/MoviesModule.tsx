@@ -1,0 +1,414 @@
+import { useMemo, useState } from 'react';
+import { Check, Clapperboard, Play, Search } from 'lucide-react';
+import { useStore, type StoreApi } from 'zustand';
+import type { OgItem } from '../../types/OgItem';
+import { MediaArtwork } from '../media/MediaArtwork';
+import { MediaItemDetail } from '../media/MediaItemDetail';
+import { groupEpisodes, setWatched, statsLine } from '../../services/movies';
+import { formatMediaTime, mediaDuration, mediaYear, metadataList } from '../media/metadata';
+import { MediaOrganizationBar } from '../media/MediaOrganizationBar';
+import { useMediaOrganizations } from '../media/useMediaOrganizations';
+import { useMediaOrganizationStore, type MediaOrganizationState } from '../../store/useMediaOrganizationStore';
+import { useLibraryStore } from '../../store/useLibraryStore';
+
+type MovieSort = 'recent' | 'title' | 'year' | 'duration';
+type ViewingFilter = 'all' | 'progress' | 'unwatched' | 'watched';
+
+export interface MoviesModuleProps {
+  items: OgItem[];
+  loading?: boolean;
+  error?: string;
+  onRetry?: () => void;
+  onSelect?: (item: OgItem) => void;
+  onPlay?: (item: OgItem) => void;
+  onScanDevice?: () => Promise<number>;
+  organizationStore?: StoreApi<MediaOrganizationState>;
+  onUpdateItem?: (item: OgItem) => Promise<void>;
+}
+
+function visibleMovies(items: OgItem[]): OgItem[] {
+  return items.filter((item) => item.kind === 'video' && !item.flags.hidden && !item.flags.vault);
+}
+
+function isWatched(item: OgItem): boolean {
+  if (item.metadata.watched === true) return true;
+  const duration = mediaDuration(item);
+  return Boolean(duration && item.progress && item.progress.pos / duration >= 0.9);
+}
+
+function isInProgress(item: OgItem): boolean {
+  return Boolean(item.progress && item.progress.pos > 0 && !isWatched(item));
+}
+
+function compareMovies(a: OgItem, b: OgItem, sort: MovieSort): number {
+  if (sort === 'recent') return b.createdAt - a.createdAt || a.title.localeCompare(b.title);
+  if (sort === 'duration') return (mediaDuration(b) ?? 0) - (mediaDuration(a) ?? 0) || a.title.localeCompare(b.title);
+  if (sort === 'year') return (Number(mediaYear(b)) || 0) - (Number(mediaYear(a)) || 0) || a.title.localeCompare(b.title);
+  return a.title.localeCompare(b.title);
+}
+
+interface MovieGridProps {
+  items: OgItem[];
+  onSelect: (item: OgItem) => void;
+  onPlay?: (item: OgItem) => void;
+}
+
+function MovieGrid({ items, onSelect, onPlay }: MovieGridProps) {
+  return (
+    <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4 lg:grid-cols-6">
+      {items.map((item) => {
+        const duration = mediaDuration(item);
+        const watched = isWatched(item);
+        const progress = item.progress && !watched ? item.progress.pos : undefined;
+        const progressPercent = duration && progress !== undefined ? Math.min(100, (progress / duration) * 100) : 0;
+        const genres = metadataList(item, 'genres', 'genre');
+        return (
+          <li key={item.id} className="min-w-0">
+            <button type="button" onClick={() => onSelect(item)} aria-label={`View details for ${item.title}`} className="group relative block w-full overflow-hidden rounded-lg text-left focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--accent-movies)]">
+              <MediaArtwork item={item} shape="poster" />
+              {progress !== undefined && progress > 0 && duration !== undefined && duration > 0 && (
+                <span
+                  role="progressbar"
+                  aria-label={`Playback progress for ${item.title}`}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.round(progressPercent)}
+                  className="absolute inset-x-0 bottom-0 h-1 bg-black/50"
+                >
+                  <span className="block h-full bg-[var(--accent-movies)]" style={{ width: `${progressPercent}%` }} />
+                </span>
+              )}
+              {watched && (
+                <span className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-full bg-[var(--scrim)]" aria-label="Watched">
+                  <Check aria-hidden="true" size={16} className="text-[var(--accent-movies)]" />
+                </span>
+              )}
+              {progress !== undefined && progress > 0 && (
+                <span className="absolute bottom-2 left-2 rounded-md bg-[var(--scrim)] px-2 py-1 text-xs font-medium text-white">
+                  Resume {formatMediaTime(progress)}
+                </span>
+              )}
+            </button>
+            <div className="mt-2 flex items-start justify-between gap-1">
+              <div className="min-w-0">
+                <p className="truncate text-sm font-medium">{item.title}</p>
+                <p className="truncate text-xs text-[var(--muted)]">
+                  {[mediaYear(item), duration === undefined ? undefined : formatMediaTime(duration), genres[0]].filter(Boolean).join(' · ') || 'Video'}
+                  {statsLine(item) && <span className="block truncate font-mono text-[11px] text-[var(--muted)]">{statsLine(item)}</span>}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onPlay?.(item)}
+                disabled={!onPlay}
+                aria-label={onPlay ? `${progress !== undefined ? 'Resume' : 'Play'} ${item.title}` : `Playback unavailable for ${item.title}`}
+                className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-[var(--accent-movies)] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Play aria-hidden="true" size={16} fill="currentColor" />
+              </button>
+            </div>
+            {!onPlay && <p className="mt-0.5 text-xs text-[var(--muted)]">Playback unavailable</p>}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+export function MoviesModule({
+  items,
+  loading = false,
+  error,
+  onRetry,
+  onSelect,
+  onPlay,
+  onScanDevice,
+  organizationStore = useMediaOrganizationStore,
+  onUpdateItem,
+}: MoviesModuleProps) {
+  const [query, setQuery] = useState('');
+  const [genre, setGenre] = useState('');
+  const [viewing, setViewing] = useState<ViewingFilter>('all');
+  const [showSeries, setShowSeries] = useState(false);
+  const [organizationId, setOrganizationId] = useState('');
+  const [sort, setSort] = useState<MovieSort>('recent');
+  const [selected, setSelected] = useState<OgItem | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const [scanCount, setScanCount] = useState<number | null>(null);
+  const [scanError, setScanError] = useState<string | null>(null);
+  const [itemSaveError, setItemSaveError] = useState<string | null>(null);
+  const { organizations, create: createOrganization, remove: removeOrganization } = useMediaOrganizations(organizationStore);
+  const organizationError = useStore(organizationStore, (state) => state.error);
+  const movies = useMemo(() => visibleMovies(items), [items]);
+  const genres = useMemo(
+    () => [...new Set(movies.flatMap((item) => metadataList(item, 'genres', 'genre')))].sort((a, b) => a.localeCompare(b)),
+    [movies],
+  );
+  const filtered = useMemo(() => {
+    const search = query.trim().toLocaleLowerCase();
+    return movies.filter((item) => {
+      const itemGenres = metadataList(item, 'genres', 'genre');
+      const matchesSearch = !search || [item.title, ...itemGenres, ...item.tags].some((value) => value.toLocaleLowerCase().includes(search));
+      const matchesViewing = viewing === 'all'
+        || (viewing === 'progress' && isInProgress(item))
+        || (viewing === 'watched' && isWatched(item))
+        || (viewing === 'unwatched' && !isWatched(item));
+      return matchesSearch && matchesViewing && (!genre || itemGenres.includes(genre))
+        && (!organizationId || item.organizationIds?.includes(organizationId));
+    }).sort((a, b) => compareMovies(a, b, sort));
+  }, [genre, movies, organizationId, query, sort, viewing]);
+  const continuing = filtered.filter(isInProgress);
+  const episodeGroups = useMemo(() => groupEpisodes(movies), [movies]);
+  const selectItem = (item: OgItem) => {
+    onSelect?.(item);
+    setSelected(item);
+  };
+  const clearFilters = () => {
+    setQuery('');
+    setGenre('');
+    setViewing('all');
+    setOrganizationId('');
+  };
+  const updateItem = onUpdateItem ?? ((item: OgItem) => useLibraryStore.getState().upsertItem(item));
+  const assignOrganization = async (item: OgItem, id: string, assigned: boolean) => {
+    const organizationIds = new Set(item.organizationIds ?? []);
+    if (assigned) organizationIds.add(id);
+    else organizationIds.delete(id);
+    const updated = { ...item, organizationIds: [...organizationIds] };
+    setSelected(updated);
+    setItemSaveError(null);
+    try {
+      await updateItem(updated);
+    } catch (error) {
+      setSelected(item);
+      setItemSaveError(error instanceof Error ? error.message : String(error));
+    }
+  };
+  const deleteOrganization = async (id: string) => {
+    await Promise.all(items.filter((item) => item.organizationIds?.includes(id)).map((item) =>
+      updateItem({ ...item, organizationIds: item.organizationIds?.filter((organizationId) => organizationId !== id) }),
+    ));
+    await removeOrganization(id);
+  };
+  const featuredMovie = continuing[0] ?? filtered[0];
+  const scanDevice = async () => {
+    if (!onScanDevice) return;
+    setScanning(true);
+    setScanError(null);
+    try {
+      setScanCount(await onScanDevice());
+    } catch (error) {
+      setScanError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setScanning(false);
+    }
+  };
+
+  return (
+    <section aria-labelledby="movies-title" aria-busy={loading || scanning} className="flex h-full min-h-0 flex-col overflow-y-auto bg-[var(--bg)] text-[var(--text)]">
+      <header className="flex-none border-b border-[var(--border)] px-4 py-5 sm:px-6">
+        <div className="mx-auto w-full max-w-6xl">
+          <div className="mb-4 flex items-center gap-3">
+            <Clapperboard aria-hidden="true" size={24} className="text-[var(--accent-movies)]" />
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wide text-[var(--accent-movies)]">Library</p>
+              <h1 id="movies-title" className="text-2xl font-semibold tracking-tight">Movies</h1>
+            </div>
+            <div className="mb-4 flex items-end justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-sm text-[var(--muted)]">A shelf for every indexed video file</p>
+                <p className="mt-1 text-xs text-[var(--muted-2)]">{movies.length} {movies.length === 1 ? 'video' : 'videos'} · Stored on this device</p>
+              </div>
+              {featuredMovie && (
+                <button type="button" onClick={() => selectItem(featuredMovie)} aria-label={`View featured video ${featuredMovie.title}`} className="relative h-16 w-12 shrink-0 overflow-hidden rounded-lg shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-movies)]">
+                  <MediaArtwork item={featuredMovie} shape="poster" />
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="mb-4 flex flex-col gap-3 sm:flex-row">
+            <label className="flex min-h-12 min-w-0 flex-1 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3">
+              <Search aria-hidden="true" size={17} className="shrink-0 text-[var(--muted)]" />
+              <span className="sr-only">Search movies</span>
+              <input
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Search movies, genres"
+                className="h-11 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-[var(--muted-2)]"
+              />
+            </label>
+            <label className="flex min-h-12 items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--muted)]">
+              <span>Sort</span>
+              <select aria-label="Sort movies" value={sort} onChange={(event) => setSort(event.target.value as MovieSort)} className="min-h-10 bg-transparent text-[var(--text)]">
+                <option value="recent">Recently added</option>
+                <option value="title">Title</option>
+                <option value="year">Year</option>
+                <option value="duration">Runtime</option>
+              </select>
+            </label>
+          </div>
+          <div role="group" aria-label="Filter movies by watch status" className="mb-3 flex gap-2 overflow-x-auto pb-1">
+            {([
+              ['all', 'All'],
+              ['progress', 'In progress'],
+              ['unwatched', 'Unwatched'],
+              ['watched', 'Watched'],
+            ] as const).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={viewing === value}
+                onClick={() => setViewing(value)}
+                className={`min-h-11 shrink-0 rounded-full border px-3 text-sm ${viewing === value ? 'border-[var(--accent-movies)] bg-[var(--accent-movies-soft)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)]'}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {episodeGroups.length > 0 && (
+            <div className="mb-3">
+              <button
+                type="button"
+                aria-pressed={showSeries}
+                onClick={() => setShowSeries((open) => !open)}
+                className={`min-h-11 shrink-0 rounded-full border px-3 text-sm ${showSeries ? 'border-[var(--accent-movies)] bg-[var(--accent-movies-soft)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)]'}`}
+              >
+                Series ({episodeGroups.length})
+              </button>
+            </div>
+          )}
+          {genres.length > 0 && (
+            <div role="group" aria-label="Filter movies by genre" className="flex gap-2 overflow-x-auto pb-1">
+              {[['', 'All genres'], ...genres.map((value) => [value, value])].map(([value, label]) => (
+                <button
+                  key={value || 'all'}
+                  type="button"
+                  aria-pressed={genre === value}
+                  onClick={() => setGenre(value)}
+                  className={`min-h-11 shrink-0 rounded-full border px-3 text-sm ${genre === value ? 'border-[var(--accent-movies)] bg-[var(--accent-movies-soft)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)]'}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+          <MediaOrganizationBar
+            organizations={organizations}
+            activeId={organizationId}
+            onSelect={setOrganizationId}
+            onCreate={createOrganization}
+            onRemove={deleteOrganization}
+          />
+          {organizationError && <p role="status" className="mt-2 text-xs text-[var(--danger)]">{organizationError}</p>}
+        </div>
+      </header>
+
+      <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 pb-[calc(var(--space-16)+var(--safe-area-bottom))] sm:px-6">
+        {loading ? (
+          <div role="status" aria-label="Loading movies" className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
+            <span className="sr-only">Loading movies…</span>
+            {Array.from({ length: 8 }, (_, index) => <div key={index} aria-hidden="true" className="aspect-[2/3] animate-pulse rounded-lg bg-[var(--surface-2)]" />)}
+          </div>
+        ) : error ? (
+          <div role="alert" className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-5 py-10 text-center">
+            <Clapperboard aria-hidden="true" size={28} className="mx-auto mb-3 text-[var(--accent-movies)]" />
+            <h2 className="font-semibold">Movies couldn’t be loaded</h2>
+            <p className="mt-2 text-sm text-[var(--muted)]">{error}</p>
+            {onRetry && <button type="button" onClick={onRetry} className="mt-4 min-h-12 rounded-lg bg-[var(--accent-ink)] px-5 text-sm font-semibold text-[var(--bg)]">Try again</button>}
+          </div>
+        ) : movies.length === 0 ? (
+          <div className="flex min-h-72 flex-col items-center justify-center overflow-hidden rounded-2xl bg-[var(--surface)] px-5 py-8 text-center">
+            <div aria-hidden="true" className="relative mb-5 h-32 w-40">
+              <div className="absolute left-2 top-3 h-28 w-20 rotate-[-10deg] rounded-lg border border-[var(--border)] bg-[var(--surface-2)] shadow-md" />
+              <div className="absolute right-2 top-0 h-28 w-20 rotate-[8deg] rounded-lg bg-[var(--accent-movies-soft)] shadow-sm" />
+              <div className="absolute left-1/2 top-7 flex h-24 w-16 -translate-x-1/2 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface-3)]">
+                <Clapperboard size={30} strokeWidth={1.3} className="text-[var(--accent-movies)]" />
+              </div>
+            </div>
+            <h2 className="text-base font-semibold">Your video shelf is empty</h2>
+            <p className="mt-2 max-w-sm text-sm text-[var(--muted)]">
+              {onScanDevice ? 'Scan this device to find your movies.' : 'Device scanning is available in the Android app.'}
+            </p>
+            {onScanDevice && <button type="button" onClick={() => void scanDevice()} disabled={scanning} className="mt-5 min-h-12 rounded-lg bg-[var(--accent-ink)] px-5 text-sm font-semibold text-[var(--bg)] disabled:opacity-60">{scanning ? 'Scanning…' : 'Scan device'}</button>}
+            {scanning && <p role="status" className="mt-3 text-sm text-[var(--muted)]">Scanning device files…</p>}
+            {!scanning && scanError && <p role="alert" className="mt-3 text-sm text-[var(--danger)]">{scanError}</p>}
+            {!scanning && !scanError && scanCount !== null && <p className="mt-3 text-sm text-[var(--muted)]">Found {scanCount} device files.</p>}
+          </div>
+        ) : filtered.length === 0 ? (
+          <div role="status" className="flex min-h-48 flex-col items-center justify-center text-center">
+            <h2 className="font-semibold">No movies match those filters</h2>
+            <p className="mt-2 text-sm text-[var(--muted)]">Try a different search or reset your filters.</p>
+            <button type="button" onClick={clearFilters} className="mt-4 min-h-12 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 text-sm font-medium hover:bg-[var(--hover)]">Clear search and filters</button>
+          </div>
+        ) : (
+          <div className="space-y-7">
+            {featuredMovie && (
+              <section aria-label="Featured video" className="relative isolate flex min-h-44 items-end overflow-hidden rounded-2xl bg-[var(--surface-2)] p-4 sm:min-h-56 sm:p-6">
+                <div aria-hidden="true" className="absolute inset-0 -z-10 opacity-60">
+                  <MediaArtwork item={featuredMovie} shape="poster" />
+                </div>
+                <div className="absolute inset-0 -z-10 bg-gradient-to-t from-[var(--bg)] via-[var(--bg)]/70 to-transparent" />
+                <div className="max-w-xl">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-[var(--accent-movies)]">{isInProgress(featuredMovie) ? 'Continue watching' : 'In your library'}</p>
+                  <h2 className="mt-1 text-2xl font-semibold">{featuredMovie.title}</h2>
+                  <p className="mt-1 text-sm text-[var(--muted)]">{[mediaYear(featuredMovie), mediaDuration(featuredMovie) === undefined ? undefined : formatMediaTime(mediaDuration(featuredMovie)!), ...metadataList(featuredMovie, 'genres', 'genre').slice(0, 1)].filter(Boolean).join(' · ') || 'Video file'}</p>
+                  <button type="button" onClick={() => selectItem(featuredMovie)} className="mt-3 min-h-11 rounded-lg border border-[var(--border-2)] bg-[var(--surface)]/80 px-4 text-sm font-medium hover:bg-[var(--hover)]">
+                    View details
+                  </button>
+                </div>
+              </section>
+            )}
+            {continuing.length > 0 && (
+              <section aria-labelledby="movies-continue-heading">
+                <h2 id="movies-continue-heading" className="mb-3 text-lg font-semibold">Continue watching</h2>
+                <MovieGrid items={continuing} onSelect={selectItem} onPlay={onPlay} />
+              </section>
+            )}
+            {showSeries && episodeGroups.length > 0 && (
+              <section aria-labelledby="movies-series-heading">
+                <h2 id="movies-series-heading" className="mb-3 text-lg font-semibold">Series</h2>
+                <div className="space-y-5">
+                  {episodeGroups.map((group) => (
+                    <div key={group.key}>
+                      <h3 className="mb-2 text-sm font-medium">
+                        {group.series}
+                        {group.season !== null ? ` · Season ${group.season}` : ''} · {group.episodes.length} episodes
+                      </h3>
+                      <MovieGrid items={group.episodes} onSelect={selectItem} onPlay={onPlay} />
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+            <section aria-labelledby="movies-library-heading">
+              <h2 id="movies-library-heading" className="mb-3 text-lg font-semibold">All movies</h2>
+              <MovieGrid items={filtered} onSelect={selectItem} onPlay={onPlay} />
+            </section>
+          </div>
+        )}
+      </div>
+
+      {selected && (
+        <MediaItemDetail
+          item={selected}
+          kind="video"
+          onClose={() => setSelected(null)}
+          onPlay={onPlay}
+          organizations={organizations}
+          organizationError={itemSaveError}
+          onOrganizationChange={(item, id, assigned) => void assignOrganization(item, id, assigned)}
+          watched={isWatched(selected)}
+          stats={statsLine(selected)}
+          onToggleWatched={(item, watched) => {
+            const next = setWatched(item, watched);
+            setSelected(next);
+            void updateItem(next).catch((error: unknown) =>
+              setItemSaveError(error instanceof Error ? error.message : 'The watch state could not be saved.'),
+            );
+          }}
+        />
+      )}
+    </section>
+  );
+}

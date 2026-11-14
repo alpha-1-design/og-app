@@ -1,0 +1,5 @@
+{
+  "app": { "name": "oG" },
+  "ui": { "defaultTheme": "light", "accentDefault": "#49684f", "reduceMotionDefault": false },
+  "auth": { "autoLockMinutes": 5, "biometricEnabled": true }
+}

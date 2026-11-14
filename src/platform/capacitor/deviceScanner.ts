@@ -1,0 +1,59 @@
+import { registerPlugin } from '@capacitor/core';
+import type { OgItem } from '../../types/OgItem';
+
+interface DeviceScannerPlugin {
+  scanMedia(): Promise<{ items: OgItem[] }>;
+  chooseDocumentFolder(): Promise<{ added: boolean }>;
+  scanDocuments(): Promise<{ items: OgItem[] }>;
+  requestMediaDelete(options: { uris: string[] }): Promise<{ deleted: boolean; ids: string[] }>;
+}
+
+const VIDEO_EXTENSIONS = new Set(['.m4v', '.mkv', '.avi', '.webm', '.mp4', '.mov', '.mpeg', '.mpg', '.3gp']);
+const AUDIO_EXTENSIONS = new Set(['.flac', '.ogg', '.oga', '.opus', '.wav', '.wave', '.m4a', '.aac', '.mp3', '.aiff']);
+const GENERIC_MIMES = new Set([
+  '',
+  '*/*',
+  'application/octet-stream',
+  'application/binary',
+  'application/unknown',
+  'application/x-unknown',
+  'binary/octet-stream',
+]);
+
+export function inferGenericMediaKind(title: string, mime: string): 'audio' | 'video' | null {
+  const normalizedMime = mime.trim().toLowerCase();
+  if (!GENERIC_MIMES.has(normalizedMime) && normalizedMime !== 'application/x-matroska') return null;
+  const extension = title.slice(title.lastIndexOf('.')).toLowerCase();
+  if (VIDEO_EXTENSIONS.has(extension)) return 'video';
+  if (AUDIO_EXTENSIONS.has(extension)) return 'audio';
+  return null;
+}
+
+function classifyUnknownItems(items: OgItem[]): OgItem[] {
+  return items.map((item) => {
+    if (item.kind !== 'document') return item;
+    const inferredKind = inferGenericMediaKind(item.title, item.mime);
+    return inferredKind
+      ? { ...item, kind: inferredKind, metadata: { ...item.metadata, kindInferredFromExtension: true } }
+      : item;
+  });
+}
+
+const nativeDeviceScanner = registerPlugin<DeviceScannerPlugin>('DeviceScanner');
+
+export const deviceScanner: DeviceScannerPlugin = {
+  async scanMedia() {
+    const result = await nativeDeviceScanner.scanMedia();
+    return { ...result, items: classifyUnknownItems(result.items) };
+  },
+  async chooseDocumentFolder() {
+    return nativeDeviceScanner.chooseDocumentFolder();
+  },
+  async scanDocuments() {
+    const result = await nativeDeviceScanner.scanDocuments();
+    return { ...result, items: classifyUnknownItems(result.items) };
+  },
+  async requestMediaDelete(options) {
+    return nativeDeviceScanner.requestMediaDelete(options);
+  },
+};
