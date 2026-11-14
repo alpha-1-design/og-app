@@ -1,4 +1,15 @@
-import { Archive, Clapperboard, FileText, Image, Library, Music2, Pin, Search, StickyNote } from 'lucide-react';
+import {
+  Archive,
+  ChevronRight,
+  Clapperboard,
+  FileText,
+  Image,
+  Library,
+  Music2,
+  Pin,
+  Search,
+  StickyNote,
+} from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { Module } from '../../store/useOgStore';
 import type { ItemKind, OgItem } from '../../types/OgItem';
@@ -45,6 +56,15 @@ const LIBRARY_SECTIONS: { kind: ItemKind; label: string; module: Module; icon: L
   { kind: 'document', label: 'Documents', module: 'files', icon: FileText },
 ];
 
+/** Each library section keeps one accent, used only for its icon. */
+const SECTION_TONE: Partial<Record<ItemKind, { icon: string; soft: string }>> = {
+  note: { icon: 'var(--accent-notes)', soft: 'var(--accent-notes-soft)' },
+  audio: { icon: 'var(--accent-music)', soft: 'var(--accent-music-soft)' },
+  video: { icon: 'var(--accent-movies)', soft: 'var(--accent-movies-soft)' },
+  image: { icon: 'var(--accent-photos)', soft: 'var(--accent-photos-soft)' },
+  document: { icon: 'var(--accent-files)', soft: 'var(--accent-files-soft)' },
+};
+
 const formatSize = (bytes: number) => {
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
   let value = bytes;
@@ -79,49 +99,85 @@ export function HomeModule({ items, onNavigate, loading = false }: HomeModulePro
     .sort((a, b) => (b.progress?.updatedAt ?? 0) - (a.progress?.updatedAt ?? 0))
     .slice(0, 8);
   const totalSize = visibleItems.reduce((total, item) => total + Math.max(0, item.size), 0);
-  const sectionCounts = new Map(LIBRARY_SECTIONS.map(({ kind }) => [
-    kind,
-    visibleItems.filter((item) => item.kind === kind).length,
-  ]));
+  const sectionCounts = new Map(
+    LIBRARY_SECTIONS.map(({ kind }) => [kind, visibleItems.filter((item) => item.kind === kind).length]),
+  );
+  const isEmpty = visibleItems.length === 0;
 
   return (
-    <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col gap-7 overflow-y-auto px-4 py-6 pb-[calc(var(--space-16)+var(--safe-area-bottom))] text-[var(--text)] sm:px-6" aria-labelledby="home-title">
-      <header className="flex items-start justify-between gap-4">
-        <div className="space-y-2">
-          <h1 id="home-title" className="text-[30px] font-semibold tracking-[-0.03em]">Home</h1>
-        </div>
+    <div
+      className="mx-auto flex min-h-full w-full max-w-3xl flex-col gap-6 overflow-y-auto px-4 pb-[calc(var(--space-16)+var(--space-10)+var(--safe-area-bottom))] pt-5 text-[var(--text)] sm:px-6"
+      aria-labelledby="home-title"
+    >
+      <header className="flex items-center justify-between gap-3">
+        <h1 id="home-title" className="text-[28px] font-semibold leading-none tracking-[-0.03em]">
+          Home
+        </h1>
         <button
           type="button"
           aria-label="Open Search"
           onClick={() => onNavigate('search')}
-          className="mt-1 flex min-h-11 shrink-0 items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm font-medium hover:bg-[var(--hover)]"
+          className="grid size-11 shrink-0 place-items-center rounded-xl border border-[var(--border)] text-[var(--text-2)] transition-colors hover:bg-[var(--hover)]"
         >
-          <Search aria-hidden="true" size={17} /> Search
+          <Search aria-hidden="true" size={18} />
         </button>
       </header>
 
-      <section
-        aria-labelledby="library-heading"
-        className="flex items-center justify-between gap-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4"
-      >
-        <div className="flex min-w-0 items-center gap-3">
-          <Library aria-hidden="true" size={20} className="shrink-0 text-[var(--accent-ink)]" />
-          <div className="min-w-0">
-            <h2 id="library-heading" className="text-sm font-semibold">Your library</h2>
-            <p className="text-xs text-[var(--muted)]">On this device</p>
+      {loading && isEmpty ? (
+        <section role="status" aria-label="Opening your library" className="space-y-3">
+          <span className="sr-only">Opening your library…</span>
+          <div aria-hidden="true" className="h-24 animate-pulse rounded-2xl bg-[var(--surface)]" />
+          <div aria-hidden="true" className="h-14 animate-pulse rounded-2xl bg-[var(--surface)]" />
+          <div aria-hidden="true" className="h-14 animate-pulse rounded-2xl bg-[var(--surface)]" />
+        </section>
+      ) : isEmpty ? (
+        <section
+          aria-labelledby="empty-heading"
+          className="relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[linear-gradient(150deg,var(--surface),var(--accent-soft))] px-5 py-6"
+        >
+          <div aria-hidden="true" className="absolute -right-8 -top-10 size-36 rounded-full border-[22px] border-[var(--accent-soft)] opacity-70" />
+          <div className="relative">
+            <span className="grid size-11 place-items-center rounded-xl bg-[var(--surface)] text-[var(--accent-ink)]">
+              <Library aria-hidden="true" size={20} />
+            </span>
+            <h2 id="empty-heading" className="mt-4 text-lg font-semibold tracking-[-0.02em]">
+              Your library is empty
+            </h2>
+            <p className="mt-1.5 max-w-[22rem] text-sm leading-relaxed text-[var(--muted)]">
+              Bring in the media already on this phone. Nothing leaves the device.
+            </p>
+            <button
+              type="button"
+              onClick={() => onNavigate('files')}
+              className="mt-4 min-h-11 rounded-xl bg-[var(--accent-ink)] px-4 text-sm font-semibold text-[var(--bg)]"
+            >
+              Scan this device
+            </button>
           </div>
-        </div>
-        <div className="shrink-0 text-right">
-          <p className="font-mono text-sm font-medium tabular-nums">
-            {visibleItems.length} {visibleItems.length === 1 ? 'item' : 'items'}
-          </p>
-          <p className="font-mono text-xs text-[var(--muted)] tabular-nums">{formatSize(totalSize)}</p>
-        </div>
-      </section>
+        </section>
+      ) : (
+        <section
+          aria-labelledby="library-heading"
+          className="flex items-center justify-between gap-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-4"
+        >
+          <div className="min-w-0">
+            <h2 id="library-heading" className="text-sm font-semibold">
+              Your library
+            </h2>
+            <p className="mt-0.5 text-xs text-[var(--muted)]">On this device</p>
+          </div>
+          <div className="shrink-0 text-right">
+            <p className="font-mono text-xl font-medium leading-none tabular-nums">{visibleItems.length}</p>
+            <p className="mt-1 font-mono text-xs text-[var(--muted)] tabular-nums">{formatSize(totalSize)}</p>
+          </div>
+        </section>
+      )}
 
       {continueWatching.length > 0 && (
-        <section aria-labelledby="continue-heading">
-          <h2 id="continue-heading" className="mb-3 text-lg font-semibold">Continue watching</h2>
+        <section aria-labelledby="continue-heading" className="space-y-3">
+          <h2 id="continue-heading" className="text-base font-semibold">
+            Continue watching
+          </h2>
           <div className="no-scrollbar flex gap-3 overflow-x-auto pb-1">
             {continueWatching.map((item) => {
               const duration = mediaDuration(item);
@@ -131,7 +187,7 @@ export function HomeModule({ items, onNavigate, loading = false }: HomeModulePro
                   key={item.id}
                   type="button"
                   onClick={() => onNavigate('movies')}
-                  className="w-40 shrink-0 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 text-left hover:bg-[var(--hover)]"
+                  className="w-40 shrink-0 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 text-left transition-colors hover:bg-[var(--hover)]"
                 >
                   <span className="block truncate text-sm font-medium">{item.title}</span>
                   <span className="mt-2 block h-1 overflow-hidden rounded-full bg-[var(--surface-3)]">
@@ -146,87 +202,87 @@ export function HomeModule({ items, onNavigate, loading = false }: HomeModulePro
       )}
 
       <section aria-labelledby="sections-heading" className="space-y-3">
-        <h2 id="sections-heading" className="text-lg font-semibold">Explore</h2>
-        <nav aria-label="Library sections" className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          {LIBRARY_SECTIONS.map(({ kind, label, module, icon: Icon }) => {
-            const count = sectionCounts.get(kind) ?? 0;
-            return (
-              <button
-                key={kind}
-                type="button"
-                aria-label={`Open ${label}`}
-                onClick={() => onNavigate(module)}
-                className="group flex min-h-28 flex-col justify-between rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 text-left transition-colors hover:border-[var(--border-2)] hover:bg-[var(--hover)] focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--focus-ring-color)]"
-              >
-                <Icon aria-hidden="true" size={20} className="text-[var(--accent-ink)] transition-transform group-hover:scale-105" />
-                <span className="flex w-full items-end justify-between gap-2">
-                  <span className="text-sm font-medium">{label}</span>
-                  <span className="font-mono text-xs tabular-nums text-[var(--muted)]">{count}</span>
-                </span>
-              </button>
-            );
-          })}
+        <h2 id="sections-heading" className="text-base font-semibold">
+          Explore
+        </h2>
+        <nav aria-label="Library sections">
+          <ul className="divide-y divide-[var(--border)] overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
+            {LIBRARY_SECTIONS.map(({ kind, label, module, icon: Icon }) => {
+              const count = sectionCounts.get(kind) ?? 0;
+              const tone = SECTION_TONE[kind];
+              return (
+                <li key={kind}>
+                  <button
+                    type="button"
+                    aria-label={`Open ${label}`}
+                    onClick={() => onNavigate(module)}
+                    className="flex min-h-14 w-full items-center gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-[var(--hover)] focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--focus-ring-color)] focus-visible:outline-offset-[-2px]"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="grid size-9 shrink-0 place-items-center rounded-lg"
+                      style={{ backgroundColor: tone?.soft, color: tone?.icon }}
+                    >
+                      <Icon size={17} strokeWidth={1.8} />
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-[15px] font-medium">{label}</span>
+                    <span className="shrink-0 font-mono text-xs tabular-nums text-[var(--muted)]">{count}</span>
+                    <ChevronRight aria-hidden="true" size={16} className="shrink-0 text-[var(--muted-2)]" />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
         </nav>
       </section>
 
-      {loading && visibleItems.length === 0 ? (
-        <section role="status" className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5">
-          <p className="text-sm text-[var(--muted)]">Opening your library…</p>
-        </section>
-      ) : visibleItems.length === 0 ? (
-        <section className="relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[linear-gradient(135deg,var(--surface),var(--accent-soft))] p-5 sm:p-7" aria-labelledby="empty-heading">
-          <div aria-hidden="true" className="absolute -right-7 -top-10 size-40 rounded-full border-[24px] border-[var(--accent-soft)] opacity-70" />
-          <div className="relative max-w-md">
-            <h2 id="empty-heading" className="text-xl font-semibold tracking-[-0.02em]">Start with a scan</h2>
-            <p className="mt-2 text-sm leading-relaxed text-[var(--muted)]">Find the media and files already on this phone.</p>
-            <button type="button" onClick={() => onNavigate('files')} className="mt-4 min-h-11 rounded-xl bg-[var(--accent-ink)] px-4 text-sm font-semibold text-[var(--bg)]">
-              Scan this device
+      {pinnedNotes.length > 0 && (
+        <section aria-labelledby="pinned-heading" className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 id="pinned-heading" className="flex items-center gap-2 text-base font-semibold">
+              <Pin aria-hidden="true" size={15} className="text-[var(--accent-ink)]" /> Pinned notes
+            </h2>
+            <button
+              type="button"
+              onClick={() => onNavigate('notes')}
+              className="min-h-11 px-2 text-sm font-medium text-[var(--accent-ink)]"
+            >
+              Notes
             </button>
           </div>
-        </section>
-      ) : null}
-
-      {visibleItems.length > 0 && <section aria-labelledby="pinned-heading" className="space-y-2">
-        <div className="flex items-center justify-between">
-          <h2 id="pinned-heading" className="flex items-center gap-2 text-base font-semibold">
-            <Pin aria-hidden="true" size={16} className="text-[var(--accent-ink)]" /> Pinned notes
-          </h2>
-          <button type="button" onClick={() => onNavigate('notes')} className="min-h-11 px-2 text-sm font-medium text-[var(--accent-ink)]">
-            Notes
-          </button>
-        </div>
-        {pinnedNotes.length ? (
           <ul className="divide-y divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
-            {pinnedNotes.map((item) => (
-              <li key={item.id}>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('notes')}
-                  aria-label={`Open ${item.title || 'untitled note'} in Notes`}
-                  className="flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left hover:bg-[var(--hover)] focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--focus-ring-color)] focus-visible:outline-offset-[-2px]"
-                >
-                  <StickyNote aria-hidden="true" size={18} className="shrink-0 text-[var(--muted)]" />
-                  <span className="min-w-0 flex-1 truncate text-sm font-medium">{item.title || 'Untitled note'}</span>
-                  <span className="shrink-0 font-mono text-xs text-[var(--muted)]">{formatDate(item.modifiedAt)}</span>
-                </button>
-              </li>
-            ))}
+              {pinnedNotes.map((item) => (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('notes')}
+                    aria-label={`Open ${item.title || 'untitled note'} in Notes`}
+                    className="flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--hover)] focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--focus-ring-color)] focus-visible:outline-offset-[-2px]"
+                  >
+                    <StickyNote aria-hidden="true" size={18} className="shrink-0 text-[var(--muted)]" />
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium">{item.title || 'Untitled note'}</span>
+                    <span className="shrink-0 font-mono text-xs text-[var(--muted)]">{formatDate(item.modifiedAt)}</span>
+                  </button>
+                </li>
+              ))}
           </ul>
-        ) : (
-          <p className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm text-[var(--muted)]">
-            No pinned notes yet. Pin a note to keep it close.
-          </p>
-        )}
-      </section>}
+        </section>
+      )}
 
-      {recentItems.length > 0 && <section aria-labelledby="recent-heading" className="space-y-2">
-        <div className="flex items-center justify-between">
-          <h2 id="recent-heading" className="text-base font-semibold">Recent</h2>
-          <button type="button" onClick={() => onNavigate('search')} className="min-h-11 px-2 text-sm font-medium text-[var(--accent-ink)]">
-            Search
-          </button>
-        </div>
-        {recentItems.length ? (
+      {recentItems.length > 0 && (
+        <section aria-labelledby="recent-heading" className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 id="recent-heading" className="text-base font-semibold">
+              Recent
+            </h2>
+            <button
+              type="button"
+              onClick={() => onNavigate('search')}
+              className="min-h-11 px-2 text-sm font-medium text-[var(--accent-ink)]"
+            >
+              Search
+            </button>
+          </div>
           <ul className="divide-y divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
             {recentItems.map((item) => {
               const Icon = ITEM_ICON[item.kind];
@@ -236,18 +292,20 @@ export function HomeModule({ items, onNavigate, loading = false }: HomeModulePro
                     type="button"
                     onClick={() => onNavigate(ITEM_MODULE[item.kind])}
                     aria-label={`Open ${item.title || `untitled ${ITEM_LABEL[item.kind].toLowerCase()}`} in ${ITEM_MODULE[item.kind]}`}
-                    className="flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left hover:bg-[var(--hover)] focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--focus-ring-color)] focus-visible:outline-offset-[-2px]"
+                    className="flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--hover)] focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--focus-ring-color)] focus-visible:outline-offset-[-2px]"
                   >
                     <Icon aria-hidden="true" size={18} className="shrink-0 text-[var(--muted)]" />
-                    <span className="min-w-0 flex-1 truncate text-sm font-medium">{item.title || `Untitled ${ITEM_LABEL[item.kind].toLowerCase()}`}</span>
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                      {item.title || `Untitled ${ITEM_LABEL[item.kind].toLowerCase()}`}
+                    </span>
                     <span className="shrink-0 font-mono text-xs text-[var(--muted)]">{formatDate(item.modifiedAt)}</span>
                   </button>
                 </li>
               );
             })}
           </ul>
-        ) : null}
-      </section>}
+        </section>
+      )}
     </div>
   );
 }

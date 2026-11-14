@@ -67,7 +67,7 @@ describe('SearchModule', () => {
     act(() => {
       container.querySelector<HTMLButtonElement>('[aria-label="Clear search"]')?.click();
     });
-    expect(container.textContent).toContain('Search your library by title, tag, or kind.');
+    expect(container.textContent).toContain('Search everything');
 
     act(() => root.render(<SearchModule items={[]} loading />));
     expect(container.textContent).toContain('Loading library…');

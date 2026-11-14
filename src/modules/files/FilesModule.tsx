@@ -1,4 +1,5 @@
 import { clsx } from 'clsx';
+import { EmptyState } from '../../components/ui/EmptyState';
 import {
   Archive,
   AudioLines,
@@ -505,8 +506,8 @@ export function FilesModule({
           </button>
         </p>
       )}
-      <header className="flex-none border-b border-[var(--border)] px-4 py-5 sm:px-6">
-        <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
+      <header className="flex-none border-b border-[var(--border)] px-4 py-4 sm:px-6">
+        <div className="mx-auto flex w-full max-w-6xl flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h1 id="files-title" className="sr-only">Files</h1>
@@ -571,12 +572,14 @@ export function FilesModule({
             </div>
           </div>
 
-          <div aria-live="polite" className="min-h-5 text-sm">
-            {scanning && <p role="status" className="flex items-center gap-2 text-[var(--muted)]"><LoaderCircle aria-hidden size={15} className="animate-spin" /> Scanning device files…</p>}
-            {!scanning && scanError && <p role="alert" className="text-[var(--danger)]">{scanError}</p>}
-            {!scanning && !scanError && scanCount !== null && <p className="text-[var(--muted)]">Found {scanCount} device files.</p>}
-            {!scanning && !scanError && removalMessage && <p role="status" className="text-[var(--muted)]">{removalMessage}</p>}
-          </div>
+          {(scanning || scanError || scanCount !== null || removalMessage) && (
+            <div aria-live="polite" className="text-sm">
+              {scanning && <p role="status" className="flex items-center gap-2 text-[var(--muted)]"><LoaderCircle aria-hidden size={15} className="animate-spin" /> Scanning device files…</p>}
+              {!scanning && scanError && <p role="alert" className="text-[var(--danger)]">{scanError}</p>}
+              {!scanning && !scanError && scanCount !== null && <p className="text-[var(--muted)]">Found {scanCount} device files.</p>}
+              {!scanning && !scanError && removalMessage && <p role="status" className="text-[var(--muted)]">{removalMessage}</p>}
+            </div>
+          )}
 
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
             <div className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3">
@@ -633,15 +636,21 @@ export function FilesModule({
               Scanning device files…
             </div>
           ) : allFiles.length === 0 ? (
-            <div className="flex min-h-56 flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border-2)] px-5 text-center">
-              <HardDrive aria-hidden size={28} className="mb-3 text-[var(--muted)]" />
-              <h2 className="font-semibold">No device files found</h2>
-              <p className="mt-1 max-w-sm text-sm text-[var(--muted)]">
-                {onScanDevice
-                  ? 'Photos, audio, and video appear after you grant Android media access. Choose folders to include documents.'
-                  : 'Connect an Android device to scan media. Documents require permission to their folders.'}
-              </p>
-              {onScanDevice && <button type="button" onClick={() => void scanDevice()} disabled={scanning} className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 text-sm font-medium hover:bg-[var(--hover)] disabled:opacity-60"><RefreshCw aria-hidden size={16} /> Scan device</button>}
+            <div className="rounded-2xl border border-dashed border-[var(--border-2)]">
+              <EmptyState
+                icon={HardDrive}
+                title="No device files found"
+                description={
+                  onScanDevice
+                    ? 'Photos, audio and video appear once you grant Android media access. Add folders for documents.'
+                    : 'Scanning needs the Android app; this preview cannot read your device.'
+                }
+                action={
+                  onScanDevice
+                    ? { label: scanning ? 'Scanning…' : 'Scan device', onClick: () => void scanDevice(), disabled: scanning }
+                    : undefined
+                }
+              />
             </div>
           ) : filter === 'duplicates' ? (
             <section aria-label="Exact duplicate photos" className="space-y-4">

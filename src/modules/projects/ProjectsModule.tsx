@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import { AlertTriangle, FolderKanban, Layers, ScrollText } from 'lucide-react';
+import { EmptyState } from '../../components/ui/EmptyState';
 import type { OgItem } from '../../types/OgItem';
 import { buildAttentionInbox } from '../../services/discovery/inbox';
 import { groupDuplicates } from '../../services/discovery/duplicates';
@@ -43,13 +44,27 @@ export function ProjectsModule({ items }: ProjectsModuleProps) {
     [items],
   );
 
-  return (
-    <section className="flex h-full flex-col overflow-y-auto bg-[var(--bg)] p-5">
-      <div className="mx-auto w-full max-w-4xl space-y-8">
-        <h1 className="sr-only">Projects</h1>
+  const isEmpty = attention.length === 0 && collections.length === 0 && plan.length === 0;
 
+  return (
+    <section className="flex h-full flex-col overflow-y-auto bg-[var(--bg)] px-4 pb-[calc(var(--space-16)+var(--space-10)+var(--safe-area-bottom))] pt-4 sm:px-6">
+      <div className="mx-auto w-full max-w-4xl">
+        <h1 className="sr-only">Projects</h1>
+        <p className="mb-4 text-sm text-[var(--muted)]">Duplicates, collections and tidy-up suggestions for your library.</p>
+
+        {isEmpty ? (
+          <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
+            <EmptyState
+              icon={Layers}
+              tone={{ icon: 'var(--accent-files)', soft: 'var(--accent-files-soft)' }}
+              title="Nothing to tidy yet"
+              description="Duplicates, collections and organisation suggestions appear here once your library has items."
+            />
+          </div>
+        ) : (
+        <div className="space-y-6">
         <section aria-labelledby="attention-heading">
-          <h2 id="attention-heading" className="mb-3 flex items-center gap-2 text-sm font-semibold">
+          <h2 id="attention-heading" className="mb-3 flex items-center gap-2 text-base font-semibold">
             <AlertTriangle size={15} className="text-[var(--accent)]" /> Needs attention
           </h2>
           {attention.length === 0 ? (
@@ -72,7 +87,7 @@ export function ProjectsModule({ items }: ProjectsModuleProps) {
         </section>
 
         <section aria-labelledby="collections-heading">
-          <h2 id="collections-heading" className="mb-3 flex items-center gap-2 text-sm font-semibold">
+          <h2 id="collections-heading" className="mb-3 flex items-center gap-2 text-base font-semibold">
             <Layers size={15} className="text-[var(--accent)]" /> Collections
           </h2>
           {collections.length === 0 ? (
@@ -102,7 +117,7 @@ export function ProjectsModule({ items }: ProjectsModuleProps) {
         </section>
 
         <section aria-labelledby="rules-heading">
-          <h2 id="rules-heading" className="mb-3 flex items-center gap-2 text-sm font-semibold">
+          <h2 id="rules-heading" className="mb-3 flex items-center gap-2 text-base font-semibold">
             <ScrollText size={15} className="text-[var(--accent)]" /> Organization previews
           </h2>
           {plan.length === 0 ? (
@@ -122,6 +137,8 @@ export function ProjectsModule({ items }: ProjectsModuleProps) {
             </ul>
           )}
         </section>
+        </div>
+        )}
       </div>
     </section>
   );

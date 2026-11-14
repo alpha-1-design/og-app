@@ -46,11 +46,9 @@ describe('HomeModule', () => {
   it('shows a scan-first welcome state with quick search and device scanning actions', () => {
     const onNavigate = mount([]);
 
-    expect(container.textContent).toContain('Start with a scan');
-    expect(container.textContent).toContain('0 items');
-    expect(container.textContent).toContain('0 B');
-    expect(container.textContent).not.toContain('Your library is empty');
+    expect(container.textContent).toContain('Your library is empty');
     expect(container.textContent).not.toContain('No pinned notes yet');
+    expect(container.querySelector('[aria-labelledby="library-heading"]')).toBeNull();
     act(() => container.querySelector<HTMLButtonElement>('button[aria-label="Open Notes"]')?.click());
     act(() => container.querySelector<HTMLButtonElement>('button[aria-label="Open Search"]')?.click());
     act(() => [...container.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === 'Scan this device')?.click());
@@ -62,8 +60,7 @@ describe('HomeModule', () => {
   it('treats a library containing only hidden items as empty', () => {
     mount([item('Hidden', 'note', { flags: { hidden: true } }), item('Vault', 'video', { flags: { vault: true } })]);
 
-    expect(container.textContent).toContain('Start with a scan');
-    expect(container.textContent).toContain('0 items');
+    expect(container.textContent).toContain('Your library is empty');
   });
 
   it('summarizes visible items, sorts pinned and recent items, and routes recent items by kind', () => {
@@ -75,8 +72,9 @@ describe('HomeModule', () => {
       item('Vault', 'video', { size: 4096, flags: { vault: true } }),
     ]);
 
-    expect(container.textContent).toContain('3 items');
-    expect(container.textContent).toContain('2 KB');
+    const library = container.querySelector('[aria-labelledby="library-heading"]');
+    expect(library?.textContent).toContain('3');
+    expect(library?.textContent).toContain('2 KB');
     const recent = container.querySelector('[aria-labelledby="recent-heading"]');
     expect(recent?.textContent).not.toContain('Hidden');
     expect(recent?.textContent).not.toContain('Vault');

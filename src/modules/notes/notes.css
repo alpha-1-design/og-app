@@ -125,24 +125,40 @@
   border-top: 1px solid var(--og-border-2);
   margin: 1.6em 0;
 }
+/* Keep real list markers: a flex column lost them and left items floating.
+   Tailwind's preflight resets list-style, so it is set back explicitly. */
 .og-md-list {
   margin: 0 0 1em;
-  padding-left: 1.4em;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  padding-left: 1.1em;
+}
+.og-md-list > li {
+  margin: 0 0 0.35em;
+  padding-left: 0.1em;
+  list-style-type: disc;
+}
+ol.og-md-list > li {
+  list-style-type: decimal;
+}
+.og-md-list > li.og-md-task {
+  list-style-type: none;
+}
+.og-md-list > li:last-child {
+  margin-bottom: 0;
+}
+.og-md-list > li::marker {
+  color: var(--og-muted-2);
 }
 .og-md-list ol,
 .og-md-list ul {
-  margin: 0;
-  padding-left: 1.4em;
+  margin: 0.35em 0 0;
+  padding-left: 1.2em;
 }
 .og-md-task {
   display: flex;
   align-items: flex-start;
   gap: 8px;
   list-style: none;
-  margin-left: -1.4em;
+  margin-left: -1.2em;
 }
 .og-md-checkbox {
   display: inline-flex;

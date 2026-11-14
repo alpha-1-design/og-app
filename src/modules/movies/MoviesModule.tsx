@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
-import { Check, Clapperboard, Play, Search } from 'lucide-react';
+import { ArrowUpDown, Check, Clapperboard, Play, Search } from 'lucide-react';
+import { clsx } from 'clsx';
+import { EmptyState } from '../../components/ui/EmptyState';
 import { useStore, type StoreApi } from 'zustand';
 import type { OgItem } from '../../types/OgItem';
 import { MediaArtwork } from '../media/MediaArtwork';
@@ -205,7 +207,7 @@ export function MoviesModule({
 
   return (
     <section aria-labelledby="movies-title" aria-busy={loading || scanning} className="flex h-full min-h-0 flex-col overflow-y-auto bg-[var(--bg)] text-[var(--text)]">
-      <header className="flex-none border-b border-[var(--border)] px-4 pb-3 pt-4 sm:px-6">
+      <header className={clsx('flex-none border-b border-[var(--border)] px-4 pb-3 pt-4 sm:px-6', movies.length === 0 && !loading && 'hidden')}>
         <div className="mx-auto w-full max-w-6xl">
           <div className="mb-3 flex items-center gap-3">
             {featuredMovie ? (
@@ -232,7 +234,7 @@ export function MoviesModule({
               </p>
             </div>
           </div>
-          <div className="mb-4 flex flex-col gap-3 sm:flex-row">
+          <div className="mb-3 flex items-center gap-2">
             <label className="flex min-h-12 min-w-0 flex-1 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3">
               <Search aria-hidden="true" size={17} className="shrink-0 text-[var(--muted)]" />
               <span className="sr-only">Search movies</span>
@@ -244,9 +246,9 @@ export function MoviesModule({
                 className="h-11 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-[var(--muted-2)]"
               />
             </label>
-            <label className="flex min-h-12 items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--muted)]">
-              <span>Sort</span>
-              <select aria-label="Sort movies" value={sort} onChange={(event) => setSort(event.target.value as MovieSort)} className="min-h-10 bg-transparent text-[var(--text)]">
+            <label className="flex min-h-12 shrink-0 items-center rounded-lg border border-[var(--border)] bg-[var(--surface)] pl-2.5 pr-1 text-sm">
+              <ArrowUpDown aria-hidden="true" size={15} className="mr-1 shrink-0 text-[var(--muted)]" />
+              <select aria-label="Sort movies" value={sort} onChange={(event) => setSort(event.target.value as MovieSort)} className="h-10 max-w-32 bg-transparent text-[var(--text)]">
                 <option value="recent">Recently added</option>
                 <option value="title">Title</option>
                 <option value="year">Year</option>
@@ -310,7 +312,7 @@ export function MoviesModule({
         </div>
       </header>
 
-      <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 pb-[calc(var(--space-16)+var(--safe-area-bottom))] sm:px-6">
+      <div className={clsx('mx-auto w-full max-w-6xl flex-1 px-4 pb-[calc(var(--space-16)+var(--space-10)+var(--safe-area-bottom))] sm:px-6', movies.length === 0 ? 'pt-4' : 'py-5')}>
         {loading ? (
           <div role="status" aria-label="Loading movies" className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
             <span className="sr-only">Loading movies…</span>
@@ -324,22 +326,29 @@ export function MoviesModule({
             {onRetry && <button type="button" onClick={onRetry} className="mt-4 min-h-12 rounded-lg bg-[var(--accent-ink)] px-5 text-sm font-semibold text-[var(--bg)]">Try again</button>}
           </div>
         ) : movies.length === 0 ? (
-          <div className="flex min-h-72 flex-col items-center justify-center overflow-hidden rounded-2xl bg-[var(--surface)] px-5 py-8 text-center">
-            <div aria-hidden="true" className="relative mb-5 h-32 w-40">
-              <div className="absolute left-2 top-3 h-28 w-20 rotate-[-10deg] rounded-lg border border-[var(--border)] bg-[var(--surface-2)] shadow-md" />
-              <div className="absolute right-2 top-0 h-28 w-20 rotate-[8deg] rounded-lg bg-[var(--accent-movies-soft)] shadow-sm" />
-              <div className="absolute left-1/2 top-7 flex h-24 w-16 -translate-x-1/2 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface-3)]">
-                <Clapperboard size={30} strokeWidth={1.3} className="text-[var(--accent-movies)]" />
-              </div>
+          <div className="mx-auto flex min-h-[56dvh] w-full max-w-md items-center">
+            <div className="w-full rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
+            <EmptyState
+              icon={Clapperboard}
+              tone={{ icon: 'var(--accent-movies)', soft: 'var(--accent-movies-soft)' }}
+              title="Your video shelf is empty"
+              description={
+                onScanDevice ? 'Scan this device to find the films and clips already on it.' : 'Device scanning is available in the Android app.'
+              }
+              action={
+                onScanDevice
+                  ? { label: scanning ? 'Scanning…' : 'Scan device', onClick: () => void scanDevice(), disabled: scanning }
+                  : undefined
+              }
+              footer={
+                <>
+                  {scanning && <p role="status">Scanning device files…</p>}
+                  {!scanning && scanError && <p role="alert" className="text-[var(--danger)]">{scanError}</p>}
+                  {!scanning && !scanError && scanCount !== null && <p>Found {scanCount} device files.</p>}
+                </>
+              }
+            />
             </div>
-            <h2 className="text-base font-semibold">Your video shelf is empty</h2>
-            <p className="mt-2 max-w-sm text-sm text-[var(--muted)]">
-              {onScanDevice ? 'Scan this device to find your movies.' : 'Device scanning is available in the Android app.'}
-            </p>
-            {onScanDevice && <button type="button" onClick={() => void scanDevice()} disabled={scanning} className="mt-5 min-h-12 rounded-lg bg-[var(--accent-ink)] px-5 text-sm font-semibold text-[var(--bg)] disabled:opacity-60">{scanning ? 'Scanning…' : 'Scan device'}</button>}
-            {scanning && <p role="status" className="mt-3 text-sm text-[var(--muted)]">Scanning device files…</p>}
-            {!scanning && scanError && <p role="alert" className="mt-3 text-sm text-[var(--danger)]">{scanError}</p>}
-            {!scanning && !scanError && scanCount !== null && <p className="mt-3 text-sm text-[var(--muted)]">Found {scanCount} device files.</p>}
           </div>
         ) : filtered.length === 0 ? (
           <div role="status" className="flex min-h-48 flex-col items-center justify-center text-center">

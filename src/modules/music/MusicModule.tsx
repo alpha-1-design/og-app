@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
-import { Disc3, Music2, Play, Search } from 'lucide-react';
+import { ArrowUpDown, Disc3, Music2, Play, Search } from 'lucide-react';
+import { clsx } from 'clsx';
+import { EmptyState } from '../../components/ui/EmptyState';
 import { useStore, type StoreApi } from 'zustand';
 import type { OgItem } from '../../types/OgItem';
 import { MediaArtwork } from '../media/MediaArtwork';
@@ -144,9 +146,9 @@ export function MusicModule({
 
   return (
     <section aria-labelledby="music-title" aria-busy={loading || scanning} className="flex h-full min-h-0 flex-col overflow-y-auto bg-[var(--bg)] text-[var(--text)]">
-      <header className="flex-none border-b border-[var(--border)] px-4 pb-3 pt-4 sm:px-6">
+      <header className={clsx('flex-none border-b border-[var(--border)] px-4 pb-3 pt-4 sm:px-6', audio.length === 0 && !loading && 'hidden')}>
         <div className="mx-auto w-full max-w-6xl">
-          <div className="mb-3 flex items-center gap-3">
+          <div className={clsx('mb-3 flex items-center gap-3', audio.length === 0 && 'hidden')}>
             {feature ? (
               <button
                 type="button"
@@ -171,7 +173,7 @@ export function MusicModule({
               </p>
             </div>
           </div>
-          <div className="mb-4 flex flex-col gap-3 sm:flex-row">
+          <div className="mb-3 flex items-center gap-2">
             <label className="flex min-h-12 min-w-0 flex-1 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3">
               <Search aria-hidden="true" size={17} className="shrink-0 text-[var(--muted)]" />
               <span className="sr-only">Search music</span>
@@ -183,9 +185,9 @@ export function MusicModule({
                 className="h-11 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-[var(--muted-2)]"
               />
             </label>
-            <label className="flex min-h-12 items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--muted)]">
-              <span>Sort</span>
-              <select aria-label="Sort music" value={sort} onChange={(event) => setSort(event.target.value as MusicSort)} className="min-h-10 bg-transparent text-[var(--text)]">
+            <label className="flex min-h-12 shrink-0 items-center rounded-lg border border-[var(--border)] bg-[var(--surface)] pl-2.5 pr-1 text-sm">
+              <ArrowUpDown aria-hidden="true" size={15} className="mr-1 shrink-0 text-[var(--muted)]" />
+              <select aria-label="Sort music" value={sort} onChange={(event) => setSort(event.target.value as MusicSort)} className="h-10 max-w-32 bg-transparent text-[var(--text)]">
                 <option value="recent">Recently added</option>
                 <option value="title">Title</option>
                 <option value="artist">Artist</option>
@@ -233,7 +235,7 @@ export function MusicModule({
         </div>
       </header>
 
-      <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 pb-[calc(var(--space-16)+var(--safe-area-bottom))] sm:px-6">
+      <div className={clsx('mx-auto w-full max-w-6xl flex-1 px-4 pb-[calc(var(--space-16)+var(--space-10)+var(--safe-area-bottom))] sm:px-6', audio.length === 0 && 'pt-4', audio.length > 0 && 'py-5')}>
         {loading ? (
           <div role="status" aria-label="Loading music" className="space-y-5">
             <span className="sr-only">Loading music…</span>
@@ -252,21 +254,29 @@ export function MusicModule({
             {onRetry && <button type="button" onClick={onRetry} className="mt-4 min-h-12 rounded-lg bg-[var(--accent-ink)] px-5 text-sm font-semibold text-[var(--bg)]">Try again</button>}
           </div>
         ) : audio.length === 0 ? (
-          <div className="flex min-h-72 flex-col items-center justify-center overflow-hidden rounded-2xl bg-[var(--surface)] px-5 py-8 text-center">
-            <div aria-hidden="true" className="relative mb-5 h-32 w-40">
-              <div className="absolute left-1 top-4 h-24 w-24 rotate-[-12deg] rounded-xl bg-[var(--accent-music-soft)] shadow-sm" />
-              <div className="absolute right-0 top-0 flex h-28 w-28 rotate-[8deg] items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface-2)] shadow-md">
-                <Disc3 size={48} strokeWidth={1.2} className="text-[var(--accent-music)]" />
-              </div>
+          <div className="mx-auto flex min-h-[56dvh] w-full max-w-md items-center">
+            <div className="w-full rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
+            <EmptyState
+              icon={Disc3}
+              tone={{ icon: 'var(--accent-music)', soft: 'var(--accent-music-soft)' }}
+              title="No music yet"
+              description={
+                onScanDevice ? 'Scan this device to find the music already on it.' : 'Device scanning is available in the Android app.'
+              }
+              action={
+                onScanDevice
+                  ? { label: scanning ? 'Scanning…' : 'Scan device', onClick: () => void scanDevice(), disabled: scanning }
+                  : undefined
+              }
+              footer={
+                <>
+                  {scanning && <p role="status">Scanning device files…</p>}
+                  {!scanning && scanError && <p role="alert" className="text-[var(--danger)]">{scanError}</p>}
+                  {!scanning && !scanError && scanCount !== null && <p>Found {scanCount} device files.</p>}
+                </>
+              }
+            />
             </div>
-            <h2 className="text-base font-semibold">No music yet</h2>
-            <p className="mt-2 max-w-sm text-sm text-[var(--muted)]">
-              {onScanDevice ? 'Scan this device to find your music.' : 'Device scanning is available in the Android app.'}
-            </p>
-            {onScanDevice && <button type="button" onClick={() => void scanDevice()} disabled={scanning} className="mt-5 min-h-12 rounded-lg bg-[var(--accent-ink)] px-5 text-sm font-semibold text-[var(--bg)] disabled:opacity-60">{scanning ? 'Scanning…' : 'Scan device'}</button>}
-            {scanning && <p role="status" className="mt-3 text-sm text-[var(--muted)]">Scanning device files…</p>}
-            {!scanning && scanError && <p role="alert" className="mt-3 text-sm text-[var(--danger)]">{scanError}</p>}
-            {!scanning && !scanError && scanCount !== null && <p className="mt-3 text-sm text-[var(--muted)]">Found {scanCount} device files.</p>}
           </div>
         ) : filtered.length === 0 ? (
           <div role="status" className="flex min-h-48 flex-col items-center justify-center text-center">

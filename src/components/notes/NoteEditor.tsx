@@ -601,7 +601,7 @@ return (
               }}
               placeholder="Untitled note"
               aria-label="Note title"
-              className="min-w-0 flex-1 bg-transparent font-ui text-lg font-semibold tracking-[-0.02em] text-[var(--og-text)] outline-none placeholder:text-[var(--og-muted-2)]"
+              className="min-w-0 flex-1 bg-transparent font-ui text-lg font-semibold tracking-[-0.02em] text-[var(--og-text)] outline-none focus-visible:outline-none placeholder:text-[var(--og-muted-2)]"
             />
             <IconButton
               label={item.flags.pinned ? 'Unpin note' : 'Pin note'}
@@ -610,6 +610,8 @@ return (
               toggle
               onClick={onTogglePin}
             />
+          </div>
+          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
             <div className="flex flex-none rounded-[var(--r-md)] border border-[var(--og-border)] bg-[var(--og-surface-2)] p-0.5 text-xs font-medium">
               <button
                 type="button"
@@ -638,14 +640,18 @@ return (
                 Preview
               </button>
             </div>
-            <IconButton label="Focus mode (⌘D)" icon={<Focus size={16} />} onClick={onToggleFocus} active={focusMode} toggle />
-            <IconButton
-              label={keyboardActive ? 'Hide on-screen keyboard' : 'On-screen keyboard'}
-              icon={<Keyboard size={16} />}
-              active={keyboardActive}
-              toggle
-              onClick={() => void updateKeyboard({ enabled: !keyboard.enabled }).catch(() => undefined)}
-            />
+            {!compact && (
+              <>
+                <IconButton label="Focus mode (⌘D)" icon={<Focus size={16} />} onClick={onToggleFocus} active={focusMode} toggle />
+                <IconButton
+                  label={keyboardActive ? 'Hide on-screen keyboard' : 'On-screen keyboard'}
+                  icon={<Keyboard size={16} />}
+                  active={keyboardActive}
+                  toggle
+                  onClick={() => void updateKeyboard({ enabled: !keyboard.enabled }).catch(() => undefined)}
+                />
+              </>
+            )}
             {onChangeDrawing && (
               <IconButton label="Sketch" icon={<PenLine size={16} />} onClick={() => setSketchOpen(true)} />
             )}
@@ -693,6 +699,16 @@ return (
                     onClick={() => setMenuOpen(false)}
                   />
                   <div className="og-pop absolute right-0 z-20 mt-1 w-48 overflow-hidden rounded-[var(--r-md)] border border-[var(--og-border)] bg-[var(--og-surface)] py-1 shadow-[var(--og-shadow)]">
+                    {compact && (
+                      <>
+                        <button type="button" className="menu-item" onClick={() => { setMenuOpen(false); onToggleFocus(); }}>
+                          <Focus size={14} /> Focus mode
+                        </button>
+                        <button type="button" className="menu-item" onClick={() => { setMenuOpen(false); void updateKeyboard({ enabled: !keyboard.enabled }).catch(() => undefined); }}>
+                          <Keyboard size={14} /> {keyboard.enabled ? 'Hide keyboard' : 'On-screen keyboard'}
+                        </button>
+                      </>
+                    )}
                     <button type="button" className="menu-item" onClick={openReminder}>
                       <Bell size={14} />
                       {reminderAt !== null ? `Remind me · ${formatReminderTime(reminderAt)}` : 'Remind me…'}

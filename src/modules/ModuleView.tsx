@@ -141,7 +141,17 @@ export function ModuleView({ onOpenProfile }: { onOpenProfile?: () => void } = {
     }
     return currentModule === 'home'
       ? <HomeModule items={items} loading={loading} onNavigate={setModule} />
-      : <SearchModule items={items} loading={loading} />;
+      : (
+          <SearchModule
+            items={items}
+            loading={loading}
+            onOpen={(item) =>
+              setModule(
+                item.kind === 'note' ? 'notes' : item.kind === 'audio' ? 'music' : item.kind === 'video' ? 'movies' : 'files',
+              )
+            }
+          />
+        );
   }
 
   const label = MODULES.find((module) => module.id === currentModule)?.label ?? currentModule;

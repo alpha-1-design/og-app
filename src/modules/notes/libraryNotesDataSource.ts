@@ -24,12 +24,14 @@ export function createLibraryNotesDataSource(
     const seed = await database.get<SeedRecord>(META_STORE, NOTES_SEEDED_ID);
 
     if (!seed?.seeded) {
+      // Claim the seed before writing it, so two cold starts cannot both create
+      // the welcome note and leave duplicates in the library.
+      await database.put(META_STORE, { id: NOTES_SEEDED_ID, seeded: true });
       if (notes.length === 0) {
         const welcome = makeNote({ body: WELCOME_BODY });
         await store.getState().upsertItem(welcome);
         notes = [welcome];
       }
-      await database.put(META_STORE, { id: NOTES_SEEDED_ID, seeded: true });
     }
 
     return notes;

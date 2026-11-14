@@ -1,12 +1,15 @@
 import { clsx } from 'clsx';
-import { Search, X } from 'lucide-react';
+import { ChevronRight, Clapperboard, FileText, Image, Music2, Search, StickyNote, X } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { EmptyState } from '../../components/ui/EmptyState';
 import { LibraryIndex } from '../../services/libraryIndex';
 import type { ItemKind, OgItem } from '../../types/OgItem';
 
 interface SearchModuleProps {
   items: OgItem[];
   loading?: boolean;
+  onOpen?: (item: OgItem) => void;
   className?: string;
 }
 
@@ -20,7 +23,16 @@ const KIND_LABELS: Record<ItemKind, string> = {
   archive: 'Archives',
 };
 
-export function SearchModule({ items, loading = false, className }: SearchModuleProps) {
+const KIND_ICON: Record<ItemKind, LucideIcon> = {
+  note: StickyNote,
+  document: FileText,
+  audio: Music2,
+  video: Clapperboard,
+  image: Image,
+  archive: FileText,
+};
+
+export function SearchModule({ items, loading = false, onOpen, className }: SearchModuleProps) {
   const [query, setQuery] = useState('');
   const index = useMemo(() => {
     const next = new LibraryIndex();
@@ -32,70 +44,114 @@ export function SearchModule({ items, loading = false, className }: SearchModule
     const group = results?.groups[kind];
     return group ? [{ kind, ...group }] : [];
   });
+  const recent = useMemo(
+    () =>
+      [...items]
+        .filter((item) => !item.flags.hidden && !item.flags.vault)
+        .sort((a, b) => b.modifiedAt - a.modifiedAt)
+        .slice(0, 6),
+    [items],
+  );
+
+  const renderRow = (item: OgItem) => {
+    const Icon = KIND_ICON[item.kind];
+    const interactive = Boolean(onOpen);
+    const Tag = interactive ? 'button' : 'div';
+    return (
+      <Tag
+        key={item.id}
+        {...(interactive
+          ? {
+              type: 'button' as const,
+              onClick: () => onOpen?.(item),
+              'aria-label': `Open ${item.title || 'untitled item'}`,
+            }
+          : {})}
+        className={clsx(
+          'flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-left',
+          interactive && 'transition-colors hover:bg-[var(--hover)]',
+        )}
+      >
+        <Icon aria-hidden="true" size={17} className="shrink-0 text-[var(--muted)]" />
+        <span className="min-w-0 flex-1 truncate text-sm font-medium">{item.title || 'Untitled'}</span>
+        <span className="shrink-0 text-xs capitalize text-[var(--muted)]">{item.kind}</span>
+        {interactive && <ChevronRight aria-hidden="true" size={15} className="shrink-0 text-[var(--muted-2)]" />}
+      </Tag>
+    );
+  };
 
   return (
     <section
       aria-busy={loading}
       className={clsx('flex h-full min-h-0 flex-col bg-[var(--bg)] text-[var(--text)]', className)}
     >
-      <header className="flex flex-none items-center gap-3 border-b border-[var(--border)] px-4 py-3">
-        <Search aria-hidden size={18} className="text-[var(--muted)]" />
+      <header className="flex flex-none items-center gap-3 border-b border-[var(--border)] px-4 py-2.5">
+        <Search aria-hidden size={18} className="shrink-0 text-[var(--muted)]" />
         <input
-          type="text"
+          type="search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           aria-label="Search library"
           placeholder="Search titles, tags, or kinds…"
-          className="min-w-0 flex-1 bg-transparent text-base text-[var(--text)] outline-none placeholder:text-[var(--muted-2)]"
+          autoFocus
+          className="h-11 min-w-0 flex-1 bg-transparent text-base text-[var(--text)] outline-none placeholder:text-[var(--muted-2)]"
         />
         {query && (
           <button
             type="button"
             aria-label="Clear search"
             onClick={() => setQuery('')}
-            className="flex h-9 w-9 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]"
+            className="flex size-9 shrink-0 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]"
           >
             <X aria-hidden size={16} />
           </button>
         )}
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-4">
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-[calc(var(--space-16)+var(--space-10)+var(--safe-area-bottom))] pt-4">
         <p className="sr-only" aria-live="polite" aria-atomic="true">
-          {loading
-            ? 'Loading library'
-            : results
-              ? `${results.total} ${results.total === 1 ? 'result' : 'results'}`
-              : ''}
+          {loading ? 'Loading library' : results ? `${results.total} ${results.total === 1 ? 'result' : 'results'}` : ''}
         </p>
+
         {loading ? (
           <p className="py-8 text-center text-sm text-[var(--muted)]">Loading library…</p>
         ) : !results ? (
-          <p className="py-8 text-center text-sm text-[var(--muted)]">
-            Search your library by title, tag, or kind.
-          </p>
+          <div className="space-y-6">
+            <EmptyState
+              icon={Search}
+              title="Search everything"
+              description="Find notes, files, music and films by title, tag or kind."
+              className="pb-2"
+            />
+            {recent.length > 0 && (
+              <section aria-labelledby="recent-search-heading" className="space-y-3">
+                <h2 id="recent-search-heading" className="text-base font-semibold">
+                  Recently added
+                </h2>
+                <ul className="divide-y divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+                  {recent.map((item) => (
+                    <li key={item.id}>{renderRow(item)}</li>
+                  ))}
+                </ul>
+              </section>
+            )}
+          </div>
         ) : results.total === 0 ? (
-          <p className="py-8 text-center text-sm text-[var(--muted)]">
-            No results for “{query.trim()}”. Try another search.
-          </p>
+          <EmptyState
+            icon={Search}
+            title={`No results for “${query.trim()}”`}
+            description="Try a shorter word, a tag name, or a kind such as note or video."
+          />
         ) : (
-          <div className="space-y-5">
+          <div className="space-y-6">
             {groups.map(({ kind, count, items: groupItems }) => (
               <section key={kind} aria-label={`${KIND_LABELS[kind]} results`}>
                 <h2 className="mb-2 font-mono text-xs font-medium uppercase tracking-wide text-[var(--muted)]">
                   {KIND_LABELS[kind]} · {count}
                 </h2>
-                <ul className="space-y-1">
+                <ul className="divide-y divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
                   {groupItems.map((item) => (
-                    <li
-                      key={item.id}
-                      className="flex min-h-11 items-center justify-between gap-3 rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 py-2"
-                    >
-                      <span className="min-w-0 truncate text-sm font-medium">{item.title}</span>
-                      <span className="flex-none rounded-full bg-[var(--surface-2)] px-2 py-0.5 text-xs capitalize text-[var(--muted)]">
-                        {item.kind}
-                      </span>
-                    </li>
+                    <li key={item.id}>{renderRow(item)}</li>
                   ))}
                 </ul>
               </section>

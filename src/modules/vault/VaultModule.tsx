@@ -84,7 +84,7 @@ export function VaultModule({ items, loading, upsertItem }: VaultModuleProps) {
   }
 
   return (
-    <div className="mx-auto flex h-full w-full max-w-3xl flex-col gap-5 overflow-y-auto px-4 py-6 pb-[calc(var(--space-16)+var(--safe-area-bottom))] sm:px-6">
+    <div className="mx-auto flex h-full w-full max-w-3xl flex-col gap-5 overflow-y-auto px-4 py-6 pb-[calc(var(--space-16)+var(--space-10)+var(--safe-area-bottom))] sm:px-6">
       <header className="flex items-start justify-between gap-3">
         <div>
           <h1 className="text-3xl font-semibold tracking-tight">Private vault</h1>
