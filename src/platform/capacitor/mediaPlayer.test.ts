@@ -53,6 +53,24 @@ describe('mediaPlayer', () => {
     });
   });
 
+  it('forwards artist and mime type so the native screen can label the session', async () => {
+    nativeOpen.mockResolvedValue({ uri: 'content://media/external/audio/7', positionMs: 0, durationMs: 1000 });
+
+    await mediaPlayer.open('content://media/external/audio/7', {
+      title: 'Blue in Green',
+      artist: 'Miles Davis',
+      mime: 'audio/mpeg',
+    });
+
+    expect(nativeOpen).toHaveBeenCalledWith({
+      uri: 'content://media/external/audio/7',
+      title: 'Blue in Green',
+      artist: 'Miles Davis',
+      mime: 'audio/mpeg',
+      startPositionMs: 0,
+    });
+  });
+
   it('rejects non-content URIs before invoking the native player', async () => {
     await expect(mediaPlayer.open('/storage/emulated/0/movie.mp4')).rejects.toThrow(
       'Android playback requires a readable content:// media URI.',

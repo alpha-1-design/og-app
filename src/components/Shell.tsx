@@ -78,7 +78,14 @@ export function Shell() {
       style={{ paddingTop: 'var(--safe-area-inset-top, env(safe-area-inset-top, 0px))' }}
     >
       <header className="flex min-h-14 shrink-0 items-center justify-between border-b border-border px-4 md:hidden">
-        <h1 className="text-base font-semibold">{currentLabel}</h1>
+        <div className="flex min-w-0 items-center gap-2">
+          {currentModule === 'home' && (
+            <span className="grid size-7 place-items-center rounded-lg bg-[var(--accent)] text-[11px] font-bold tracking-[-0.05em] text-[#f4f1e8]">
+              OG
+            </span>
+          )}
+          {currentModule !== 'home' && <h1 className="truncate text-base font-semibold">{currentLabel}</h1>}
+        </div>
         <button
           type="button"
           onClick={openProfile}
@@ -90,7 +97,12 @@ export function Shell() {
         </button>
       </header>
       <aside className="hidden w-60 shrink-0 flex-col border-r border-border bg-surface px-3 py-4 md:flex">
-        <div className="flex h-12 items-center px-3 text-lg font-semibold tracking-tight">oG</div>
+        <div className="flex h-12 items-center gap-2.5 px-3">
+          <span className="grid size-8 place-items-center rounded-[10px] bg-[var(--accent)] text-[13px] font-bold tracking-[-0.06em] text-[#f4f1e8]">
+            OG
+          </span>
+          <span className="text-sm font-semibold tracking-[0.14em] text-[var(--muted)]">LIBRARY</span>
+        </div>
         <Navigation currentModule={currentModule} onSelect={setModule} className="mt-4 flex flex-col gap-1" />
       </aside>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -109,6 +121,7 @@ export function Shell() {
         <main className="min-h-0 flex-1 overflow-hidden">
           <ModuleView onOpenProfile={openProfile} />
         </main>
+        <PlayerSurface />
         <Navigation
           currentModule={currentModule}
           onSelect={setModule}
@@ -129,7 +142,6 @@ export function Shell() {
           onClose={() => setProfileOpen(false)}
         />
       )}
-      <PlayerSurface />
     </div>
   );
 }

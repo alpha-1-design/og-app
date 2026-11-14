@@ -22,6 +22,16 @@ export function saveAuthRecord(record: AuthRecord): void {
   writeJson(STORAGE_KEY, record);
 }
 
+export function isBiometricUnlockEnabled(): boolean {
+  return Boolean(loadAuthRecord()?.biometricEnabled);
+}
+
+export function setBiometricUnlockEnabled(enabled: boolean): void {
+  const record = loadAuthRecord();
+  if (!record) return;
+  saveAuthRecord({ ...record, biometricEnabled: enabled });
+}
+
 export async function createAuthRecord(
   passphrase: string,
   crypto: CryptoApi,

@@ -1,4 +1,4 @@
-# oG Mobile Power Roadmap — Music, Movies & Alarms
+# OG Mobile Power Roadmap — Music, Movies & Alarms
 
 The goal: take simple things and make them powerful. Baseline first, then the power features, then the "wow" ones. Every wave is built one at a time (owner's rule), verified with `npm run lint && npm run test:run && npm run build`, and documented honestly (what is device-unverified).
 

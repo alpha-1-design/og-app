@@ -7,11 +7,15 @@ import android.content.ContentResolver;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.text.TextUtils;
+import android.util.Base64;
 
 import androidx.activity.result.ActivityResult;
 import androidx.activity.result.ActivityResultLauncher;
@@ -28,6 +32,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.io.IOException;
 import java.io.InputStream;
@@ -59,6 +64,13 @@ import org.json.JSONObject;
 public class DeviceScannerPlugin extends Plugin {
     private static final String FOLDERS_PREFS = "device_scanner";
     private static final String FOLDERS_KEY = "document_trees";
+    private static final String COLUMN_TITLE = "title";
+    private static final String COLUMN_ARTIST = "artist";
+    private static final String COLUMN_ALBUM = "album";
+    private static final String COLUMN_DURATION = "duration";
+    private static final String COLUMN_WIDTH = "width";
+    private static final String COLUMN_HEIGHT = "height";
+    private static final int ARTWORK_MAX_PX = 512;
     private final ExecutorService scanner = Executors.newSingleThreadExecutor(r -> {
         Thread thread = new Thread(r, "og-device-scanner");
         thread.setDaemon(true);
@@ -127,6 +139,59 @@ public class DeviceScannerPlugin extends Plugin {
         } catch (SecurityException exception) {
             call.reject("Document folder access could not be persisted", exception);
         }
+    }
+
+    @PluginMethod
+    public void getArtwork(PluginCall call) {
+        String uriValue = call.getString("uri");
+        Uri uri = uriValue == null ? null : Uri.parse(uriValue);
+        if (uri == null || !"content".equals(uri.getScheme())) {
+            call.reject("Artwork requires a readable content:// media URI.");
+            return;
+        }
+        scanner.execute(() -> {
+            String dataUrl = null;
+            MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+            try {
+                retriever.setDataSource(getContext(), uri);
+                Bitmap bitmap = null;
+                byte[] embedded = retriever.getEmbeddedPicture();
+                if (embedded != null && embedded.length > 0) {
+                    bitmap = BitmapFactory.decodeByteArray(embedded, 0, embedded.length);
+                }
+                if (bitmap == null) {
+                    bitmap = retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                }
+                if (bitmap != null) {
+                    bitmap = scaleToFit(bitmap, ARTWORK_MAX_PX);
+                    ByteArrayOutputStream output = new ByteArrayOutputStream();
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, 86, output);
+                    dataUrl = "data:image/jpeg;base64," + Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP);
+                }
+            } catch (Exception ignored) {
+                // Missing or undecodable artwork falls back to the app's own placeholder.
+            } finally {
+                try {
+                    retriever.release();
+                } catch (Exception ignored) {
+                }
+            }
+            final String artwork = dataUrl;
+            getBridge().executeOnMainThread(() -> {
+                JSObject response = new JSObject();
+                response.put("dataUrl", artwork == null ? JSONObject.NULL : artwork);
+                call.resolve(response);
+            });
+        });
+    }
+
+    private Bitmap scaleToFit(Bitmap source, int maxPx) {
+        int width = source.getWidth();
+        int height = source.getHeight();
+        if (width <= 0 || height <= 0 || Math.max(width, height) <= maxPx) return source;
+        float ratio = (float) maxPx / (float) Math.max(width, height);
+        return Bitmap.createScaledBitmap(source, Math.max(1, Math.round(width * ratio)),
+            Math.max(1, Math.round(height * ratio)), true);
     }
 
     @PluginMethod
@@ -344,6 +409,12 @@ public class DeviceScannerPlugin extends Plugin {
             MediaStore.MediaColumns.DATE_ADDED,
             MediaStore.MediaColumns.DATE_MODIFIED);
         if (kind.equals("image")) columnList.add(MediaStore.Images.ImageColumns.DATE_TAKEN);
+        if (kind.equals("audio")) {
+            Collections.addAll(columnList, COLUMN_TITLE, COLUMN_ARTIST, COLUMN_ALBUM, COLUMN_DURATION);
+        }
+        if (kind.equals("video")) {
+            Collections.addAll(columnList, COLUMN_TITLE, COLUMN_DURATION, COLUMN_WIDTH, COLUMN_HEIGHT);
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) columnList.add(MediaStore.MediaColumns.RELATIVE_PATH);
         String[] columns = columnList.toArray(new String[0]);
         for (Uri collection : collections) {
@@ -362,11 +433,26 @@ public class DeviceScannerPlugin extends Plugin {
                 int takenColumn = kind.equals("image")
                     ? cursor.getColumnIndex(MediaStore.Images.ImageColumns.DATE_TAKEN)
                     : -1;
+                int tagTitleColumn = cursor.getColumnIndex(COLUMN_TITLE);
+                int artistColumn = cursor.getColumnIndex(COLUMN_ARTIST);
+                int albumColumn = cursor.getColumnIndex(COLUMN_ALBUM);
+                int durationColumn = cursor.getColumnIndex(COLUMN_DURATION);
+                int widthColumn = cursor.getColumnIndex(COLUMN_WIDTH);
+                int heightColumn = cursor.getColumnIndex(COLUMN_HEIGHT);
                 while (cursor.moveToNext()) {
                     if (idColumn < 0) continue;
                     long rowId = cursor.getLong(idColumn);
                     Uri itemUri = ContentUris.withAppendedId(collection, rowId);
-                    String title = stringValue(cursor, nameColumn, "Untitled");
+                    String displayName = stringValue(cursor, nameColumn, "Untitled");
+                    String tagTitle = stringValue(cursor, tagTitleColumn, "").trim();
+                    String artist = stringValue(cursor, artistColumn, "").trim();
+                    String album = stringValue(cursor, albumColumn, "").trim();
+                    long durationSeconds = longValue(cursor, durationColumn, 0);
+                    String title = displayName;
+                    if ((kind.equals("audio") || kind.equals("video"))
+                        && !tagTitle.isEmpty() && !tagTitle.equalsIgnoreCase("<unknown>")) {
+                        title = tagTitle;
+                    }
                     String mime = stringValue(cursor, mimeColumn, "application/octet-stream");
                     long size = longValue(cursor, sizeColumn, 0);
                     long modifiedAt = secondsToMillis(longValue(cursor, modifiedColumn, 0));
@@ -388,6 +474,19 @@ public class DeviceScannerPlugin extends Plugin {
                     metadata.put("source", "mediaStore");
                     metadata.put("createdAtSource", createdAtSource);
                     metadata.put("volume", collection.getLastPathSegment());
+                    if (!title.equals(displayName)) metadata.put("fileName", displayName);
+                    if (!artist.isEmpty() && !artist.equalsIgnoreCase("<unknown>")) metadata.put("artist", artist);
+                    if (!album.isEmpty() && !album.equalsIgnoreCase("<unknown>")) metadata.put("album", album);
+                    if (durationSeconds > 0) metadata.put("duration", durationSeconds);
+                    if (kind.equals("video")) {
+                        long width = longValue(cursor, widthColumn, 0);
+                        long height = longValue(cursor, heightColumn, 0);
+                        if (width > 0 && height > 0) {
+                            metadata.put("width", width);
+                            metadata.put("height", height);
+                            metadata.put("resolution", width + "×" + height);
+                        }
+                    }
                     String hiddenReason = hiddenReason(title, relativePath, null);
                     if (hiddenReason != null) metadata.put("hiddenReason", hiddenReason);
                     if (kind.equals("image")) {

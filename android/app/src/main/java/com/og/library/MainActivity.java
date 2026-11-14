@@ -14,6 +14,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ReminderStorePlugin.class);
         registerPlugin(AlarmService.Plugin.class);
         registerPlugin(PrivacyPlugin.class);
+        registerPlugin(BiometricPlugin.class);
         super.onCreate(savedInstanceState);
         if (PrivacyPlugin.shouldBlockScreenshots(this)) {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);

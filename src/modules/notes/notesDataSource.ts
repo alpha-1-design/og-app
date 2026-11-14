@@ -3,7 +3,7 @@ import type { OgItem } from '../../types/OgItem';
 import { makeNote, applyPatch } from './notesUtils';
 import type { NoteInput, NotePatch, NotesDataSource, NotesStorage } from './notes.types';
 
-export const WELCOME_BODY = `# Welcome to oG
+export const WELCOME_BODY = `# Welcome to OG
 
 This is your **private** notebook. Everything stays on this device.
 

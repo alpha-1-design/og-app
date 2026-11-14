@@ -69,7 +69,7 @@ function ensureReady(): Promise<void> {
     const labels = await reminderStore.actionLabels().catch(() => DEFAULT_LABELS);
     await LocalNotifications.createChannel({
       id: REMINDER_CHANNEL,
-      name: 'oG reminders',
+      name: 'OG reminders',
       description: 'Scheduled note reminders',
       importance: 4,
       visibility: 1,
@@ -78,7 +78,7 @@ function ensureReady(): Promise<void> {
     });
     await LocalNotifications.createChannel({
       id: ALARM_CHANNEL,
-      name: 'oG alarms',
+      name: 'OG alarms',
       description: 'Louder alarms that must not be missed',
       importance: 4,
       visibility: 1,
@@ -87,7 +87,7 @@ function ensureReady(): Promise<void> {
     });
     await LocalNotifications.createChannel({
       id: REMINDER_PRIVATE_CHANNEL,
-      name: 'oG reminders (private)',
+      name: 'OG reminders (private)',
       description: 'Reminders that hide their content on the lock screen',
       importance: 4,
       visibility: 0,
@@ -96,7 +96,7 @@ function ensureReady(): Promise<void> {
     });
     await LocalNotifications.createChannel({
       id: ALARM_PRIVATE_CHANNEL,
-      name: 'oG alarms (private)',
+      name: 'OG alarms (private)',
       description: 'Alarms that hide their content on the lock screen',
       importance: 4,
       visibility: 0,
@@ -151,7 +151,7 @@ export class CapacitorNotifications implements NotificationsApi {
     const notification = build(
       reminder.id,
       `Reminder · ${reminder.title}`,
-      reminder.body?.trim() || 'Tap to open oG.',
+      reminder.body?.trim() || 'Tap to open OG.',
       reminder.at,
       reminder.soundUri,
     );

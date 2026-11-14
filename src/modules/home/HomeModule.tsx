@@ -88,9 +88,7 @@ export function HomeModule({ items, onNavigate, loading = false }: HomeModulePro
     <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col gap-7 overflow-y-auto px-4 py-6 pb-[calc(var(--space-16)+var(--safe-area-bottom))] text-[var(--text)] sm:px-6" aria-labelledby="home-title">
       <header className="flex items-start justify-between gap-4">
         <div className="space-y-2">
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--accent-ink)]">Your space</p>
-          <h1 id="home-title" className="text-3xl font-semibold tracking-tight">Home</h1>
-          <p className="text-sm text-[var(--muted)]">A living snapshot of everything in your library.</p>
+          <h1 id="home-title" className="text-[30px] font-semibold tracking-[-0.03em]">Home</h1>
         </div>
         <button
           type="button"
@@ -110,7 +108,7 @@ export function HomeModule({ items, onNavigate, loading = false }: HomeModulePro
           <Library aria-hidden="true" size={20} className="shrink-0 text-[var(--accent-ink)]" />
           <div className="min-w-0">
             <h2 id="library-heading" className="text-sm font-semibold">Your library</h2>
-            <p className="text-xs text-[var(--muted)]">Private and stored on this device</p>
+            <p className="text-xs text-[var(--muted)]">On this device</p>
           </div>
         </div>
         <div className="shrink-0 text-right">
@@ -124,7 +122,7 @@ export function HomeModule({ items, onNavigate, loading = false }: HomeModulePro
       {continueWatching.length > 0 && (
         <section aria-labelledby="continue-heading">
           <h2 id="continue-heading" className="mb-3 text-lg font-semibold">Continue watching</h2>
-          <div className="flex gap-3 overflow-x-auto pb-1">
+          <div className="no-scrollbar flex gap-3 overflow-x-auto pb-1">
             {continueWatching.map((item) => {
               const duration = mediaDuration(item);
               const percent = duration ? Math.min(95, Math.round(((item.progress?.pos ?? 0) / duration) * 100)) : 0;
@@ -179,9 +177,8 @@ export function HomeModule({ items, onNavigate, loading = false }: HomeModulePro
         <section className="relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[linear-gradient(135deg,var(--surface),var(--accent-soft))] p-5 sm:p-7" aria-labelledby="empty-heading">
           <div aria-hidden="true" className="absolute -right-7 -top-10 size-40 rounded-full border-[24px] border-[var(--accent-soft)] opacity-70" />
           <div className="relative max-w-md">
-            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--accent-ink)]">First step</p>
-            <h2 id="empty-heading" className="mt-2 text-xl font-semibold tracking-tight">Start with a scan</h2>
-            <p className="mt-2 text-sm leading-relaxed text-[var(--muted)]">Find media and files you can access on this device. Your library stays here.</p>
+            <h2 id="empty-heading" className="text-xl font-semibold tracking-[-0.02em]">Start with a scan</h2>
+            <p className="mt-2 text-sm leading-relaxed text-[var(--muted)]">Find the media and files already on this phone.</p>
             <button type="button" onClick={() => onNavigate('files')} className="mt-4 min-h-11 rounded-xl bg-[var(--accent-ink)] px-4 text-sm font-semibold text-[var(--bg)]">
               Scan this device
             </button>

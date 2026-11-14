@@ -38,6 +38,8 @@ import java.util.Locale;
 public class NativeMediaPlayerActivity extends AppCompatActivity {
     static final String EXTRA_URI = "mediaUri";
     static final String EXTRA_TITLE = "mediaTitle";
+    static final String EXTRA_ARTIST = "mediaArtist";
+    static final String EXTRA_MIME = "mediaMime";
     static final String EXTRA_START_POSITION_MS = "startPositionMs";
     static final String EXTRA_POSITION_MS = "positionMs";
     static final String EXTRA_DURATION_MS = "durationMs";
@@ -54,6 +56,8 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
     private Button playPauseButton;
     private Uri mediaUri;
     private String mediaTitle;
+    private String mediaArtist = "";
+    private boolean audioOnly;
     private long startPositionMs;
     private long scrubStartPositionMs;
     private boolean seeking;
@@ -92,6 +96,10 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
         mediaUri = getIntent().getData();
         mediaTitle = getIntent().getStringExtra(EXTRA_TITLE);
         if (mediaTitle == null || mediaTitle.trim().isEmpty()) mediaTitle = "Now playing";
+        String artistExtra = getIntent().getStringExtra(EXTRA_ARTIST);
+        mediaArtist = artistExtra == null ? "" : artistExtra.trim();
+        String mimeExtra = getIntent().getStringExtra(EXTRA_MIME);
+        audioOnly = mimeExtra != null && mimeExtra.toLowerCase(Locale.ROOT).startsWith("audio/");
         startPositionMs = Math.max(0, getIntent().getLongExtra(EXTRA_START_POSITION_MS, 0));
         if (mediaUri == null || !"content".equals(mediaUri.getScheme())) {
             finish();
@@ -140,11 +148,20 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
 
-        surfaceView = new SurfaceView(this);
-        root.addView(surfaceView, new FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.MATCH_PARENT
-        ));
+        if (!audioOnly) {
+            surfaceView = new SurfaceView(this);
+            root.addView(surfaceView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            ));
+        } else {
+            // Audio has no video surface; keep a calm branded backdrop instead of a black void.
+            root.setBackgroundColor(0xFF14180F);
+            View glow = new View(this);
+            glow.setBackgroundColor(0x1F8FBF8F);
+            FrameLayout.LayoutParams glowLayout = new FrameLayout.LayoutParams(dp(240), dp(240), Gravity.CENTER);
+            root.addView(glow, glowLayout);
+        }
 
         LinearLayout controls = new LinearLayout(this);
         controls.setOrientation(LinearLayout.VERTICAL);
@@ -171,6 +188,15 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
         topRow.addView(closeButton);
         topRow.addView(title);
         controls.addView(topRow);
+
+        if (!mediaArtist.isEmpty()) {
+            TextView artist = new TextView(this);
+            artist.setText(mediaArtist);
+            artist.setTextColor(0xFFBDBDB2);
+            artist.setTextSize(13);
+            artist.setPadding(dp(12), dp(2), 0, dp(6));
+            controls.addView(artist);
+        }
 
         seekBar = new SeekBar(this);
         seekBar.setMax(1000);
@@ -383,7 +409,7 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
     private void initializePlayer() {
         try {
             player = new ExoPlayer.Builder(this).build();
-            player.setVideoSurfaceView(surfaceView);
+            if (surfaceView != null) player.setVideoSurfaceView(surfaceView);
             player.addListener(new Player.Listener() {
                 @Override
                 public void onIsPlayingChanged(boolean isPlaying) {
@@ -412,7 +438,7 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
             if (startPositionMs > 0) player.seekTo(startPositionMs);
             player.prepare();
             player.play();
-            MediaSessionHolder.attach(this, mediaUri, mediaTitle);
+            MediaSessionHolder.attach(this, mediaUri, mediaTitle, mediaArtist);
             updateControls();
         } catch (RuntimeException error) {
             showPlaybackError(error);
@@ -504,7 +530,7 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
         MediaSessionHolder.release();
         handler.removeCallbacks(positionUpdater);
         if (player != null) {
-            player.setVideoSurfaceView(null);
+            if (surfaceView != null) player.setVideoSurfaceView(null);
             player.release();
             player = null;
         }

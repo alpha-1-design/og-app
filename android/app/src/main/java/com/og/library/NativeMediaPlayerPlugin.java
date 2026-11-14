@@ -38,6 +38,8 @@ public class NativeMediaPlayerPlugin extends Plugin implements MediaPlaybackEven
         intent.setData(uri);
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         intent.putExtra(NativeMediaPlayerActivity.EXTRA_TITLE, call.getData().optString("title", "Now playing"));
+        intent.putExtra(NativeMediaPlayerActivity.EXTRA_ARTIST, call.getData().optString("artist", ""));
+        intent.putExtra(NativeMediaPlayerActivity.EXTRA_MIME, call.getData().optString("mime", ""));
         intent.putExtra(NativeMediaPlayerActivity.EXTRA_START_POSITION_MS, Math.max(0, call.getData().optLong("startPositionMs", 0)));
         try {
             startActivityForResult(call, intent, "playerResult");

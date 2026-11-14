@@ -1,4 +1,4 @@
-# oG Documents Power Roadmap — the private research workstation
+# OG Documents Power Roadmap — the private research workstation
 
 For researchers, students, academics. Everything local, no uploads, no mandatory AI.
 

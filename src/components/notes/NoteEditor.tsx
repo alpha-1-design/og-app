@@ -753,7 +753,7 @@ return (
                       </button>
                     </div>
                     <p className="mt-1.5 text-[10px] text-[var(--og-muted-2)]">
-                      Rings on this device, even when oG is closed.
+                      Rings on this device, even when OG is closed.
                     </p>
                   </div>
                 </>

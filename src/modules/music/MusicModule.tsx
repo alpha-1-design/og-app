@@ -144,24 +144,31 @@ export function MusicModule({
 
   return (
     <section aria-labelledby="music-title" aria-busy={loading || scanning} className="flex h-full min-h-0 flex-col overflow-y-auto bg-[var(--bg)] text-[var(--text)]">
-      <header className="flex-none border-b border-[var(--border)] px-4 py-5 sm:px-6">
+      <header className="flex-none border-b border-[var(--border)] px-4 pb-3 pt-4 sm:px-6">
         <div className="mx-auto w-full max-w-6xl">
-          <div className="mb-4 flex items-center gap-3">
-            <Disc3 aria-hidden="true" size={24} className="text-[var(--accent-music)]" />
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-[var(--accent-music)]">Library</p>
-              <h1 id="music-title" className="text-2xl font-semibold tracking-tight">Music</h1>
-            </div>
-            <div className="mb-4 grid grid-cols-[minmax(0,1fr)_auto] items-end gap-3">
-              <div className="min-w-0">
-                <p className="text-sm text-[var(--muted)]">A home for every indexed audio file</p>
-                <p className="mt-1 text-xs text-[var(--muted-2)]">{audio.length} {audio.length === 1 ? 'track' : 'tracks'} · Stored on this device</p>
-              </div>
-              {feature && (
-                <button type="button" onClick={() => selectItem(feature)} aria-label={`View featured album ${metadataText(feature, 'album', 'albumTitle') ?? feature.title}`} className="relative h-16 w-16 overflow-hidden rounded-lg shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-music)]">
-                  <MediaArtwork item={feature} />
-                </button>
-              )}
+          <div className="mb-3 flex items-center gap-3">
+            {feature ? (
+              <button
+                type="button"
+                onClick={() => selectItem(feature)}
+                aria-label={`View featured album ${metadataText(feature, 'album', 'albumTitle') ?? feature.title}`}
+                className="relative size-14 shrink-0 overflow-hidden rounded-xl shadow-sm"
+              >
+                <MediaArtwork item={feature} />
+              </button>
+            ) : (
+              <span className="grid size-14 shrink-0 place-items-center rounded-xl bg-[var(--accent-music-soft)] text-[var(--accent-music)]">
+                <Disc3 size={22} aria-hidden="true" />
+              </span>
+            )}
+            <div className="min-w-0 flex-1">
+              <h1 id="music-title" className="sr-only">Music</h1>
+              <p className="truncate text-sm font-medium">
+                {audio.length} {audio.length === 1 ? 'track' : 'tracks'}
+              </p>
+              <p className="truncate text-xs text-[var(--muted)]">
+                {groups.length} {groups.length === 1 ? 'album' : 'albums'}
+              </p>
             </div>
           </div>
           <div className="mb-4 flex flex-col gap-3 sm:flex-row">
@@ -187,7 +194,7 @@ export function MusicModule({
               </select>
             </label>
           </div>
-          <div role="group" aria-label="Smart playlists" className="flex gap-2 overflow-x-auto pb-1">
+          <div role="group" aria-label="Smart playlists" className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
             {SMART_PLAYLISTS.map((playlist) => (
               <button
                 key={playlist.id}
@@ -201,7 +208,7 @@ export function MusicModule({
             ))}
           </div>
           {genres.length > 0 && (
-            <div role="group" aria-label="Filter music by genre" className="flex gap-2 overflow-x-auto pb-1">
+            <div role="group" aria-label="Filter music by genre" className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
               {[['', 'All genres'], ...genres.map((value) => [value, value])].map(([value, label]) => (
                 <button
                   key={value || 'all'}
@@ -290,7 +297,6 @@ export function MusicModule({
                 </div>
               </section>
             )}
-            {!onPlay && <p className="text-xs text-[var(--muted)]">Playback is unavailable until a player is connected.</p>}
             {groups.map((group, groupIndex) => (
               <section key={group.key} aria-labelledby={`music-group-${groupIndex}`}>
                 <div className="mb-2 flex items-baseline justify-between gap-3">

@@ -5,11 +5,13 @@ import { getPlatform } from './platform/runtime';
 import { useAuthStore } from './store/useAuthStore';
 import { usePrivacyStore } from './store/usePrivacyStore';
 import { LockScreen } from './components/LockScreen';
+import { Onboarding } from './components/onboarding/Onboarding';
 import { Shell } from './components/Shell';
 import { useTheme } from './hooks/useTheme';
 
 export default function App() {
   const status = useAuthStore((s) => s.status);
+  const hasCredentials = useAuthStore((s) => s.hasCredentials);
   const failedUnlockAttempts = useAuthStore((s) => s.failedUnlockAttempts);
   const blockScreenshots = usePrivacyStore((s) => s.privacy.blockScreenshots);
   const privateNotifications = usePrivacyStore((s) => s.privacy.privateNotifications);
@@ -46,5 +48,6 @@ export default function App() {
     );
   }, [status, failedUnlockAttempts]);
 
-  return status === 'unlocked' ? <Shell /> : <LockScreen />;
+  if (status === 'unlocked') return <Shell />;
+  return hasCredentials ? <LockScreen /> : <Onboarding />;
 }

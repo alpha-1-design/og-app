@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">oG</string>
-    <string name="title_activity_main">oG</string>
+    <string name="app_name">OG</string>
+    <string name="title_activity_main">OG</string>
     <string name="package_name">com.og.library</string>
     <string name="custom_url_scheme">com.og.library</string>
     <string name="notification_action_snooze">Snooze 10m</string>

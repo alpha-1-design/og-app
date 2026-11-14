@@ -10,7 +10,7 @@ interface OgState {
 }
 
 export const useOgStore = create<OgState>((set) => ({
-  currentModule: 'notes',
+  currentModule: 'home',
   setModule: (currentModule) => set({ currentModule }),
   theme: 'light',
   setTheme: (theme) => set({ theme }),

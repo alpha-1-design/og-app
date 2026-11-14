@@ -1,4 +1,4 @@
-# oG
+# OG
 
 Local-first personal library: notes, files, music, movies, photos and documents in one private index. Phone first, desktop later, LAN sync, no cloud, no telemetry.
 

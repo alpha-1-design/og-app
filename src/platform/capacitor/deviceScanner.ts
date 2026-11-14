@@ -1,11 +1,20 @@
 import { registerPlugin } from '@capacitor/core';
 import type { OgItem } from '../../types/OgItem';
 
+interface NativeDeviceScannerPlugin {
+  scanMedia(): Promise<{ items: OgItem[] }>;
+  chooseDocumentFolder(): Promise<{ added: boolean }>;
+  scanDocuments(): Promise<{ items: OgItem[] }>;
+  requestMediaDelete(options: { uris: string[] }): Promise<{ deleted: boolean; ids: string[] }>;
+  getArtwork(options: { uri: string }): Promise<{ dataUrl: string | null }>;
+}
+
 interface DeviceScannerPlugin {
   scanMedia(): Promise<{ items: OgItem[] }>;
   chooseDocumentFolder(): Promise<{ added: boolean }>;
   scanDocuments(): Promise<{ items: OgItem[] }>;
   requestMediaDelete(options: { uris: string[] }): Promise<{ deleted: boolean; ids: string[] }>;
+  getArtwork(uri: string): Promise<string | null>;
 }
 
 const VIDEO_EXTENSIONS = new Set(['.m4v', '.mkv', '.avi', '.webm', '.mp4', '.mov', '.mpeg', '.mpg', '.3gp']);
@@ -39,7 +48,7 @@ function classifyUnknownItems(items: OgItem[]): OgItem[] {
   });
 }
 
-const nativeDeviceScanner = registerPlugin<DeviceScannerPlugin>('DeviceScanner');
+const nativeDeviceScanner = registerPlugin<NativeDeviceScannerPlugin>('DeviceScanner');
 
 export const deviceScanner: DeviceScannerPlugin = {
   async scanMedia() {
@@ -56,4 +65,17 @@ export const deviceScanner: DeviceScannerPlugin = {
   async requestMediaDelete(options) {
     return nativeDeviceScanner.requestMediaDelete(options);
   },
+  async getArtwork(uri: string): Promise<string | null> {
+    try {
+      const { dataUrl } = await nativeDeviceScanner.getArtwork({ uri });
+      return typeof dataUrl === 'string' && dataUrl.startsWith('data:image/') ? dataUrl : null;
+    } catch {
+      return null;
+    }
+  },
 };
+
+/** Strips a media file extension so library titles never read like file names. */
+export function displayMediaTitle(title: string): string {
+  return title.replace(/\.(mp3|m4a|aac|flac|ogg|oga|opus|wav|wave|aiff|mp4|m4v|mkv|avi|webm|mov|mpeg|mpg|3gp)$/i, '').trim();
+}

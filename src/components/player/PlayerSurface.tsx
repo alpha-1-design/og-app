@@ -15,6 +15,9 @@ import {
   X,
 } from 'lucide-react';
 import { usePlayerStore } from '../../store/usePlayerStore';
+import { useLibraryStore } from '../../store/useLibraryStore';
+import { MediaArtwork } from '../../modules/media/MediaArtwork';
+import { Music2 } from 'lucide-react';
 import { activeLyricLine, parseLyrics, type LyricLine } from '../../services/lyrics';
 import { getPlatform } from '../../platform/runtime';
 import { mediaPlayer, type MediaTrackInfo } from '../../platform/capacitor/mediaPlayer';
@@ -46,6 +49,10 @@ export function PlayerSurface() {
   const toggleShuffle = usePlayerStore((state) => state.toggleShuffle);
   const setSleep = usePlayerStore((state) => state.setSleep);
   const setExpanded = usePlayerStore((state) => state.setExpanded);
+  const close = usePlayerStore((state) => state.close);
+  const currentItem = useLibraryStore((state) =>
+    state.items.find((item) => item.id === current?.id),
+  );
 
   const [, forceTick] = useState(0);
   const [lyrics, setLyrics] = useState<LyricLine[] | null>(null);
@@ -112,14 +119,30 @@ export function PlayerSurface() {
 
   return (
     <>
-      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-[var(--surface)]">
+      <div className="relative z-30 shrink-0 border-t border-[var(--border)] bg-[var(--surface)]">
         <div className="h-0.5 w-full bg-[var(--surface-2)]">
           <div className="h-full bg-[var(--accent)] transition-[width]" style={{ width: `${progress}%` }} />
         </div>
-        <div className="flex items-center gap-2 px-3 py-2" style={{ paddingBottom: 'max(0.5rem, var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)))' }}>
-          <button type="button" onClick={() => setExpanded(true)} className="min-h-11 min-w-11 text-left">
-            <span className="block truncate text-sm font-medium">{current.title}</span>
-            <span className="block truncate text-xs text-[var(--muted)]">{current.artist || 'Unknown artist'}</span>
+        <div className="flex items-center gap-3 px-2 py-2">
+          <button
+            type="button"
+            onClick={() => setExpanded(true)}
+            aria-label={`Open now playing: ${current.title}`}
+            className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-xl px-1 text-left hover:bg-[var(--hover)]"
+          >
+            <span className="size-10 shrink-0 overflow-hidden rounded-lg">
+              {currentItem ? (
+                <MediaArtwork item={currentItem} />
+              ) : (
+                <span className="grid h-full w-full place-items-center bg-[var(--surface-2)] text-[var(--accent-music)]">
+                  <Music2 size={16} aria-hidden="true" />
+                </span>
+              )}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-medium">{current.title}</span>
+              {current.artist && <span className="block truncate text-xs text-[var(--muted)]">{current.artist}</span>}
+            </span>
           </button>
           <div className="ml-auto flex items-center gap-1">
             <button type="button" aria-label="Previous" onClick={previous} className="flex h-11 w-11 items-center justify-center rounded-lg hover:bg-[var(--hover)]">
@@ -136,8 +159,13 @@ export function PlayerSurface() {
             <button type="button" aria-label="Next" onClick={next} className="flex h-11 w-11 items-center justify-center rounded-lg hover:bg-[var(--hover)]">
               <SkipForward size={18} />
             </button>
-            <button type="button" aria-label="Expand player" onClick={() => setExpanded(true)} className="flex h-11 w-11 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--hover)]">
-              <ChevronUp size={18} />
+            <button
+              type="button"
+              aria-label="Close player"
+              onClick={close}
+              className="flex h-11 w-11 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--hover)]"
+            >
+              <X size={18} />
             </button>
           </div>
         </div>
@@ -163,12 +191,18 @@ export function PlayerSurface() {
           </header>
 
           <div className="flex min-h-0 flex-1 flex-col items-center gap-5 overflow-y-auto px-6 pb-8 pt-2">
-            <div className="mt-2 grid size-56 place-items-center rounded-2xl bg-gradient-to-br from-[var(--accent-soft)] to-[var(--surface-2)] text-6xl">
-              ♪
+            <div className="mt-2 size-56 overflow-hidden rounded-2xl shadow-xl sm:size-64">
+              {currentItem ? (
+                <MediaArtwork item={currentItem} />
+              ) : (
+                <div className="grid h-full w-full place-items-center bg-gradient-to-br from-[var(--accent-soft)] to-[var(--surface-2)] text-[var(--accent-music)]">
+                  <Music2 size={48} strokeWidth={1.2} aria-hidden="true" />
+                </div>
+              )}
             </div>
             <div className="w-full text-center">
               <h2 className="truncate text-xl font-semibold">{current.title}</h2>
-              <p className="mt-1 truncate text-sm text-[var(--muted)]">{current.artist || 'Unknown artist'}</p>
+              {current.artist && <p className="mt-1 truncate text-sm text-[var(--muted)]">{current.artist}</p>}
             </div>
 
             <div className="w-full max-w-md">

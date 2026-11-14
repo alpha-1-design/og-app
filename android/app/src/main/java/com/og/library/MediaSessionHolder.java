@@ -14,15 +14,17 @@ import android.support.v4.media.session.PlaybackStateCompat;
 public final class MediaSessionHolder {
     private static MediaSessionCompat session;
     private static String currentTitle = "";
+    private static String currentArtist = "";
     private static android.content.Context appContext;
 
     private MediaSessionHolder() {}
 
-    static void attach(Context context, Uri uri, String title) {
+    static void attach(Context context, Uri uri, String title, String artist) {
         appContext = context.getApplicationContext();
         currentTitle = title == null ? "" : title;
+        currentArtist = artist == null ? "" : artist;
         if (session != null && session.isActive()) return;
-        session = new MediaSessionCompat(context.getApplicationContext(), "oG");
+        session = new MediaSessionCompat(context.getApplicationContext(), "OG");
         session.setActive(true);
         session.setCallback(new MediaSessionCompat.Callback() {
             @Override
@@ -59,6 +61,7 @@ public final class MediaSessionHolder {
             | MediaSessionCompat.FLAG_HANDLES_TRANSPORT_CONTROLS);
         session.setMetadata(new MediaMetadataCompat.Builder()
             .putString(MediaMetadataCompat.METADATA_KEY_TITLE, title == null ? "" : title)
+            .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, currentArtist)
             .putString(MediaMetadataCompat.METADATA_KEY_MEDIA_URI, uri == null ? "" : uri.toString())
             .build());
     }
@@ -81,6 +84,7 @@ public final class MediaSessionHolder {
             .build());
         session.setMetadata(new MediaMetadataCompat.Builder()
             .putString(MediaMetadataCompat.METADATA_KEY_TITLE, title == null ? "" : title)
+            .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, currentArtist)
             .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, Math.max(0, durationMs))
             .build());
     }

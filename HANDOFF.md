@@ -1,4 +1,4 @@
-# oG Handoff
+# OG Handoff
 
 Last updated: 2026-11-13
 

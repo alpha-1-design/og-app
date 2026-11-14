@@ -46,12 +46,7 @@ export function ProjectsModule({ items }: ProjectsModuleProps) {
   return (
     <section className="flex h-full flex-col overflow-y-auto bg-[var(--bg)] p-5">
       <div className="mx-auto w-full max-w-4xl space-y-8">
-        <header>
-          <h1 className="text-2xl font-semibold tracking-tight">Projects</h1>
-          <p className="mt-1 text-sm text-[var(--muted)]">
-            Live views over your whole library. Nothing here moves or deletes anything.
-          </p>
-        </header>
+        <h1 className="sr-only">Projects</h1>
 
         <section aria-labelledby="attention-heading">
           <h2 id="attention-heading" className="mb-3 flex items-center gap-2 text-sm font-semibold">

@@ -1,16 +1,16 @@
-# oG Privacy Lockdown Roadmap
+# OG Privacy Lockdown Roadmap
 
-Goal: no data collection by ANY app, through any path — and visible proof inside oG. Local-first is the baseline; this adds active defenses.
+Goal: no data collection by ANY app, through any path — and visible proof inside OG. Local-first is the baseline; this adds active defenses.
 
 ## P0 — immediate lockdown (settings toggles)
 
-- **Screenshot / screen-recording block**: a Settings toggle flips Android's FLAG_SECURE on every oG window (blocks screenshots, screen recording, and the recents preview thumbnail). Applied at cold start and live on toggle. Windows/PC: honest no-op.
+- **Screenshot / screen-recording block**: a Settings toggle flips Android's FLAG_SECURE on every OG window (blocks screenshots, screen recording, and the recents preview thumbnail). Applied at cold start and live on toggle. Windows/PC: honest no-op.
 - **Private lock-screen notifications**: notification visibility set to SECRET on the reminder/alarm channels when the toggle is on — no title/body leakage over the lock screen.
 - **Clipboard auto-clear**: sensitive fields (passphrase inputs, citation/search copies of vault items) copy with a timed auto-clear (default 60s) where the platform allows; honest limits surfaced in Settings.
 
 ## P1 — exposure warnings
 
-- **Overlay warning**: detect SYSTEM_ALERT_WINDOW usages by other packages and warn when one appears while oG is in the foreground.
+- **Overlay warning**: detect SYSTEM_ALERT_WINDOW usages by other packages and warn when one appears while OG is in the foreground.
 - **USB debugging / developer-mode warning**: banner when ADB is enabled or the device is debuggable-unlocked, since data paths widen there.
 - **Accessibility-service warning**: list enabled accessibility services; warn that they can observe screen content.
 - **Panic lock**: configurable gesture/button (power-press sequence or lock button in header) that instantly locks the app AND the vault, clears in-memory keys, and (optionally) opens a decoy state. No wipe by default.
@@ -18,7 +18,7 @@ Goal: no data collection by ANY app, through any path — and visible proof insi
 
 ## P2 — audit & control surfaces
 
-- **Permission audit screen**: every declared Android permission with what oG uses it for, why, and a shortcut to revoke. Everything unused-by-design is already absent (no location/contacts/etc.).
+- **Permission audit screen**: every declared Android permission with what OG uses it for, why, and a shortcut to revoke. Everything unused-by-design is already absent (no location/contacts/etc.).
 - **Network audit**: prove nothing leaves the device — enumerate which code paths touch the network (provider APIs only, opt-in enrichment off by default); a debug panel listing recent outbound requests, if any (local-only log).
 - **Data inventory/export**: list everything stored locally (IndexedDB stores, blobs, SharedPreferences, scheduled notifications), with full export/import.
 - **Exact-alarm & special-access transparency**: explain SCHEDULE_EXACT_ALARM / FULL_SCREEN_INTENT usage honestly in Settings.

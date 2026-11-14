@@ -53,7 +53,7 @@ export interface PrivacyApi {
   /** Blocks screenshots, screen recording and the recents preview (Android FLAG_SECURE). */
   setSecure(enabled: boolean): Promise<void>;
   isSecure?(): Promise<boolean>;
-  /** Device-level exposure signals oG can honestly observe without special access. */
+  /** Device-level exposure signals OG can honestly observe without special access. */
   getExposureWarnings?(): Promise<ExposureWarnings>;
   /** Permissions declared by this app, straight from the package manager. */
   listDeclaredPermissions?(): Promise<string[]>;

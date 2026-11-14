@@ -47,7 +47,7 @@ describe('createLibraryNotesDataSource', () => {
     const seeded = await first.list();
 
     expect(seeded).toHaveLength(1);
-    expect(seeded[0].title).toBe('Welcome to oG');
+    expect(seeded[0].title).toBe('Welcome to OG');
 
     const restarted = createLibraryNotesDataSource(createStore(persisted), database);
     await expect(restarted.list()).resolves.toEqual(seeded);

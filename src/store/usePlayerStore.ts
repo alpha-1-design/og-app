@@ -6,6 +6,7 @@ export interface PlayerEntry {
   id: string;
   title: string;
   artist: string;
+  mime: string;
   uri: string;
 }
 
@@ -35,6 +36,7 @@ interface PlayerState {
   removeFromQueue: (id: string) => void;
   moveInQueue: (id: string, direction: -1 | 1) => void;
   setExpanded: (open: boolean) => void;
+  close: () => void;
   syncPosition: (positionMs: number, durationMs: number, isPlaying: boolean) => void;
   syncState: (state: 'playing' | 'paused' | 'ended', uri?: string, action?: 'next' | 'previous') => void;
 }
@@ -44,6 +46,7 @@ export function entryFrom(item: OgItem): PlayerEntry {
     id: item.id,
     title: item.title || 'Untitled',
     artist: String(item.metadata.artist ?? item.metadata.artists ?? ''),
+    mime: item.mime,
     uri: item.sourcePath ?? '',
   };
 }
@@ -51,7 +54,10 @@ export function entryFrom(item: OgItem): PlayerEntry {
 const SPEEDS = [1, 1.25, 1.5, 2, 0.75];
 
 type Controls = {
-  open: (uri: string, options: { title?: string; startPositionMs?: number }) => Promise<unknown>;
+  open: (
+    uri: string,
+    options: { title?: string; artist?: string; mime?: string; startPositionMs?: number },
+  ) => Promise<unknown>;
   toggle: () => Promise<unknown>;
   pause: () => Promise<unknown>;
   seekTo: (positionMs: number) => Promise<unknown>;
@@ -124,7 +130,9 @@ export const usePlayerStore = create<PlayerState>()((set, get) => {
     play: (entry, queue = [entry], startPositionMs = 0) => {
       set({ current: entry, queue, positionMs: startPositionMs, durationMs: 0, isPlaying: true });
       void controls()
-        .then((api) => api.open(entry.uri, { title: entry.title, startPositionMs }))
+        .then((api) =>
+          api.open(entry.uri, { title: entry.title, artist: entry.artist, mime: entry.mime, startPositionMs }),
+        )
         .catch(() => set({ isPlaying: false }));
     },
 
@@ -198,6 +206,13 @@ export const usePlayerStore = create<PlayerState>()((set, get) => {
       }),
 
     setExpanded: (open) => set({ expanded: open }),
+
+    close: () => {
+      void controls()
+        .then((api) => api.pause())
+        .catch(() => undefined);
+      set({ current: null, isPlaying: false, positionMs: 0, durationMs: 0, expanded: false });
+    },
 
     syncPosition: (positionMs, durationMs, isPlaying) => {
       const { sleepAt } = get();

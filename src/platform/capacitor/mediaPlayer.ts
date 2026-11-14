@@ -30,7 +30,13 @@ export interface MediaTrackInfo {
 }
 
 interface NativeMediaPlayerPlugin {
-  open(options: { uri: string; title: string; startPositionMs: number }): Promise<MediaPlaybackResult>;
+  open(options: {
+    uri: string;
+    title: string;
+    artist?: string;
+    mime?: string;
+    startPositionMs: number;
+  }): Promise<MediaPlaybackResult>;
   toggle(): Promise<void>;
   play(): Promise<void>;
   pause(): Promise<void>;
@@ -57,17 +63,24 @@ function requireContentUri(uri: string): void {
 }
 
 export const mediaPlayer = {
-  open(uri: string, options: { title?: string; startPositionMs?: number } = {}): Promise<MediaPlaybackResult> {
+  open(
+    uri: string,
+    options: { title?: string; artist?: string; mime?: string; startPositionMs?: number } = {},
+  ): Promise<MediaPlaybackResult> {
     try {
       requireContentUri(uri);
     } catch (error) {
       return Promise.reject(error);
     }
 
+    const artist = options.artist?.trim();
+    const mime = options.mime?.trim();
     return nativeMediaPlayer.open({
       uri,
       title: options.title?.trim() || 'Now playing',
       startPositionMs: Math.max(0, options.startPositionMs ?? 0),
+      ...(artist ? { artist } : {}),
+      ...(mime ? { mime } : {}),
     });
   },
 

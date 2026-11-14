@@ -107,7 +107,6 @@ function MovieGrid({ items, onSelect, onPlay }: MovieGridProps) {
                 <Play aria-hidden="true" size={16} fill="currentColor" />
               </button>
             </div>
-            {!onPlay && <p className="mt-0.5 text-xs text-[var(--muted)]">Playback unavailable</p>}
           </li>
         );
       })}
@@ -206,24 +205,31 @@ export function MoviesModule({
 
   return (
     <section aria-labelledby="movies-title" aria-busy={loading || scanning} className="flex h-full min-h-0 flex-col overflow-y-auto bg-[var(--bg)] text-[var(--text)]">
-      <header className="flex-none border-b border-[var(--border)] px-4 py-5 sm:px-6">
+      <header className="flex-none border-b border-[var(--border)] px-4 pb-3 pt-4 sm:px-6">
         <div className="mx-auto w-full max-w-6xl">
-          <div className="mb-4 flex items-center gap-3">
-            <Clapperboard aria-hidden="true" size={24} className="text-[var(--accent-movies)]" />
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-[var(--accent-movies)]">Library</p>
-              <h1 id="movies-title" className="text-2xl font-semibold tracking-tight">Movies</h1>
-            </div>
-            <div className="mb-4 flex items-end justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-sm text-[var(--muted)]">A shelf for every indexed video file</p>
-                <p className="mt-1 text-xs text-[var(--muted-2)]">{movies.length} {movies.length === 1 ? 'video' : 'videos'} · Stored on this device</p>
-              </div>
-              {featuredMovie && (
-                <button type="button" onClick={() => selectItem(featuredMovie)} aria-label={`View featured video ${featuredMovie.title}`} className="relative h-16 w-12 shrink-0 overflow-hidden rounded-lg shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-movies)]">
-                  <MediaArtwork item={featuredMovie} shape="poster" />
-                </button>
-              )}
+          <div className="mb-3 flex items-center gap-3">
+            {featuredMovie ? (
+              <button
+                type="button"
+                onClick={() => selectItem(featuredMovie)}
+                aria-label={`View featured video ${featuredMovie.title}`}
+                className="relative h-14 w-10 shrink-0 overflow-hidden rounded-xl shadow-sm"
+              >
+                <MediaArtwork item={featuredMovie} shape="poster" />
+              </button>
+            ) : (
+              <span className="grid size-14 shrink-0 place-items-center rounded-xl bg-[var(--accent-movies-soft)] text-[var(--accent-movies)]">
+                <Clapperboard size={22} aria-hidden="true" />
+              </span>
+            )}
+            <div className="min-w-0 flex-1">
+              <h1 id="movies-title" className="sr-only">Movies</h1>
+              <p className="truncate text-sm font-medium">
+                {movies.length} {movies.length === 1 ? 'video' : 'videos'}
+              </p>
+              <p className="truncate text-xs text-[var(--muted)]">
+                {continuing.length > 0 ? `${continuing.length} in progress` : 'On this device'}
+              </p>
             </div>
           </div>
           <div className="mb-4 flex flex-col gap-3 sm:flex-row">
@@ -248,7 +254,7 @@ export function MoviesModule({
               </select>
             </label>
           </div>
-          <div role="group" aria-label="Filter movies by watch status" className="mb-3 flex gap-2 overflow-x-auto pb-1">
+          <div role="group" aria-label="Filter movies by watch status" className="no-scrollbar mb-3 flex gap-2 overflow-x-auto pb-1">
             {([
               ['all', 'All'],
               ['progress', 'In progress'],
@@ -344,16 +350,16 @@ export function MoviesModule({
         ) : (
           <div className="space-y-7">
             {featuredMovie && (
-              <section aria-label="Featured video" className="relative isolate flex min-h-44 items-end overflow-hidden rounded-2xl bg-[var(--surface-2)] p-4 sm:min-h-56 sm:p-6">
-                <div aria-hidden="true" className="absolute inset-0 -z-10 opacity-60">
+              <section aria-label="Featured video" className="relative isolate flex min-h-40 items-end overflow-hidden rounded-2xl bg-black p-4 sm:min-h-52 sm:p-6">
+                <div aria-hidden="true" className="absolute inset-0 -z-10">
                   <MediaArtwork item={featuredMovie} shape="poster" />
                 </div>
-                <div className="absolute inset-0 -z-10 bg-gradient-to-t from-[var(--bg)] via-[var(--bg)]/70 to-transparent" />
+                <div className="absolute inset-0 -z-10 bg-gradient-to-t from-black/92 via-black/55 to-black/10" />
                 <div className="max-w-xl">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-[var(--accent-movies)]">{isInProgress(featuredMovie) ? 'Continue watching' : 'In your library'}</p>
-                  <h2 className="mt-1 text-2xl font-semibold">{featuredMovie.title}</h2>
-                  <p className="mt-1 text-sm text-[var(--muted)]">{[mediaYear(featuredMovie), mediaDuration(featuredMovie) === undefined ? undefined : formatMediaTime(mediaDuration(featuredMovie)!), ...metadataList(featuredMovie, 'genres', 'genre').slice(0, 1)].filter(Boolean).join(' · ') || 'Video file'}</p>
-                  <button type="button" onClick={() => selectItem(featuredMovie)} className="mt-3 min-h-11 rounded-lg border border-[var(--border-2)] bg-[var(--surface)]/80 px-4 text-sm font-medium hover:bg-[var(--hover)]">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-white/60">{isInProgress(featuredMovie) ? 'Continue watching' : 'In your library'}</p>
+                  <h2 className="mt-1 text-xl font-semibold text-white">{featuredMovie.title}</h2>
+                  <p className="mt-1 text-sm text-white/70">{[mediaYear(featuredMovie), mediaDuration(featuredMovie) === undefined ? undefined : formatMediaTime(mediaDuration(featuredMovie)!), ...metadataList(featuredMovie, 'genres', 'genre').slice(0, 1)].filter(Boolean).join(' · ') || 'Video file'}</p>
+                  <button type="button" onClick={() => selectItem(featuredMovie)} className="mt-3 min-h-10 rounded-lg bg-white px-4 text-sm font-semibold text-black hover:bg-white/90">
                     View details
                   </button>
                 </div>

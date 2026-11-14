@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Clapperboard, Music2 } from 'lucide-react';
 import type { OgItem } from '../../types/OgItem';
+import { getPlatform } from '../../platform/runtime';
+import { deviceScanner } from '../../platform/capacitor/deviceScanner';
 import { mediaArtwork } from './metadata';
 
 interface MediaArtworkProps {
@@ -8,22 +10,82 @@ interface MediaArtworkProps {
   shape?: 'square' | 'poster';
 }
 
+const artworkCache = new Map<string, string | null>();
+const inFlight = new Map<string, Promise<string | null>>();
+
+/** Asks Android for embedded album art / a video frame, once per item. */
+async function loadDeviceArtwork(item: OgItem): Promise<string | null> {
+  const uri = item.sourcePath;
+  if (!uri || getPlatform().kind !== 'capacitor') return null;
+  if (!/^(audio|video)\//.test(item.mime ?? '')) return null;
+  if (artworkCache.has(item.id)) return artworkCache.get(item.id) ?? null;
+  const pending = inFlight.get(item.id);
+  if (pending) return pending;
+
+  const request = deviceScanner
+    .getArtwork(uri)
+    .then((result) => {
+      artworkCache.set(item.id, result);
+      return result;
+    })
+    .catch(() => {
+      artworkCache.set(item.id, null);
+      return null;
+    })
+    .finally(() => inFlight.delete(item.id));
+
+  inFlight.set(item.id, request);
+  return request;
+}
+
 export function MediaArtwork({ item, shape = 'square' }: MediaArtworkProps) {
+  const declared = mediaArtwork(item);
+  const [deviceArtwork, setDeviceArtwork] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
-  const artwork = mediaArtwork(item);
   const Icon = item.kind === 'video' ? Clapperboard : Music2;
+  const artwork = declared ?? deviceArtwork;
+
+  useEffect(() => {
+    setFailed(false);
+    if (declared) {
+      setDeviceArtwork(null);
+      return;
+    }
+    let cancelled = false;
+    void loadDeviceArtwork(item).then((result) => {
+      if (!cancelled && result) setDeviceArtwork(result);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [declared, item]);
 
   return (
-    <div className={`relative overflow-hidden rounded-lg bg-[var(--surface-2)] ${shape === 'poster' ? 'aspect-[2/3]' : 'aspect-square'}`}>
+    <div
+      className={`relative overflow-hidden rounded-lg bg-[var(--surface-2)] ${
+        shape === 'poster' ? 'aspect-[2/3]' : 'aspect-square'
+      }`}
+    >
       {artwork && !failed ? (
-        <img src={artwork} alt="" aria-hidden="true" loading="lazy" onError={() => setFailed(true)} className="h-full w-full object-cover" />
+        <img
+          src={artwork}
+          alt=""
+          aria-hidden="true"
+          loading="lazy"
+          onError={() => setFailed(true)}
+          className="h-full w-full object-cover"
+        />
       ) : (
         <div
           aria-hidden="true"
           className="flex h-full w-full items-center justify-center"
-          style={{ background: 'linear-gradient(145deg, var(--surface-3), var(--surface))' }}
+          style={{ background: 'linear-gradient(150deg, var(--surface-3), var(--surface))' }}
         >
-          <Icon size={shape === 'poster' ? 34 : 28} strokeWidth={1.5} className={item.kind === 'video' ? 'text-[var(--accent-movies)]' : 'text-[var(--accent-music)]'} />
+          <Icon
+            size={shape === 'poster' ? 30 : 24}
+            strokeWidth={1.4}
+            className={item.kind === 'video' ? 'text-[var(--accent-movies)]' : 'text-[var(--accent-music)]'}
+          />
         </div>
       )}
     </div>
