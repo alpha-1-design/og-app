@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowUpDown, Check, Clapperboard, Play, Search } from 'lucide-react';
+import { ArrowUpDown, Bookmark, Check, Clapperboard, Play, Search } from 'lucide-react';
 import { clsx } from 'clsx';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { useStore, type StoreApi } from 'zustand';
@@ -14,7 +14,7 @@ import { useMediaOrganizationStore, type MediaOrganizationState } from '../../st
 import { useLibraryStore } from '../../store/useLibraryStore';
 
 type MovieSort = 'recent' | 'title' | 'year' | 'duration';
-type ViewingFilter = 'all' | 'progress' | 'unwatched' | 'watched';
+type ViewingFilter = 'all' | 'progress' | 'unwatched' | 'watched' | 'watchlist';
 
 export interface MoviesModuleProps {
   items: OgItem[];
@@ -53,9 +53,10 @@ interface MovieGridProps {
   items: OgItem[];
   onSelect: (item: OgItem) => void;
   onPlay?: (item: OgItem) => void;
+  onToggleWatchlist?: (item: OgItem) => void;
 }
 
-function MovieGrid({ items, onSelect, onPlay }: MovieGridProps) {
+function MovieGrid({ items, onSelect, onPlay, onToggleWatchlist }: MovieGridProps) {
   return (
     <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4 lg:grid-cols-6">
       {items.map((item) => {
@@ -66,6 +67,7 @@ function MovieGrid({ items, onSelect, onPlay }: MovieGridProps) {
         const genres = metadataList(item, 'genres', 'genre');
         return (
           <li key={item.id} className="min-w-0">
+            <div className="relative">
             <button type="button" onClick={() => onSelect(item)} aria-label={`View details for ${item.title}`} className="group relative block w-full overflow-hidden rounded-lg text-left focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--accent-movies)]">
               <MediaArtwork item={item} shape="poster" />
               {progress !== undefined && progress > 0 && duration !== undefined && duration > 0 && (
@@ -91,6 +93,22 @@ function MovieGrid({ items, onSelect, onPlay }: MovieGridProps) {
                 </span>
               )}
             </button>
+            {onToggleWatchlist && (
+              <button
+                type="button"
+                aria-label={item.metadata.favorite === true ? `Remove ${item.title} from watchlist` : `Add ${item.title} to watchlist`}
+                aria-pressed={item.metadata.favorite === true}
+                onClick={() => onToggleWatchlist(item)}
+                className={`absolute left-2 top-2 grid size-8 place-items-center rounded-full backdrop-blur transition-colors ${
+                  item.metadata.favorite === true
+                    ? 'bg-white text-black'
+                    : 'bg-black/45 text-white/90 hover:bg-black/65'
+                }`}
+              >
+                <Bookmark aria-hidden="true" size={15} fill={item.metadata.favorite === true ? 'currentColor' : 'none'} />
+              </button>
+            )}
+            </div>
             <div className="mt-2 flex items-start justify-between gap-1">
               <div className="min-w-0">
                 <p className="truncate text-sm font-medium">{item.title}</p>
@@ -153,7 +171,8 @@ export function MoviesModule({
       const matchesViewing = viewing === 'all'
         || (viewing === 'progress' && isInProgress(item))
         || (viewing === 'watched' && isWatched(item))
-        || (viewing === 'unwatched' && !isWatched(item));
+        || (viewing === 'unwatched' && !isWatched(item))
+        || (viewing === 'watchlist' && item.metadata.favorite === true);
       return matchesSearch && matchesViewing && (!genre || itemGenres.includes(genre))
         && (!organizationId || item.organizationIds?.includes(organizationId));
     }).sort((a, b) => compareMovies(a, b, sort));
@@ -171,6 +190,13 @@ export function MoviesModule({
     setOrganizationId('');
   };
   const updateItem = onUpdateItem ?? ((item: OgItem) => useLibraryStore.getState().upsertItem(item));
+  const toggleWatchlist = (item: OgItem) => {
+    setItemSaveError(null);
+    void updateItem({ ...item, metadata: { ...item.metadata, favorite: !(item.metadata.favorite === true) } }).catch(
+      (error: unknown) =>
+        setItemSaveError(error instanceof Error ? error.message : 'The watchlist could not be saved.'),
+    );
+  };
   const assignOrganization = async (item: OgItem, id: string, assigned: boolean) => {
     const organizationIds = new Set(item.organizationIds ?? []);
     if (assigned) organizationIds.add(id);
@@ -262,6 +288,7 @@ export function MoviesModule({
               ['progress', 'In progress'],
               ['unwatched', 'Unwatched'],
               ['watched', 'Watched'],
+              ['watchlist', 'Watchlist'],
             ] as const).map(([value, label]) => (
               <button
                 key={value}
@@ -355,7 +382,11 @@ export function MoviesModule({
         ) : filtered.length === 0 ? (
           <div role="status" className="flex min-h-48 flex-col items-center justify-center text-center">
             <h2 className="font-semibold">No movies match those filters</h2>
-            <p className="mt-2 text-sm text-[var(--muted)]">Try a different search or reset your filters.</p>
+            <p className="mt-2 text-sm text-[var(--muted)]">
+              {viewing === 'watchlist'
+                ? 'Tap the bookmark on any poster to keep it here for later.'
+                : 'Try a different search or reset your filters.'}
+            </p>
             <button type="button" onClick={clearFilters} className="mt-4 min-h-12 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 text-sm font-medium hover:bg-[var(--hover)]">Clear search and filters</button>
           </div>
         ) : (
@@ -404,7 +435,7 @@ export function MoviesModule({
             {continuing.length > 0 && (
               <section aria-labelledby="movies-continue-heading">
                 <h2 id="movies-continue-heading" className="mb-3 text-lg font-semibold">Continue watching</h2>
-                <MovieGrid items={continuing} onSelect={selectItem} onPlay={onPlay} />
+                <MovieGrid items={continuing} onSelect={selectItem} onPlay={onPlay} onToggleWatchlist={toggleWatchlist} />
               </section>
             )}
             {showSeries && episodeGroups.length > 0 && (
@@ -417,7 +448,7 @@ export function MoviesModule({
                         {group.series}
                         {group.season !== null ? ` · Season ${group.season}` : ''} · {group.episodes.length} episodes
                       </h3>
-                      <MovieGrid items={group.episodes} onSelect={selectItem} onPlay={onPlay} />
+                      <MovieGrid items={group.episodes} onSelect={selectItem} onPlay={onPlay} onToggleWatchlist={toggleWatchlist} />
                     </div>
                   ))}
                 </div>
@@ -425,7 +456,7 @@ export function MoviesModule({
             )}
             <section aria-labelledby="movies-library-heading">
               <h2 id="movies-library-heading" className="mb-3 text-lg font-semibold">All movies</h2>
-              <MovieGrid items={filtered} onSelect={selectItem} onPlay={onPlay} />
+              <MovieGrid items={filtered} onSelect={selectItem} onPlay={onPlay} onToggleWatchlist={toggleWatchlist} />
             </section>
           </div>
         )}

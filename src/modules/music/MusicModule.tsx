@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowUpDown, Disc3, Music2, Play, Search, Shuffle } from 'lucide-react';
+import { ArrowUpDown, Disc3, Heart, Music2, Play, Search, Shuffle } from 'lucide-react';
 import { clsx } from 'clsx';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { useStore, type StoreApi } from 'zustand';
@@ -15,6 +15,7 @@ import { useMediaOrganizationStore, type MediaOrganizationState } from '../../st
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { usePlayerStore } from '../../store/usePlayerStore';
 import { AudioBars } from '../../components/player/AudioBars';
+import { TrackQueueActions } from '../../components/player/TrackQueueActions';
 
 type MusicSort = 'recent' | 'title' | 'artist' | 'album' | 'duration';
 
@@ -310,8 +311,12 @@ export function MusicModule({
           </div>
         ) : filtered.length === 0 ? (
           <div role="status" className="flex min-h-48 flex-col items-center justify-center text-center">
-            <h2 className="font-semibold">No music matches those filters</h2>
-            <p className="mt-2 text-sm text-[var(--muted)]">Try a different search or clear the selected genre.</p>
+            <h2 className="font-semibold">{smart === 'liked' ? 'No liked tracks yet' : 'No music matches those filters'}</h2>
+            <p className="mt-2 max-w-xs text-sm text-[var(--muted)]">
+              {smart === 'liked'
+                ? 'Open the options on any track and choose “Add to Liked” to build this list.'
+                : 'Try a different search or clear the selected genre.'}
+            </p>
             <button type="button" onClick={clearFilters} className="mt-4 min-h-12 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 text-sm font-medium hover:bg-[var(--hover)]">Clear search and filters</button>
           </div>
         ) : (
@@ -363,7 +368,12 @@ export function MusicModule({
                             <MediaArtwork item={item} />
                           </span>
                           <span className="min-w-0">
-                            <span className="block truncate text-sm font-medium">{item.title}</span>
+                            <span className="flex items-center gap-1.5 text-sm font-medium">
+                              <span className="truncate">{item.title}</span>
+                              {item.metadata.favorite === true && (
+                                <Heart aria-label="Liked" size={12} fill="currentColor" className="shrink-0 text-[var(--accent-music)]" />
+                              )}
+                            </span>
                             <span className="block truncate text-xs text-[var(--muted)]">
                               {metadataText(item, 'artist', 'artists') ?? group.artist}
                               {metadataList(item, 'genres', 'genre')[0] ? ` · ${metadataList(item, 'genres', 'genre')[0]}` : ''}
@@ -390,6 +400,7 @@ export function MusicModule({
                         >
                           <Play aria-hidden="true" size={17} fill="currentColor" />
                         </button>
+                        <TrackQueueActions item={item} onUpdateItem={onUpdateItem} />
                       </li>
                     );
                   })}

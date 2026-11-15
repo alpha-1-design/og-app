@@ -3,6 +3,7 @@ import {
   applyPatch,
   dailyKey,
   filterNotes,
+  findBacklinks,
   findDaily,
   highlightParts,
   makeNote,
@@ -134,5 +135,22 @@ describe('reading time', () => {
   it('rounds to at least one minute', () => {
     expect(readingTime(0)).toBe(1);
     expect(readingTime(400)).toBe(2);
+  });
+});
+
+describe('findBacklinks', () => {
+  it('finds notes that mention this one, ignoring case and aliases', () => {
+    const target = makeNote({ title: 'Roadmap', body: 'The plan.' });
+    const aliased = makeNote({ title: 'Meeting', body: 'See [[roadmap|the plan]] for context.' });
+    const unrelated = makeNote({ title: 'Other', body: 'No links here.' });
+    const links = findBacklinks([target, aliased, unrelated], target);
+    expect(links.map((link) => link.title)).toEqual(['Meeting']);
+    expect(links[0].excerpt).toContain('the plan');
+  });
+
+  it('skips self references and trashed notes', () => {
+    const target = makeNote({ title: 'Roadmap', body: 'Links to [[Roadmap]] itself.' });
+    const trashed = makeNote({ title: 'Old', body: '[[Roadmap]]', metadata: { deletedAt: Date.now() } });
+    expect(findBacklinks([target, trashed], target)).toEqual([]);
   });
 });

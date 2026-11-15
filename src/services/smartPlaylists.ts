@@ -1,6 +1,6 @@
 import type { OgItem } from '../types/OgItem';
 
-export type SmartPlaylistId = 'recent' | 'most-played' | 'never-played' | 'decade-2020s' | 'decade-2010s';
+export type SmartPlaylistId = 'liked' | 'recent' | 'most-played' | 'never-played' | 'decade-2020s' | 'decade-2010s';
 
 export interface SmartPlaylist {
   id: SmartPlaylistId;
@@ -21,6 +21,11 @@ function metadataYear(item: OgItem): number {
 }
 
 export const SMART_PLAYLISTS: SmartPlaylist[] = [
+  {
+    id: 'liked',
+    label: 'Liked',
+    pick: (items) => audio(items).filter((item) => item.metadata.favorite === true),
+  },
   {
     id: 'recent',
     label: 'Recently added',

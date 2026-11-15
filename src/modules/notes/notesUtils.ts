@@ -258,6 +258,40 @@ export function filterNotes(items: OgItem[], raw: string): OgItem[] {
   return items.filter((item) => matchesQuery(item, query));
 }
 
+export interface Backlink {
+  id: string;
+  title: string;
+  excerpt: string;
+}
+
+const WIKI_LINK_RE = /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g;
+
+/** Notes that link to `note` with a [[wikilink]], with the sentence around the mention. */
+export function findBacklinks(items: OgItem[], note: OgItem): Backlink[] {
+  const target = note.title.trim().toLowerCase();
+  if (!target) return [];
+  const found: Backlink[] = [];
+  for (const item of items) {
+    if (item.id === note.id || isTrashed(item)) continue;
+    const body = bodyOf(item);
+    let match: RegExpExecArray | null;
+    let hit: number | null = null;
+    WIKI_LINK_RE.lastIndex = 0;
+    while ((match = WIKI_LINK_RE.exec(body)) !== null) {
+      if (match[1].trim().toLowerCase() === target) {
+        hit = match.index;
+        break;
+      }
+    }
+    if (hit === null) continue;
+    const start = Math.max(0, body.lastIndexOf('\n', hit) + 1);
+    const end = body.indexOf('\n', hit);
+    const line = body.slice(start, end === -1 ? body.length : end);
+    found.push({ id: item.id, title: item.title || 'Untitled', excerpt: snippet(line, 120) });
+  }
+  return found;
+}
+
 export function tagCounts(items: OgItem[]): Array<{ tag: string; count: number }> {
   const counts = new Map<string, number>();
   for (const item of items) {

@@ -119,6 +119,9 @@ interface NoteEditorProps {
   onDelete: () => void;
   onTagClick: (tag: string) => void;
   onOpenWiki: (title: string) => void;
+  /** Notes that already link here, shown under the preview. */
+  backlinks?: Array<{ id: string; title: string; excerpt: string }>;
+  onOpenBacklink?: (id: string) => void;
   onDaily: () => void;
   onExport: () => void;
   onBack: () => void;
@@ -181,6 +184,8 @@ export function NoteEditor({
   onDelete,
   onTagClick,
   onOpenWiki,
+  backlinks = [],
+  onOpenBacklink,
   onDaily,
   onExport,
   onBack,
@@ -912,6 +917,29 @@ return (
               onTagClick={onTagClick}
               onWikiClick={onOpenWiki}
             />
+          )}
+          {mode === 'preview' && backlinks.length > 0 && (
+            <section aria-label="Linked mentions" className="mt-8 border-t border-[var(--og-border)] pt-4">
+              <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--og-muted-2)]">
+                Linked mentions · {backlinks.length}
+              </p>
+              <ul className="mt-2 space-y-1.5">
+                {backlinks.map((link) => (
+                  <li key={link.id}>
+                    <button
+                      type="button"
+                      onClick={() => onOpenBacklink?.(link.id)}
+                      className="w-full rounded-[var(--r-sm)] border border-[var(--og-border)] bg-[var(--og-surface-2)] px-3 py-2 text-left transition-colors hover:border-[var(--og-border-2)]"
+                    >
+                      <span className="block truncate text-sm font-medium">{link.title}</span>
+                      {link.excerpt && (
+                        <span className="mt-0.5 line-clamp-2 block text-xs text-[var(--og-muted)]">{link.excerpt}</span>
+                      )}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
         </div>
         {slash && mode === 'write' && (

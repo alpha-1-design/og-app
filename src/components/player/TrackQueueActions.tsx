@@ -1,0 +1,86 @@
+import { useState } from 'react';
+import { Heart, ListEnd, ListStart, MoreVertical } from 'lucide-react';
+import type { OgItem } from '../../types/OgItem';
+import { entryFrom, usePlayerStore } from '../../store/usePlayerStore';
+
+interface TrackQueueActionsProps {
+  item: OgItem;
+  onUpdateItem?: (item: OgItem) => Promise<void>;
+}
+
+/**
+ * Per-track menu: queue controls backed by the real player queue, plus a
+ * persisted "liked" flag stored on the item itself so it survives rescans.
+ */
+export function TrackQueueActions({ item, onUpdateItem }: TrackQueueActionsProps) {
+  const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const enqueue = usePlayerStore((state) => state.enqueue);
+  const liked = item.metadata.favorite === true;
+
+  const close = () => setOpen(false);
+
+  const toggleLiked = async () => {
+    if (!onUpdateItem || saving) return;
+    setSaving(true);
+    close();
+    try {
+      await onUpdateItem({ ...item, metadata: { ...item.metadata, favorite: !liked } });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="relative shrink-0">
+      <button
+        type="button"
+        aria-label={`Options for ${item.title}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        className="flex min-h-11 min-w-9 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--hover)]"
+      >
+        <MoreVertical aria-hidden="true" size={16} />
+      </button>
+      {open && (
+        <>
+          <button type="button" aria-label="Close track options" className="fixed inset-0 z-10 cursor-default" onClick={close} />
+          <div
+            role="menu"
+            className="absolute right-0 z-20 mt-1 w-44 overflow-hidden rounded-[var(--r-md)] border border-[var(--border)] bg-[var(--surface)] py-1 shadow-lg"
+          >
+            <button
+              type="button"
+              role="menuitem"
+              className="menu-item"
+              onClick={() => {
+                enqueue(entryFrom(item), 'next');
+                close();
+              }}
+            >
+              <ListStart size={14} /> Play next
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="menu-item"
+              onClick={() => {
+                enqueue(entryFrom(item), 'later');
+                close();
+              }}
+            >
+              <ListEnd size={14} /> Add to queue
+            </button>
+            {onUpdateItem && (
+              <button type="button" role="menuitem" className="menu-item" onClick={() => void toggleLiked()}>
+                <Heart size={14} fill={liked ? 'currentColor' : 'none'} />
+                {liked ? 'Remove from Liked' : 'Add to Liked'}
+              </button>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

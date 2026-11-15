@@ -29,6 +29,7 @@ import {
   dailyLabel,
   dailyTemplate,
   filterNotes,
+  findBacklinks,
   findDaily,
   isTrashed,
   sortNotes,
@@ -202,6 +203,10 @@ export function NotesModule({ dataSource, initialNoteId, className }: NotesModul
     [items],
   );
   const selectedItem = items.find((item) => item.id === selectedId) ?? null;
+  const backlinks = useMemo(
+    () => (selectedItem ? findBacklinks(items, selectedItem) : []),
+    [items, selectedItem],
+  );
 
   const destinations: CaptureDestination[] = useMemo(() => {
     const recent = [...active].sort((a, b) => b.modifiedAt - a.modifiedAt).slice(0, 3);
@@ -607,6 +612,8 @@ export function NotesModule({ dataSource, initialNoteId, className }: NotesModul
               onDelete={() => handleDelete(selectedItem)}
               onTagClick={handleTagClick}
               onOpenWiki={(title) => void handleOpenWiki(title)}
+              backlinks={backlinks}
+              onOpenBacklink={setSelectedId}
               onDaily={() => void handleDaily()}
               onExport={handleExport}
               onBack={() => setSelectedId(null)}
