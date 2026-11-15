@@ -1,6 +1,6 @@
 import type { OgItem } from '../types/OgItem';
 
-export type SmartPlaylistId = 'liked' | 'recent' | 'most-played' | 'never-played' | 'decade-2020s' | 'decade-2010s';
+export type SmartPlaylistId = 'liked' | 'recent' | 'recently-played' | 'most-played' | 'never-played' | 'decade-2020s' | 'decade-2010s';
 
 export interface SmartPlaylist {
   id: SmartPlaylistId;
@@ -30,6 +30,15 @@ export const SMART_PLAYLISTS: SmartPlaylist[] = [
     id: 'recent',
     label: 'Recently added',
     pick: (items) => [...audio(items)].sort((a, b) => b.createdAt - a.createdAt).slice(0, 50),
+  },
+  {
+    id: 'recently-played',
+    label: 'Recently played',
+    pick: (items) =>
+      audio(items)
+        .filter((item) => typeof item.metadata.lastPlayedAt === 'number')
+        .sort((a, b) => Number(b.metadata.lastPlayedAt) - Number(a.metadata.lastPlayedAt))
+        .slice(0, 50),
   },
   {
     id: 'most-played',

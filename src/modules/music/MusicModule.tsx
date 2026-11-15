@@ -25,7 +25,7 @@ export interface MusicModuleProps {
   error?: string;
   onRetry?: () => void;
   onSelect?: (item: OgItem) => void;
-  onPlay?: (item: OgItem) => void;
+  onPlay?: (item: OgItem, queue?: OgItem[]) => void;
   onScanDevice?: () => Promise<number>;
   organizationStore?: StoreApi<MediaOrganizationState>;
   onUpdateItem?: (item: OgItem) => Promise<void>;
@@ -183,7 +183,7 @@ export function MusicModule({
               <div className="flex shrink-0 items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => onPlay(audio[0])}
+                  onClick={() => onPlay(audio[0], audio)}
                   className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-[var(--accent-ink)] px-3 text-xs font-semibold text-[var(--bg)]"
                 >
                   <Play aria-hidden="true" size={14} fill="currentColor" /> Play
@@ -193,7 +193,7 @@ export function MusicModule({
                   aria-label="Shuffle all music"
                   onClick={() => {
                     if (!shuffle) toggleShuffle();
-                    onPlay(audio[Math.floor(Math.random() * audio.length)]);
+                    onPlay(audio[Math.floor(Math.random() * audio.length)], audio);
                   }}
                   className="grid size-10 place-items-center rounded-xl border border-[var(--border)] text-[var(--muted)] transition-colors hover:bg-[var(--hover)]"
                 >
@@ -335,9 +335,20 @@ export function MusicModule({
                     <p className="text-xs font-semibold uppercase tracking-wide text-[var(--accent-music)]">In your library</p>
                     <h2 className="mt-1 truncate text-xl font-semibold sm:text-2xl">{groups[0].album}</h2>
                     <p className="truncate text-sm text-[var(--muted)]">{groups[0].artist} · {groups[0].tracks.length} {groups[0].tracks.length === 1 ? 'track' : 'tracks'}</p>
-                    <button type="button" onClick={() => selectItem(groups[0].tracks[0])} className="mt-3 min-h-11 rounded-lg border border-[var(--border-2)] px-4 text-sm font-medium hover:bg-[var(--hover)]">
-                      Explore album
-                    </button>
+                    <div className="mt-3 flex items-center gap-2">
+                      {onPlay && (
+                        <button
+                          type="button"
+                          onClick={() => onPlay(groups[0].tracks[0], groups[0].tracks)}
+                          className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-[var(--accent-music)] px-4 text-sm font-semibold text-white"
+                        >
+                          <Play aria-hidden="true" size={14} fill="currentColor" /> Play album
+                        </button>
+                      )}
+                      <button type="button" onClick={() => selectItem(groups[0].tracks[0])} className="min-h-11 rounded-lg border border-[var(--border-2)] px-4 text-sm font-medium hover:bg-[var(--hover)]">
+                        Explore album
+                      </button>
+                    </div>
                   </div>
                 </div>
               </section>
@@ -349,7 +360,19 @@ export function MusicModule({
                     <h2 id={`music-group-${groupIndex}`} className="truncate text-base font-semibold">{group.album}</h2>
                     <p className="truncate text-xs text-[var(--muted)]">{group.artist}</p>
                   </div>
-                  <span className="shrink-0 text-xs tabular-nums text-[var(--muted)]">{group.tracks.length} {group.tracks.length === 1 ? 'track' : 'tracks'}</span>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <span className="text-xs tabular-nums text-[var(--muted)]">{group.tracks.length} {group.tracks.length === 1 ? 'track' : 'tracks'}</span>
+                    {onPlay && (
+                      <button
+                        type="button"
+                        onClick={() => onPlay(group.tracks[0], group.tracks)}
+                        aria-label={`Play album ${group.album}`}
+                        className="grid size-9 place-items-center rounded-full text-[var(--accent-music)] hover:bg-[var(--hover)]"
+                      >
+                        <Play aria-hidden="true" size={15} fill="currentColor" />
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <ul className="divide-y divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
                   {group.tracks.map((item, index) => {
@@ -393,7 +416,7 @@ export function MusicModule({
                         <span className="hidden shrink-0 font-mono text-xs tabular-nums text-[var(--muted)] sm:block">{duration === undefined ? '—' : formatMediaTime(duration)}</span>
                         <button
                           type="button"
-                          onClick={() => onPlay?.(item)}
+                          onClick={() => onPlay?.(item, group.tracks)}
                           disabled={!onPlay}
                           aria-label={onPlay ? `Play ${item.title}` : `Playback unavailable for ${item.title}`}
                           className="flex min-h-12 min-w-12 items-center justify-center rounded-lg text-[var(--accent-music)] disabled:cursor-not-allowed disabled:opacity-50"

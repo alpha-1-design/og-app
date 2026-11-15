@@ -14,6 +14,7 @@ import type { LucideIcon } from 'lucide-react';
 import type { Module } from '../../store/useOgStore';
 import type { ItemKind, OgItem } from '../../types/OgItem';
 import { mediaDuration } from '../media/metadata';
+import { MediaArtwork } from '../media/MediaArtwork';
 
 interface HomeModuleProps {
   items: OgItem[];
@@ -98,6 +99,10 @@ export function HomeModule({ items, onNavigate, loading = false }: HomeModulePro
     })
     .sort((a, b) => (b.progress?.updatedAt ?? 0) - (a.progress?.updatedAt ?? 0))
     .slice(0, 8);
+  const recentlyPlayed = visibleItems
+    .filter((item) => (item.kind === 'audio' || item.kind === 'video') && typeof item.metadata.lastPlayedAt === 'number')
+    .sort((a, b) => Number(b.metadata.lastPlayedAt) - Number(a.metadata.lastPlayedAt))
+    .slice(0, 6);
   const totalSize = visibleItems.reduce((total, item) => total + Math.max(0, item.size), 0);
   const sectionCounts = new Map(
     LIBRARY_SECTIONS.map(({ kind }) => [kind, visibleItems.filter((item) => item.kind === kind).length]),
@@ -197,6 +202,43 @@ export function HomeModule({ items, onNavigate, loading = false }: HomeModulePro
                 </button>
               );
             })}
+          </div>
+        </section>
+      )}
+
+      {recentlyPlayed.length > 0 && (
+        <section aria-labelledby="played-heading" className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 id="played-heading" className="text-base font-semibold">
+              Recently played
+            </h2>
+            <button
+              type="button"
+              onClick={() => onNavigate('music')}
+              className="min-h-11 px-2 text-sm font-medium text-[var(--accent-ink)]"
+            >
+              Music
+            </button>
+          </div>
+          <div className="no-scrollbar flex gap-3 overflow-x-auto pb-1">
+            {recentlyPlayed.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onNavigate(ITEM_MODULE[item.kind])}
+                aria-label={`Open ${item.title || 'untitled'} in ${ITEM_MODULE[item.kind]}`}
+                className="w-32 shrink-0 text-left"
+              >
+                <span className="block aspect-square overflow-hidden rounded-xl border border-[var(--border)]">
+                  <MediaArtwork item={item} />
+                </span>
+                <span className="mt-2 block truncate text-sm font-medium">{item.title || 'Untitled'}</span>
+                <span className="mt-0.5 block truncate text-xs text-[var(--muted)]">
+                  {item.kind === 'audio' ? 'Track' : 'Video'}
+                  {typeof item.metadata.playCount === 'number' ? ` · played ${item.metadata.playCount}×` : ''}
+                </span>
+              </button>
+            ))}
           </div>
         </section>
       )}

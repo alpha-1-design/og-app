@@ -61,7 +61,7 @@ describe('MusicModule', () => {
     expect(onSelect).toHaveBeenCalledWith(item);
     expect(root.querySelector('[role="dialog"]')?.getAttribute('aria-labelledby')).toBe('media-detail-title');
     click(findButton(root, 'Play'));
-    expect(onPlay).toHaveBeenCalledWith(item);
+    expect(onPlay).toHaveBeenCalledWith(item, [item]);
   });
 
   it('distinguishes loading from first-use empty and announces unavailable playback', async () => {

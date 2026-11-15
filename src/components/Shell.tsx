@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { MODULES } from '../config/appModules';
 import { useOgStore, type Module } from '../store/useOgStore';
 import { useAuthStore } from '../store/useAuthStore';
@@ -33,13 +33,22 @@ function Navigation({
           type="button"
           onClick={() => onSelect(module.id)}
           aria-current={currentModule === module.id ? 'page' : undefined}
-          className={`flex items-center gap-3 rounded-xl font-medium transition-colors ${itemClassName} ${
+          className={`og-press flex items-center gap-3 rounded-xl font-medium ${
+            itemClassName
+          } ${
             currentModule === module.id
               ? activeClassName
               : 'text-muted hover:bg-hover hover:text-text'
           }`}
         >
-          {module.icon}
+          <span
+            aria-hidden="true"
+            className={`flex transition-transform duration-300 ${
+              currentModule === module.id ? 'scale-110' : 'scale-100'
+            }`}
+          >
+            {module.icon}
+          </span>
           <span>{module.label}</span>
         </button>
       ))}
@@ -52,6 +61,12 @@ export function Shell() {
   const setModule = useOgStore((s) => s.setModule);
   const currentLabel = MODULES.find(({ id }) => id === currentModule)?.label ?? 'Notes';
   const [profileOpen, setProfileOpen] = useState(false);
+  const currentIndex = MODULES.findIndex(({ id }) => id === currentModule);
+  const previousIndex = useRef(currentIndex);
+  const movingBack = currentIndex < previousIndex.current;
+  useEffect(() => {
+    previousIndex.current = currentIndex;
+  }, [currentIndex]);
   const profile = useProfileStore((s) => s.profile);
   const savingProfile = useProfileStore((s) => s.saving);
   const profileError = useProfileStore((s) => s.error);
@@ -119,7 +134,7 @@ export function Shell() {
           </button>
         </header>
         <main className="min-h-0 flex-1 overflow-hidden">
-          <div key={currentModule} className="og-view-in h-full">
+          <div key={currentModule} className={`og-view-in h-full ${movingBack ? 'og-view-in--back' : ''}`}>
             <ModuleView onOpenProfile={openProfile} />
           </div>
         </main>

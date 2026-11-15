@@ -138,11 +138,33 @@
 @keyframes og-rise-in {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(12px) scale(0.985);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes og-view-forward {
+  from {
+    opacity: 0;
+    transform: translate3d(14px, 6px, 0) scale(0.994);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes og-view-back {
+  from {
+    opacity: 0;
+    transform: translate3d(-14px, 6px, 0) scale(0.994);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
@@ -182,20 +204,27 @@
    Motion is opt-in so the reduced-motion preference wins. */
 @media (prefers-reduced-motion: no-preference) {
   .og-stagger > * {
-    animation: og-rise-in 250ms cubic-bezier(0, 0, 0, 1) both;
+    animation: og-rise-in 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
   }
 
-  .og-stagger > *:nth-child(2) { animation-delay: 40ms; }
-  .og-stagger > *:nth-child(3) { animation-delay: 80ms; }
-  .og-stagger > *:nth-child(4) { animation-delay: 120ms; }
-  .og-stagger > *:nth-child(5) { animation-delay: 160ms; }
-  .og-stagger > *:nth-child(6) { animation-delay: 200ms; }
-  .og-stagger > *:nth-child(7) { animation-delay: 240ms; }
-  .og-stagger > *:nth-child(n + 8) { animation-delay: 280ms; }
+  .og-stagger > *:nth-child(2) { animation-delay: 45ms; }
+  .og-stagger > *:nth-child(3) { animation-delay: 90ms; }
+  .og-stagger > *:nth-child(4) { animation-delay: 135ms; }
+  .og-stagger > *:nth-child(5) { animation-delay: 180ms; }
+  .og-stagger > *:nth-child(6) { animation-delay: 225ms; }
+  .og-stagger > *:nth-child(7) { animation-delay: 270ms; }
+  .og-stagger > *:nth-child(8) { animation-delay: 315ms; }
+  .og-stagger > *:nth-child(9) { animation-delay: 360ms; }
+  .og-stagger > *:nth-child(n + 10) { animation-delay: 405ms; }
 
-  /* Top-level destination change: a quick fade, not a slide. */
+  /* Destination change: direction-aware, so moving right in the nav slides
+     left and moving back slides right. */
   .og-view-in {
-    animation: og-fade-in 200ms cubic-bezier(0.2, 0, 0, 1) both;
+    animation: og-view-forward 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .og-view-in--back {
+    animation-name: og-view-back;
   }
 
   .og-skeleton {
@@ -215,6 +244,36 @@
   .og-view-in,
   .og-skeleton {
     animation: none;
+  }
+}
+
+@layer utilities {
+  /* Press feedback: only for element-sized controls, never for page chrome. */
+  @media (prefers-reduced-motion: no-preference) {
+    .og-press {
+      transition:
+        transform 140ms cubic-bezier(0.34, 1.56, 0.64, 1),
+        background-color 160ms ease,
+        border-color 160ms ease,
+        color 160ms ease;
+    }
+
+    .og-press:active {
+      transform: scale(0.97);
+    }
+  }
+
+  .og-lift {
+    transition:
+      transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 180ms ease;
+  }
+
+  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .og-lift:hover {
+      transform: translateY(-2px);
+    }
   }
 }
 

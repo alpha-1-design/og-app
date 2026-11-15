@@ -31,7 +31,7 @@ export function Switch({ checked, onChange, label, disabled = false }: SwitchPro
     >
       <span
         className={clsx(
-          'absolute left-0.5 top-0.5 grid size-[26px] place-items-center rounded-full bg-white shadow-sm transition-transform duration-200 ease-out',
+          'absolute left-0.5 top-0.5 grid size-[26px] place-items-center rounded-full bg-white shadow-sm transition-transform duration-[240ms] [transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)]',
           checked ? 'translate-x-[22px] text-[var(--accent-ink)]' : 'translate-x-0 text-[var(--muted-2)]',
         )}
       >

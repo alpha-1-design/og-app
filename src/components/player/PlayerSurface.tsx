@@ -122,7 +122,7 @@ export function PlayerSurface() {
     <>
       <div className="relative z-30 shrink-0 border-t border-[var(--border)] bg-[var(--surface)]">
         <div className="h-0.5 w-full bg-[var(--surface-2)]">
-          <div className="h-full bg-[var(--accent)] transition-[width]" style={{ width: `${progress}%` }} />
+          <div className="h-full bg-[var(--accent)] transition-[width] duration-300 ease-out" style={{ width: `${progress}%` }} />
         </div>
         <div className="flex items-center gap-3 px-2 py-2">
           <button

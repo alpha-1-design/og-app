@@ -68,7 +68,7 @@ function MovieGrid({ items, onSelect, onPlay, onToggleWatchlist }: MovieGridProp
         return (
           <li key={item.id} className="min-w-0">
             <div className="relative">
-            <button type="button" onClick={() => onSelect(item)} aria-label={`View details for ${item.title}`} className="group relative block w-full overflow-hidden rounded-lg text-left focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--accent-movies)]">
+            <button type="button" onClick={() => onSelect(item)} aria-label={`View details for ${item.title}`} className="group relative block w-full overflow-hidden rounded-lg text-left [&_img]:transition-transform [&_img]:duration-500 [&_img]:ease-out hover:[&_img]:scale-[1.04] focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--accent-movies)]">
               <MediaArtwork item={item} shape="poster" />
               {progress !== undefined && progress > 0 && duration !== undefined && duration > 0 && (
                 <span
@@ -79,7 +79,7 @@ function MovieGrid({ items, onSelect, onPlay, onToggleWatchlist }: MovieGridProp
                   aria-valuenow={Math.round(progressPercent)}
                   className="absolute inset-x-0 bottom-0 h-1 bg-black/50"
                 >
-                  <span className="block h-full bg-[var(--accent-movies)]" style={{ width: `${progressPercent}%` }} />
+                  <span className="block h-full bg-[var(--accent-movies)] transition-[width] duration-300 ease-out" style={{ width: `${progressPercent}%` }} />
                 </span>
               )}
               {watched && (

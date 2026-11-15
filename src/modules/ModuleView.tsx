@@ -41,7 +41,7 @@ export function ModuleView({ onOpenProfile }: { onOpenProfile?: () => void } = {
   const [playbackError, setPlaybackError] = useState<string | null>(null);
   const isAndroid = getPlatform().kind === 'capacitor';
 
-  const playMedia = useCallback(async (item: OgItem) => {
+  const playMedia = useCallback(async (item: OgItem, queueItems?: OgItem[]) => {
     const uri = item.sourcePath;
     if (!uri) {
       setPlaybackError('This item has no readable device URI. Rescan it from Files and try again.');
@@ -49,7 +49,7 @@ export function ModuleView({ onOpenProfile }: { onOpenProfile?: () => void } = {
     }
 
     setPlaybackError(null);
-    const queue = items
+    const queue = (queueItems ?? items)
       .filter((candidate) => candidate.kind === item.kind && candidate.sourcePath)
       .map((candidate) => entryFrom(candidate));
     await attachPlaybackListeners().catch(() => undefined);
@@ -59,18 +59,32 @@ export function ModuleView({ onOpenProfile }: { onOpenProfile?: () => void } = {
   useEffect(() => {
     if (!isAndroid) return;
     let lastSavedAt = 0;
+    let lastRecordedId: string | null = null;
     return usePlayerStore.subscribe((state) => {
       const { current, positionMs, isPlaying } = state;
-      if (!current || !isPlaying) return;
+      if (!current) return;
       const now = Date.now();
-      if (now - lastSavedAt < 10_000) return;
-      lastSavedAt = now;
       const found = useLibraryStore.getState().items.find((item) => item.id === current.id);
       if (!found) return;
+      if (current.id !== lastRecordedId) {
+        lastRecordedId = current.id;
+        void upsertItem({
+          ...found,
+          metadata: {
+            ...found.metadata,
+            playCount: Number(found.metadata.playCount ?? 0) + 1,
+            lastPlayedAt: now,
+          },
+        }).catch(() => undefined);
+      }
+      if (!isPlaying) return;
+      if (now - lastSavedAt < 10_000) return;
+      lastSavedAt = now;
       void upsertItem({
         ...found,
         progress: { pos: Math.floor(positionMs / 1000), updatedAt: now },
       }).catch(() => undefined);
+
     });
   }, [isAndroid, upsertItem]);
 
