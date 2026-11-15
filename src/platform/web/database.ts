@@ -93,6 +93,22 @@ export class WebDatabase implements DatabaseApi {
     return this.#transaction(store, 'readwrite', (s) => s.put(value)).then(() => undefined);
   }
 
+  putMany<T>(store: string, values: T[]): Promise<void> {
+    if (values.length === 0) return Promise.resolve();
+    for (const value of values) {
+      if (typeof (value as { id?: unknown }).id !== 'string') {
+        return Promise.reject(new TypeError('Record must have a string id'));
+      }
+    }
+    return this.#serialize(async () => {
+      const db = await this.#ensure(store);
+      const transaction = db.transaction(store, 'readwrite');
+      const objectStore = transaction.objectStore(store);
+      for (const value of values) objectStore.put(value);
+      await complete(transaction);
+    });
+  }
+
   remove(store: string, id: string): Promise<void> {
     return this.#transaction(store, 'readwrite', (s) => s.delete(id)).then(() => undefined);
   }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Clapperboard, Music2 } from 'lucide-react';
+import { Clapperboard, FileText, ImageIcon, Music2 } from 'lucide-react';
 import type { OgItem } from '../../types/OgItem';
 import { getPlatform } from '../../platform/runtime';
 import { deviceScanner } from '../../platform/capacitor/deviceScanner';
@@ -13,17 +13,24 @@ interface MediaArtworkProps {
 const artworkCache = new Map<string, string | null>();
 const inFlight = new Map<string, Promise<string | null>>();
 
-/** Asks Android for embedded album art / a video frame, once per item. */
+/** True when Android can decode a preview from this item (media, photos, PDFs). */
+function supportsDevicePreview(item: OgItem): boolean {
+  const mime = item.mime ?? '';
+  if (/^(audio|video|image)\//.test(mime)) return true;
+  return mime === 'application/pdf' || /\.pdf$/i.test(item.title);
+}
+
+/** Asks Android for album art, a video frame, a photo preview or a PDF page, once per item. */
 async function loadDeviceArtwork(item: OgItem): Promise<string | null> {
   const uri = item.sourcePath;
   if (!uri || getPlatform().kind !== 'capacitor') return null;
-  if (!/^(audio|video)\//.test(item.mime ?? '')) return null;
+  if (!supportsDevicePreview(item)) return null;
   if (artworkCache.has(item.id)) return artworkCache.get(item.id) ?? null;
   const pending = inFlight.get(item.id);
   if (pending) return pending;
 
-  const request = deviceScanner
-    .getArtwork(uri)
+  const isMedia = /^(audio|video)\//.test(item.mime ?? '');
+  const request = (isMedia ? deviceScanner.getArtwork(uri) : deviceScanner.getThumbnail(uri, item.mime ?? ''))
     .then((result) => {
       artworkCache.set(item.id, result);
       return result;
@@ -42,7 +49,7 @@ export function MediaArtwork({ item, shape = 'square' }: MediaArtworkProps) {
   const declared = mediaArtwork(item);
   const [deviceArtwork, setDeviceArtwork] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
-  const Icon = item.kind === 'video' ? Clapperboard : Music2;
+  const Icon = item.kind === 'video' ? Clapperboard : item.kind === 'image' ? ImageIcon : item.kind === 'document' ? FileText : Music2;
   const artwork = declared ?? deviceArtwork;
 
   useEffect(() => {

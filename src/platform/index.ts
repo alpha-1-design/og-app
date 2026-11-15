@@ -10,6 +10,8 @@ export interface FileSystemApi {
 export interface DatabaseApi {
   get<T>(store: string, id: string): Promise<T | undefined>;
   put<T>(store: string, value: T): Promise<void>;
+  /** Writes many records in one transaction; scanning thousands of photos depends on it. */
+  putMany?<T>(store: string, values: T[]): Promise<void>;
   remove(store: string, id: string): Promise<void>;
   all<T>(store: string): Promise<T[]>;
 }

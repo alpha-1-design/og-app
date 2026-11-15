@@ -16,8 +16,17 @@ function ensureWorker(): void {
 
 export async function loadPdf(bytes: ArrayBuffer): Promise<LoadedPdf> {
   ensureWorker();
-  const doc = await pdfjsLib.getDocument({ data: bytes }).promise;
+  // pdf.js transfers the buffer to its worker, which detaches the caller's copy.
+  // Give it a private slice so a second open (or a strict-mode re-run) still works.
+  const doc = await pdfjsLib.getDocument({ data: bytes.slice(0) }).promise;
   return { doc, numPages: doc.numPages };
+}
+
+export interface PageRender {
+  /** Resolves when the page has finished painting. */
+  done: Promise<void>;
+  /** Stops the render so the same canvas can be reused immediately. */
+  cancel: () => void;
 }
 
 export async function renderPage(
@@ -25,7 +34,7 @@ export async function renderPage(
   pageNumber: number,
   canvas: HTMLCanvasElement,
   scale = 1.5,
-): Promise<void> {
+): Promise<PageRender> {
   const page = await pdf.doc.getPage(pageNumber);
   const viewport = page.getViewport({ scale });
   const context = canvas.getContext('2d');
@@ -37,11 +46,12 @@ export async function renderPage(
   canvas.style.width = `${viewport.width}px`;
   canvas.style.height = `${viewport.height}px`;
 
-  await page.render({
+  const task = page.render({
     canvasContext: context,
     viewport,
     transform: dpr === 1 ? undefined : ([dpr, 0, 0, dpr, 0, 0] as const),
-  }).promise;
+  });
+  return { done: task.promise, cancel: () => task.cancel() };
 }
 
 export async function extractPageText(pdf: LoadedPdf, pageNumber: number): Promise<string> {

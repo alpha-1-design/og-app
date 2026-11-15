@@ -4,8 +4,8 @@ interface SheetProps {
   labelledBy: string;
   onClose: () => void;
   children: ReactNode;
-  /** `full` is the large detail sheet; `compact` is a short modal. */
-  size?: 'full' | 'compact';
+  /** `full` is the large detail sheet; `compact` is a short modal; `screen` covers the phone entirely and becomes a dialog on larger screens. */
+  size?: 'full' | 'compact' | 'screen';
   panelClassName?: string;
 }
 
@@ -71,11 +71,15 @@ export function Sheet({ labelledBy, onClose, children, size = 'full', panelClass
         aria-modal="true"
         aria-labelledby={labelledBy}
         tabIndex={-1}
-        className={`relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[28px] border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] shadow-2xl outline-none motion-safe:animate-[og-sheet-in_300ms_cubic-bezier(0.32,0.72,0,1)] sm:rounded-[20px] ${
-          size === 'full' ? 'sm:max-w-2xl' : 'sm:max-w-md'
+        className={`relative flex w-full flex-col overflow-hidden border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] outline-none motion-safe:animate-[og-sheet-in_300ms_cubic-bezier(0.32,0.72,0,1)] ${
+          size === 'screen'
+            ? 'h-[100dvh] max-h-none rounded-none border-0 shadow-none sm:h-auto sm:max-h-[92dvh] sm:max-w-2xl sm:rounded-[20px] sm:border sm:shadow-2xl'
+            : `max-h-[92dvh] rounded-t-[28px] shadow-2xl sm:rounded-[20px] ${size === 'full' ? 'sm:max-w-2xl' : 'sm:max-w-md'}`
         } ${panelClassName}`}
       >
-        <div aria-hidden="true" className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-[var(--border-2)] sm:hidden" />
+        {size !== 'screen' && (
+          <div aria-hidden="true" className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-[var(--border-2)] sm:hidden" />
+        )}
         <div
           className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
           style={{ paddingBottom: 'var(--safe-area-bottom)' }}

@@ -11,7 +11,9 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
+import android.graphics.pdf.PdfRenderer;
 import android.os.Build;
+import android.os.ParcelFileDescriptor;
 import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.text.TextUtils;
@@ -44,6 +46,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -183,6 +186,100 @@ public class DeviceScannerPlugin extends Plugin {
                 call.resolve(response);
             });
         });
+    }
+
+    /**
+     * Thumbnails for anything the player artwork path does not cover: photos are
+     * sampled down from the original, PDFs render page one, and videos fall back
+     * to a decoded frame.
+     */
+    @PluginMethod
+    public void getThumbnail(PluginCall call) {
+        String uriValue = call.getString("uri");
+        String mime = call.getString("mime", "");
+        Uri uri = uriValue == null ? null : Uri.parse(uriValue);
+        if (uri == null) {
+            call.reject("A thumbnail needs a file URI.");
+            return;
+        }
+        scanner.execute(() -> {
+            Bitmap bitmap = null;
+            String normalized = mime == null ? "" : mime.toLowerCase(Locale.ROOT);
+            try {
+                if (normalized.startsWith("image/")) {
+                    bitmap = decodeSampledImage(uri);
+                } else if (normalized.startsWith("application/pdf")
+                    || uri.toString().toLowerCase(Locale.ROOT).endsWith(".pdf")) {
+                    bitmap = renderPdfFirstPage(uri);
+                } else if (normalized.startsWith("video/")) {
+                    MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+                    try {
+                        retriever.setDataSource(getContext(), uri);
+                        bitmap = retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                    } finally {
+                        try {
+                            retriever.release();
+                        } catch (Exception ignored) {
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+                // Undecodable files keep the app's own placeholder.
+            }
+
+            String dataUrl = null;
+            if (bitmap != null) {
+                Bitmap scaled = scaleToFit(bitmap, ARTWORK_MAX_PX);
+                ByteArrayOutputStream output = new ByteArrayOutputStream();
+                scaled.compress(Bitmap.CompressFormat.JPEG, 84, output);
+                dataUrl = "data:image/jpeg;base64," + Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP);
+                if (scaled != bitmap) scaled.recycle();
+                bitmap.recycle();
+            }
+            final String result = dataUrl;
+            getBridge().executeOnMainThread(() -> {
+                JSObject response = new JSObject();
+                response.put("dataUrl", result == null ? JSONObject.NULL : result);
+                call.resolve(response);
+            });
+        });
+    }
+
+    private Bitmap decodeSampledImage(Uri uri) throws IOException {
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        try (InputStream input = getContext().getContentResolver().openInputStream(uri)) {
+            BitmapFactory.decodeStream(input, null, bounds);
+        }
+        int sample = 1;
+        while (bounds.outWidth > 0 && bounds.outHeight > 0
+            && Math.max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= ARTWORK_MAX_PX) {
+            sample *= 2;
+        }
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inSampleSize = sample;
+        try (InputStream input = getContext().getContentResolver().openInputStream(uri)) {
+            return BitmapFactory.decodeStream(input, null, options);
+        }
+    }
+
+    private Bitmap renderPdfFirstPage(Uri uri) throws IOException {
+        try (ParcelFileDescriptor descriptor = getContext().getContentResolver().openFileDescriptor(uri, "r")) {
+            if (descriptor == null) return null;
+            try (PdfRenderer renderer = new PdfRenderer(descriptor)) {
+                if (renderer.getPageCount() == 0) return null;
+                try (PdfRenderer.Page page = renderer.openPage(0)) {
+                    float ratio = (float) ARTWORK_MAX_PX / (float) Math.max(page.getWidth(), page.getHeight());
+                    float scale = Math.min(1f, ratio);
+                    int width = Math.max(1, Math.round(page.getWidth() * scale));
+                    int height = Math.max(1, Math.round(page.getHeight() * scale));
+                    Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+                    bitmap.eraseColor(android.graphics.Color.WHITE);
+                    page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                    return bitmap;
+                }
+            }
+        }
     }
 
     private Bitmap scaleToFit(Bitmap source, int maxPx) {

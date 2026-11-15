@@ -551,7 +551,7 @@ function QueueSheet({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <Sheet labelledBy="queue-title" onClose={onClose}>
+    <Sheet labelledBy="queue-title" onClose={onClose} size="screen">
       <div className="flex items-center justify-between px-4 pb-2 pt-3">
         <h2 id="queue-title" className="text-2xl font-semibold tracking-[-0.02em]">
           Queue

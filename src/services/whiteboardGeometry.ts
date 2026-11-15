@@ -24,7 +24,7 @@ const pathLength = (points: StrokePoint[]): number =>
   points.reduce((total, point, index) => (index === 0 ? 0 : total + distance(points[index - 1], point)), 0);
 
 /** Closed when the ends meet within a fraction of the bounding box diagonal. */
-export function isClosedPath(points: StrokePoint[], tolerance = 0.15): boolean {
+export function isClosedPath(points: StrokePoint[], tolerance = 0.24): boolean {
   if (points.length < 5) return false;
   const box = bounds(points);
   const diagonal = Math.hypot(box.maxX - box.minX, box.maxY - box.minY);
@@ -422,10 +422,22 @@ export function recognizeInk(stroke: Stroke): InkRecognition | null {
       return { kind: 'polygon', closed: true, confidence: 0.8, vertices, shape: vertices };
     }
 
-    // A loop with many gentle corners is a circle, not an n-gon.
+    // A loop with many gentle corners is a circle, not an n-gon. Rough loops
+    // often simplify to four or five vertices, so an unmistakable ellipse fit
+    // has to win before those become rectangles and polygons.
     const ellipse = fitEllipse(sampled);
     const ratio = Math.min(ellipse.radiusX, ellipse.radiusY) / Math.max(ellipse.radiusX, ellipse.radiusY, 1);
-    const gentlyDrawn = cornerSharpness(vertices) < 1;
+    const gentlyDrawn = cornerSharpness(vertices) < 1.15;
+    if (ellipse.confidence > 0.9 && corners <= 6 && gentlyDrawn) {
+      const rounded = ratio > 0.78;
+      return {
+        kind: rounded ? 'circle' : 'ellipse',
+        closed: true,
+        confidence: ellipse.confidence,
+        vertices,
+        shape: ellipsePoints(ellipse.center, ellipse.radiusX, ellipse.radiusY, rounded ? 0 : ellipse.angle),
+      };
+    }
     if (ellipse.confidence > 0.86 && (corners < 5 || gentlyDrawn)) {
       const rounded = ratio > 0.78;
       return {

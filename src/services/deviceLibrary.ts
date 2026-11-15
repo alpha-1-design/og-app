@@ -3,9 +3,13 @@ import { deviceScanner } from '../platform/capacitor/deviceScanner';
 import { useLibraryStore } from '../store/useLibraryStore';
 import type { OgItem } from '../types/OgItem';
 
+const SAVE_CHUNK = 400;
+
 async function saveItems(items: OgItem[]): Promise<number> {
   const store = useLibraryStore.getState();
-  await Promise.all(items.map((item) => store.upsertItem(item)));
+  for (let index = 0; index < items.length; index += SAVE_CHUNK) {
+    await store.upsertItems(items.slice(index, index + SAVE_CHUNK));
+  }
   return items.length;
 }
 

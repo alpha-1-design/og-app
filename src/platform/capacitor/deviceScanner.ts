@@ -7,6 +7,7 @@ interface NativeDeviceScannerPlugin {
   scanDocuments(): Promise<{ items: OgItem[] }>;
   requestMediaDelete(options: { uris: string[] }): Promise<{ deleted: boolean; ids: string[] }>;
   getArtwork(options: { uri: string }): Promise<{ dataUrl: string | null }>;
+  getThumbnail(options: { uri: string; mime: string }): Promise<{ dataUrl: string | null }>;
 }
 
 interface DeviceScannerPlugin {
@@ -15,6 +16,7 @@ interface DeviceScannerPlugin {
   scanDocuments(): Promise<{ items: OgItem[] }>;
   requestMediaDelete(options: { uris: string[] }): Promise<{ deleted: boolean; ids: string[] }>;
   getArtwork(uri: string): Promise<string | null>;
+  getThumbnail(uri: string, mime: string): Promise<string | null>;
 }
 
 const VIDEO_EXTENSIONS = new Set(['.m4v', '.mkv', '.avi', '.webm', '.mp4', '.mov', '.mpeg', '.mpg', '.3gp']);
@@ -68,6 +70,14 @@ export const deviceScanner: DeviceScannerPlugin = {
   async getArtwork(uri: string): Promise<string | null> {
     try {
       const { dataUrl } = await nativeDeviceScanner.getArtwork({ uri });
+      return typeof dataUrl === 'string' && dataUrl.startsWith('data:image/') ? dataUrl : null;
+    } catch {
+      return null;
+    }
+  },
+  async getThumbnail(uri: string, mime: string): Promise<string | null> {
+    try {
+      const { dataUrl } = await nativeDeviceScanner.getThumbnail({ uri, mime });
       return typeof dataUrl === 'string' && dataUrl.startsWith('data:image/') ? dataUrl : null;
     } catch {
       return null;

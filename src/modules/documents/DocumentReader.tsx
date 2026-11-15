@@ -31,7 +31,8 @@ export function DocumentReader({
 }: DocumentReaderProps) {
   const [pdf, setPdf] = useState<LoadedPdf | null>(null);
   const [page, setPage] = useState(initialPage);
-  const [scale, setScale] = useState(1.4);
+  const [zoom, setZoom] = useState(1);
+  const [fitScale, setFitScale] = useState(1);
   const [status, setStatus] = useState<ReaderStatus>('loading');
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
@@ -43,6 +44,7 @@ export function DocumentReader({
   const [citeStyle, setCiteStyle] = useState<CitationStyle>('abnt');
   const [speaking, setSpeaking] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
   const pageRef = useRef(initialPage);
   const marksRef = useRef(initialMarks);
   const citationsRef = useRef(initialCitations);
@@ -84,13 +86,54 @@ export function DocumentReader({
     };
   }, [bytes, initialPage]);
 
+  // Fit the page width to the reader, so phone text is readable without
+  // horizontal panning. Zoom is a multiplier on top of that fit scale.
+  useEffect(() => {
+    if (!pdf || !containerRef.current) return;
+    let cancelled = false;
+    const measure = async () => {
+      const pageProxy = await pdf.doc.getPage(pageRef.current);
+      const base = pageProxy.getViewport({ scale: 1 });
+      const width = containerRef.current?.clientWidth ?? 0;
+      if (cancelled || !width || !base.width) return;
+      setFitScale(Math.min(4, Math.max(0.2, (width - 24) / base.width)));
+    };
+    void measure();
+    const observer = new ResizeObserver(() => void measure());
+    observer.observe(containerRef.current);
+    return () => {
+      cancelled = true;
+      observer.disconnect();
+    };
+  }, [pdf, page]);
+
+  const effectiveScale = Math.min(6, Math.max(0.2, fitScale * zoom));
+
   useEffect(() => {
     if (!pdf || status !== 'ready' || !canvasRef.current) return;
-    renderPage(pdf, page, canvasRef.current, scale).catch((cause: unknown) => {
-      setError(cause instanceof Error ? cause.message : 'The page could not be rendered.');
-      setStatus('error');
-    });
-  }, [pdf, page, scale, status]);
+    let cancelled = false;
+    let handle: { cancel: () => void } | null = null;
+    const run = async () => {
+      try {
+        const render = await renderPage(pdf, page, canvasRef.current as HTMLCanvasElement, effectiveScale);
+        if (cancelled) {
+          render.cancel();
+          return;
+        }
+        handle = render;
+        await render.done;
+      } catch (cause) {
+        if (cancelled || (cause instanceof Error && cause.name === 'RenderingCancelledException')) return;
+        setError(cause instanceof Error ? cause.message : 'The page could not be rendered.');
+        setStatus('error');
+      }
+    };
+    void run();
+    return () => {
+      cancelled = true;
+      handle?.cancel();
+    };
+  }, [pdf, page, effectiveScale, status]);
 
   const close = () => onClose(pageRef.current, marksRef.current, citationsRef.current);
 
@@ -297,7 +340,7 @@ export function DocumentReader({
             </ul>
           </aside>
         )}
-        <div className="flex flex-1 items-center justify-center overflow-auto p-4">
+        <div ref={containerRef} className="flex flex-1 items-start justify-center overflow-auto p-3">
           {status === 'loading' && <p className="text-sm text-[var(--muted)]">Rendering…</p>}
           {status === 'error' && <p className="max-w-sm text-center text-sm text-[var(--danger)]">{error}</p>}
           {status === 'ready' && (
@@ -334,16 +377,23 @@ export function DocumentReader({
           <button
             type="button"
             aria-label="Zoom out"
-            onClick={() => setScale((current) => Math.max(0.6, current - 0.2))}
+            onClick={() => setZoom((current) => Math.max(0.5, Number((current - 0.25).toFixed(2))))}
             className="flex h-10 w-10 items-center justify-center rounded-lg hover:bg-[var(--hover)]"
           >
             <Minus size={16} />
           </button>
-          <span className="min-w-12 text-center text-xs tabular-nums text-[var(--muted)]">{Math.round(scale * 100)}%</span>
+          <button
+            type="button"
+            onClick={() => setZoom(1)}
+            aria-label="Fit page to screen width"
+            className="min-h-10 min-w-14 rounded-lg px-1 text-center text-xs tabular-nums text-[var(--muted)] hover:bg-[var(--hover)]"
+          >
+            {zoom === 1 ? 'Fit' : `${Math.round(zoom * 100)}%`}
+          </button>
           <button
             type="button"
             aria-label="Zoom in"
-            onClick={() => setScale((current) => Math.min(3, current + 0.2))}
+            onClick={() => setZoom((current) => Math.min(4, Number((current + 0.25).toFixed(2))))}
             className="flex h-10 w-10 items-center justify-center rounded-lg hover:bg-[var(--hover)]"
           >
             <Plus size={16} />

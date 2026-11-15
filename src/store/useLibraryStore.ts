@@ -1,10 +1,11 @@
 import { create } from 'zustand';
 import type { OgItem } from '../types/OgItem';
-import { loadLibraryItems, removeLibraryItem, upsertLibraryItem } from '../services/libraryStorage';
+import { loadLibraryItems, removeLibraryItem, upsertLibraryItem, upsertLibraryItems } from '../services/libraryStorage';
 
 interface LibraryStorage {
   load: () => Promise<OgItem[]>;
   upsert: (item: OgItem) => Promise<void>;
+  upsertMany?: (items: OgItem[]) => Promise<void>;
   remove: (id: string) => Promise<void>;
 }
 
@@ -15,12 +16,15 @@ interface LibraryState {
   error: string | null;
   initialize: () => Promise<void>;
   upsertItem: (item: OgItem) => Promise<void>;
+  /** Batch write + one state update; used by scanning so thousands of files land together. */
+  upsertItems: (items: OgItem[]) => Promise<void>;
   removeItem: (id: string) => Promise<void>;
 }
 
 const storage: LibraryStorage = {
   load: loadLibraryItems,
   upsert: upsertLibraryItem,
+  upsertMany: upsertLibraryItems,
   remove: removeLibraryItem,
 };
 
@@ -59,6 +63,22 @@ export function createLibraryStore(libraryStorage: LibraryStorage = storage) {
       try {
         await libraryStorage.upsert(item);
         set((state) => ({ items: [...state.items.filter(({ id }) => id !== item.id), item] }));
+      } catch (error) {
+        set({ error: errorMessage(error) });
+        throw error;
+      }
+    },
+    upsertItems: async (incoming) => {
+      if (incoming.length === 0) return;
+      set({ error: null });
+      try {
+        if (libraryStorage.upsertMany) await libraryStorage.upsertMany(incoming);
+        else for (const item of incoming) await libraryStorage.upsert(item);
+        set((state) => {
+          const byId = new Map(state.items.map((item) => [item.id, item]));
+          for (const item of incoming) byId.set(item.id, item);
+          return { items: [...byId.values()] };
+        });
       } catch (error) {
         set({ error: errorMessage(error) });
         throw error;

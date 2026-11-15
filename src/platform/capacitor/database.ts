@@ -12,6 +12,11 @@ export class CapacitorDatabase implements DatabaseApi {
     return this.database.put(store, value);
   }
 
+  async putMany<T>(store: string, values: T[]): Promise<void> {
+    if (this.database.putMany) return this.database.putMany(store, values);
+    for (const value of values) await this.database.put(store, value);
+  }
+
   remove(store: string, id: string): Promise<void> {
     return this.database.remove(store, id);
   }

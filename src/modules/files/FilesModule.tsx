@@ -27,6 +27,7 @@ import { getPlatform } from '../../platform/runtime';
 import { groupDuplicates } from '../../services/discovery/duplicates';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { DocumentReader } from '../documents/DocumentReader';
+import { MediaArtwork } from '../media/MediaArtwork';
 import { marksFrom, withReadingState, type ReadingMark } from '../documents/readingMarks';
 import { citationsFrom, withCitation, type CitationEntry } from '../../services/citations';
 import { inspectBytes, type IntegrityReport } from '../../services/integrity';
@@ -730,6 +731,25 @@ export function FilesModule({
                 </>
               )}
             </section>
+          ) : visibleFiles.length === 0 && filter === 'document' ? (
+            <div className="mx-auto flex min-h-48 max-w-sm flex-col items-center justify-center text-center">
+              <FileText aria-hidden size={24} className="mb-3 text-[var(--accent-files)]" />
+              <h2 className="font-medium">No documents indexed yet</h2>
+              <p className="mt-1 text-sm text-[var(--muted)]">
+                Android only shares documents from folders you pick. Choose your Documents or Downloads folder and its PDFs, text
+                and office files appear here.
+              </p>
+              {onAddDocumentFolder && (
+                <button
+                  type="button"
+                  onClick={() => void addDocumentFolder()}
+                  disabled={scanning}
+                  className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-lg bg-[var(--accent-files)] px-4 text-sm font-semibold text-white disabled:opacity-60"
+                >
+                  <FolderPlus aria-hidden size={17} /> Add a folder
+                </button>
+              )}
+            </div>
           ) : visibleFiles.length === 0 ? (
             <div className="flex min-h-48 flex-col items-center justify-center text-center">
               <Archive aria-hidden size={24} className="mb-3 text-[var(--muted)]" />
@@ -751,16 +771,28 @@ export function FilesModule({
                       type="button"
                       aria-pressed={selected}
                       aria-label={`${item.title || 'Untitled file'}, ${KIND_LABEL[item.kind]}`}
-                      onClick={() => setSelectedId(selected ? null : item.id)}
+                      onClick={() => {
+                        if (item.mime === 'application/pdf' && item.sourcePath) {
+                          void openInReader(item);
+                          return;
+                        }
+                        setSelectedId(selected ? null : item.id);
+                      }}
                       className={clsx(
                         'group w-full rounded-xl border text-left transition-colors focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--focus-ring-color)]',
                         selected ? 'border-[var(--accent-files)] bg-[var(--selected)]' : 'border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--hover)]',
                         view === 'grid' ? 'p-3' : 'flex min-h-16 items-center gap-3 px-3 py-2',
                       )}
                     >
-                      <span className={clsx('flex shrink-0 items-center justify-center rounded-lg bg-[var(--accent-files-soft)] text-[var(--accent-files)]', view === 'grid' ? 'mb-3 aspect-[4/3] w-full' : 'h-11 w-11')}>
-                        <Icon aria-hidden size={view === 'grid' ? 30 : 21} strokeWidth={1.6} />
-                      </span>
+                      {view === 'grid' && (item.kind === 'image' || item.kind === 'video' || item.mime === 'application/pdf') ? (
+                        <span className="mb-3 block aspect-square w-full overflow-hidden rounded-lg">
+                          <MediaArtwork item={item} />
+                        </span>
+                      ) : (
+                        <span className={clsx('flex shrink-0 items-center justify-center rounded-lg bg-[var(--accent-files-soft)] text-[var(--accent-files)]', view === 'grid' ? 'mb-3 aspect-[4/3] w-full' : 'h-11 w-11')}>
+                          <Icon aria-hidden size={view === 'grid' ? 30 : 21} strokeWidth={1.6} />
+                        </span>
+                      )}
                       <span className={clsx('min-w-0', view === 'list' && 'flex-1')}>
                         <span className="block truncate text-sm font-medium">{item.title || 'Untitled file'}</span>
                         <span className="mt-1 flex items-center gap-2 text-xs text-[var(--muted)]">
@@ -782,13 +814,12 @@ export function FilesModule({
       </div>
 
       {selectedItem && (
-        <div className="fixed inset-0 z-50 bg-[var(--scrim)] lg:hidden" role="presentation" onClick={() => setSelectedId(null)}>
+        <div className="fixed inset-0 z-50 flex flex-col bg-[var(--surface)] lg:hidden">
           <div
             role="dialog"
             aria-modal="true"
             aria-label={`${selectedItem.title || 'File'} details`}
-            className="absolute inset-x-0 bottom-0 max-h-[88dvh] overflow-y-auto rounded-t-2xl border-t border-[var(--border)] bg-[var(--surface)] pb-[var(--safe-area-bottom)]"
-            onClick={(event) => event.stopPropagation()}
+            className="min-h-0 flex-1 overflow-y-auto pb-[var(--safe-area-bottom)]"
           >
             {detailPanel}
           </div>

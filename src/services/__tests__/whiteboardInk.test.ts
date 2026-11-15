@@ -69,6 +69,30 @@ describe('recognizeInk', () => {
     expect(recognition?.shape.length).toBeGreaterThan(40);
   });
 
+  it('closes a rough loop with a visible gap and keeps it round', () => {
+    const loop = Array.from({ length: 56 }, (_, index) => {
+      const theta = (2 * Math.PI * index) / 60;
+      return {
+        x: 100 + 50 * Math.cos(theta) + (index % 2 ? 2.4 : -1.8),
+        y: 100 + 44 * Math.sin(theta) + (index % 3 ? 1.2 : -2),
+      };
+    });
+    const recognition = recognizeInk(strokeOf(loop));
+    expect(['circle', 'ellipse']).toContain(recognition?.kind);
+    expect(recognition?.closed).toBe(true);
+  });
+
+  it('still reads a wobbly rectangle as a rectangle', () => {
+    const corners = [
+      { x: 20, y: 20 },
+      { x: 150, y: 26 },
+      { x: 146, y: 128 },
+      { x: 24, y: 122 },
+      { x: 20, y: 20 },
+    ];
+    expect(recognizeInk(strokeOf(handPath(corners)))?.kind).toBe('rectangle');
+  });
+
   it('treats a curved open stroke as a curve to smooth', () => {
     const cShape = Array.from({ length: 40 }, (_, index) => {
       const theta = Math.PI * 0.6 + (Math.PI * 1.4 * index) / 39;
