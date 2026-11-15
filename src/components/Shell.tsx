@@ -90,9 +90,9 @@ export function Shell() {
   return (
     <div
       className="flex h-full min-h-0 flex-col overflow-hidden bg-bg text-text md:flex-row"
-      style={{ paddingTop: 'var(--safe-area-inset-top, env(safe-area-inset-top, 0px))' }}
+      style={{ paddingTop: 'var(--safe-area-top)' }}
     >
-      <header className="flex min-h-14 shrink-0 items-center justify-between border-b border-border px-4 md:hidden">
+      <header className="flex min-h-16 shrink-0 items-center justify-between border-b border-border px-4 pb-1 pt-1.5 md:hidden">
         <div className="flex min-w-0 items-center gap-2">
           {currentModule === 'home' && (
             <span className="grid size-7 place-items-center rounded-lg bg-[var(--accent)] text-[11px] font-bold tracking-[-0.05em] text-[#f4f1e8]">
@@ -142,10 +142,10 @@ export function Shell() {
         <Navigation
           currentModule={currentModule}
           onSelect={setModule}
-          className="flex shrink-0 items-stretch gap-1 border-t border-border bg-surface px-2 pt-1 md:hidden"
-          itemClassName="min-h-14 flex-1 flex-col justify-center gap-1 px-1 py-2 text-xs"
+          className="mx-3 mb-2 flex shrink-0 items-stretch gap-1 rounded-2xl border border-border bg-surface/95 px-1.5 pt-1.5 shadow-[0_10px_30px_-16px_rgba(0,0,0,0.35)] backdrop-blur md:hidden"
+          itemClassName="min-h-14 flex-1 flex-col justify-center gap-1.5 px-1 py-2 text-xs"
           activeClassName="text-accent-ink"
-          style={{ paddingBottom: 'var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))' }}
+          style={{ paddingBottom: 'var(--safe-area-bottom)' }}
         />
       </div>
       {profileOpen && (
