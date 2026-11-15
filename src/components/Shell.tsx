@@ -119,7 +119,9 @@ export function Shell() {
           </button>
         </header>
         <main className="min-h-0 flex-1 overflow-hidden">
-          <ModuleView onOpenProfile={openProfile} />
+          <div key={currentModule} className="og-view-in h-full">
+            <ModuleView onOpenProfile={openProfile} />
+          </div>
         </main>
         <PlayerSurface />
         <Navigation

@@ -81,7 +81,14 @@ export function ModuleView({ onOpenProfile }: { onOpenProfile?: () => void } = {
   }, [currentModule, initialize]);
 
   if (currentModule === 'notes') return <NotesModule dataSource={notesDataSource} />;
-  if (currentModule === 'settings') return <SettingsModule onOpenProfile={onOpenProfile} onOpenVault={() => setModule('vault')} />;
+  if (currentModule === 'settings')
+    return (
+      <SettingsModule
+        onOpenProfile={onOpenProfile}
+        onOpenVault={() => setModule('vault')}
+        onNavigate={setModule}
+      />
+    );
   if (currentModule === 'home' || currentModule === 'files' || currentModule === 'projects' || currentModule === 'music' || currentModule === 'movies' || currentModule === 'search' || currentModule === 'vault') {
     if (error && !initialized) {
       return (

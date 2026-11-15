@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowUpDown, Disc3, Music2, Play, Search } from 'lucide-react';
+import { ArrowUpDown, Disc3, Music2, Play, Search, Shuffle } from 'lucide-react';
 import { clsx } from 'clsx';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { useStore, type StoreApi } from 'zustand';
@@ -13,6 +13,8 @@ import { MediaOrganizationBar } from '../media/MediaOrganizationBar';
 import { useMediaOrganizations } from '../media/useMediaOrganizations';
 import { useMediaOrganizationStore, type MediaOrganizationState } from '../../store/useMediaOrganizationStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
+import { usePlayerStore } from '../../store/usePlayerStore';
+import { AudioBars } from '../../components/player/AudioBars';
 
 type MusicSort = 'recent' | 'title' | 'artist' | 'album' | 'duration';
 
@@ -68,6 +70,10 @@ export function MusicModule({
   const { organizations, create: createOrganization, remove: removeOrganization } = useMediaOrganizations(organizationStore);
   const organizationError = useStore(organizationStore, (state) => state.error);
   const audio = useMemo(() => visibleAudio(items), [items]);
+  const playingEntry = usePlayerStore((state) => state.current);
+  const isPlaying = usePlayerStore((state) => state.isPlaying);
+  const shuffle = usePlayerStore((state) => state.shuffle);
+  const toggleShuffle = usePlayerStore((state) => state.toggleShuffle);
   const genres = useMemo(
     () => [...new Set(audio.flatMap((item) => metadataList(item, 'genres', 'genre')))].sort((a, b) => a.localeCompare(b)),
     [audio],
@@ -172,6 +178,28 @@ export function MusicModule({
                 {groups.length} {groups.length === 1 ? 'album' : 'albums'}
               </p>
             </div>
+            {audio.length > 0 && onPlay && (
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => onPlay(audio[0])}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-[var(--accent-ink)] px-3 text-xs font-semibold text-[var(--bg)]"
+                >
+                  <Play aria-hidden="true" size={14} fill="currentColor" /> Play
+                </button>
+                <button
+                  type="button"
+                  aria-label="Shuffle all music"
+                  onClick={() => {
+                    if (!shuffle) toggleShuffle();
+                    onPlay(audio[Math.floor(Math.random() * audio.length)]);
+                  }}
+                  className="grid size-10 place-items-center rounded-xl border border-[var(--border)] text-[var(--muted)] transition-colors hover:bg-[var(--hover)]"
+                >
+                  <Shuffle aria-hidden="true" size={15} />
+                </button>
+              </div>
+            )}
           </div>
           <div className="mb-3 flex items-center gap-2">
             <label className="flex min-h-12 min-w-0 flex-1 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3">
@@ -258,7 +286,9 @@ export function MusicModule({
             <div className="w-full rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
             <EmptyState
               icon={Disc3}
+              art="music"
               tone={{ icon: 'var(--accent-music)', soft: 'var(--accent-music-soft)' }}
+              hint={['MP3', 'FLAC', 'M4A', 'WAV', 'OGG']}
               title="No music yet"
               description={
                 onScanDevice ? 'Scan this device to find the music already on it.' : 'Device scanning is available in the Android app.'
@@ -285,7 +315,7 @@ export function MusicModule({
             <button type="button" onClick={clearFilters} className="mt-4 min-h-12 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 text-sm font-medium hover:bg-[var(--hover)]">Clear search and filters</button>
           </div>
         ) : (
-          <div className="space-y-7">
+          <div className="og-stagger space-y-7">
             {groups.length > 0 && (
               <section aria-label="Featured album" className="relative isolate overflow-hidden rounded-2xl bg-[var(--surface-2)] p-4 sm:p-6">
                 <div aria-hidden="true" className="absolute inset-0 -z-10 opacity-20">
@@ -321,7 +351,13 @@ export function MusicModule({
                     const duration = mediaDuration(item);
                     return (
                       <li key={item.id} className="flex min-h-16 items-center gap-3 px-3 py-2">
-                        <span aria-hidden="true" className="w-5 shrink-0 text-center font-mono text-xs tabular-nums text-[var(--muted)]">{index + 1}</span>
+                        <span className="w-5 shrink-0 text-center font-mono text-xs tabular-nums text-[var(--muted)]">
+                          {playingEntry?.id === item.id ? (
+                            <AudioBars playing={isPlaying} className="mx-auto text-[var(--accent-music)]" />
+                          ) : (
+                            index + 1
+                          )}
+                        </span>
                         <button type="button" onClick={() => selectItem(item)} aria-label={`View details for ${item.title}`} className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-left focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--accent-music)]">
                           <span className="h-11 w-11 shrink-0">
                             <MediaArtwork item={item} />

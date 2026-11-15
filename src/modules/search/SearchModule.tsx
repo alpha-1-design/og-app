@@ -119,6 +119,7 @@ export function SearchModule({ items, loading = false, onOpen, className }: Sear
           <div className="space-y-6">
             <EmptyState
               icon={Search}
+              art="search"
               title="Search everything"
               description="Find notes, files, music and films by title, tag or kind."
               className="pb-2"
@@ -128,7 +129,7 @@ export function SearchModule({ items, loading = false, onOpen, className }: Sear
                 <h2 id="recent-search-heading" className="text-base font-semibold">
                   Recently added
                 </h2>
-                <ul className="divide-y divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+                <ul className="og-stagger divide-y divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
                   {recent.map((item) => (
                     <li key={item.id}>{renderRow(item)}</li>
                   ))}

@@ -56,6 +56,7 @@ export function ProjectsModule({ items }: ProjectsModuleProps) {
           <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
             <EmptyState
               icon={Layers}
+              art="projects"
               tone={{ icon: 'var(--accent-files)', soft: 'var(--accent-files-soft)' }}
               title="Nothing to tidy yet"
               description="Duplicates, collections and organisation suggestions appear here once your library has items."

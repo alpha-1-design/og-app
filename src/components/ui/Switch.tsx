@@ -1,3 +1,6 @@
+import { Check } from 'lucide-react';
+import { clsx } from 'clsx';
+
 interface SwitchProps {
   checked: boolean;
   onChange: (checked: boolean) => void;
@@ -5,6 +8,11 @@ interface SwitchProps {
   disabled?: boolean;
 }
 
+/**
+ * 52 × 32 track with a 26px knob inset 2px, so the knob travels 22px and always
+ * ends 2px inside the track — it can never look like it slides out. Off shows a
+ * hollow dot on a bordered neutral track; on shows a check on a filled track.
+ */
 export function Switch({ checked, onChange, label, disabled = false }: SwitchProps) {
   return (
     <button
@@ -14,15 +22,25 @@ export function Switch({ checked, onChange, label, disabled = false }: SwitchPro
       aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={`relative h-7 w-12 flex-none rounded-full transition-colors disabled:opacity-50 ${
-        checked ? 'bg-[var(--accent)]' : 'bg-[var(--surface-3)]'
-      }`}
+      className={clsx(
+        'relative h-8 w-[52px] flex-none rounded-full border transition-colors duration-200 disabled:opacity-45',
+        checked
+          ? 'border-[var(--accent-ink)] bg-[var(--accent-ink)]'
+          : 'border-[var(--border-2)] bg-[var(--surface-2)]',
+      )}
     >
       <span
-        className={`absolute top-0.5 size-6 rounded-full bg-white shadow transition-transform ${
-          checked ? 'translate-x-5' : 'translate-x-0.5'
-        }`}
-      />
+        className={clsx(
+          'absolute left-0.5 top-0.5 grid size-[26px] place-items-center rounded-full bg-white shadow-sm transition-transform duration-200 ease-out',
+          checked ? 'translate-x-[22px] text-[var(--accent-ink)]' : 'translate-x-0 text-[var(--muted-2)]',
+        )}
+      >
+        {checked ? (
+          <Check aria-hidden="true" size={13} strokeWidth={3.5} />
+        ) : (
+          <span aria-hidden="true" className="size-2 rounded-full border border-[var(--border-2)]" />
+        )}
+      </span>
     </button>
   );
 }

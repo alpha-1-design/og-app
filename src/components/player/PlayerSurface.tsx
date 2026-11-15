@@ -17,6 +17,7 @@ import {
 import { usePlayerStore } from '../../store/usePlayerStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { MediaArtwork } from '../../modules/media/MediaArtwork';
+import { AudioBars } from './AudioBars';
 import { Music2 } from 'lucide-react';
 import { activeLyricLine, parseLyrics, type LyricLine } from '../../services/lyrics';
 import { getPlatform } from '../../platform/runtime';
@@ -140,7 +141,10 @@ export function PlayerSurface() {
               )}
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-medium">{current.title}</span>
+              <span className="flex items-center gap-2">
+                <span className="min-w-0 truncate text-sm font-medium">{current.title}</span>
+                <AudioBars playing={isPlaying} className="text-[var(--accent-music)]" />
+              </span>
               {current.artist && <span className="block truncate text-xs text-[var(--muted)]">{current.artist}</span>}
             </span>
           </button>
@@ -172,7 +176,11 @@ export function PlayerSurface() {
       </div>
 
       {expanded && (
-        <div className="fixed inset-0 z-50 flex flex-col bg-[var(--bg)]">
+        <div className="fixed inset-0 z-50 flex flex-col overflow-hidden bg-[var(--bg)]">
+          <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[60%] overflow-hidden">
+            {currentItem && <div className="size-full scale-125 opacity-30 blur-3xl"><MediaArtwork item={currentItem} /></div>}
+            <div className="absolute inset-0 bg-gradient-to-b from-transparent via-[var(--bg)]/70 to-[var(--bg)]" />
+          </div>
           <header className="flex h-14 flex-none items-center gap-2 px-3">
             <button
               type="button"
@@ -202,7 +210,10 @@ export function PlayerSurface() {
             </div>
             <div className="w-full text-center">
               <h2 className="truncate text-xl font-semibold">{current.title}</h2>
-              {current.artist && <p className="mt-1 truncate text-sm text-[var(--muted)]">{current.artist}</p>}
+              <p className="mt-1 flex items-center justify-center gap-2 text-sm text-[var(--muted)]">
+                <AudioBars playing={isPlaying} size="md" className="text-[var(--accent-music)]" />
+                <span className="truncate">{current.artist || 'Unknown artist'}</span>
+              </p>
             </div>
 
             <div className="w-full max-w-md">
@@ -217,7 +228,7 @@ export function PlayerSurface() {
               />
               <div className="mt-1 flex justify-between text-xs tabular-nums text-[var(--muted)]">
                 <span>{formatClock(positionMs)}</span>
-                <span>{formatClock(durationMs)}</span>
+                <span>−{formatClock(Math.max(0, durationMs - positionMs))}</span>
               </div>
             </div>
 
@@ -243,17 +254,17 @@ export function PlayerSurface() {
                 type="button"
                 onClick={toggleShuffle}
                 aria-pressed={shuffle}
-                className={`flex h-10 items-center gap-1.5 rounded-lg border px-3 text-xs ${shuffle ? 'border-[var(--accent)] text-[var(--accent-ink)]' : 'border-[var(--border)] text-[var(--muted)]'}`}
+                className={`flex h-10 items-center gap-1.5 rounded-lg border px-3 text-xs transition-colors ${shuffle ? 'border-[var(--accent-ink)] bg-[var(--accent-soft)] font-medium text-[var(--accent-ink)]' : 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)]'}`}
               >
-                <Shuffle size={14} /> Shuffle
+                <Shuffle size={14} /> {shuffle ? 'Shuffling' : 'Shuffle'}
               </button>
               <button
                 type="button"
                 onClick={() => setRepeat(repeat === 'off' ? 'all' : repeat === 'all' ? 'one' : 'off')}
                 aria-label={`Repeat ${repeat}`}
-                className="flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--muted)]"
+                className={`flex h-10 w-10 items-center justify-center rounded-lg border transition-colors ${repeat === 'off' ? 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)]' : 'border-[var(--accent-ink)] bg-[var(--accent-soft)] text-[var(--accent-ink)]'}`}
               >
-                {repeat === 'one' ? <Repeat1 size={15} /> : <Repeat size={15} className={repeat === 'all' ? 'text-[var(--accent-ink)]' : ''} />}
+                {repeat === 'one' ? <Repeat1 size={15} /> : <Repeat size={15} />}
               </button>
               <button
                 type="button"

@@ -146,6 +146,78 @@
   }
 }
 
+@keyframes og-eq {
+  0%, 100% {
+    height: 30%;
+    opacity: 0.65;
+  }
+  50% {
+    height: 100%;
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .og-eq-bar {
+    animation: og-eq 900ms ease-in-out infinite;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .og-eq-bar {
+    height: 55%;
+  }
+}
+
+@keyframes og-shimmer {
+  from {
+    background-position: 150% 0;
+  }
+  to {
+    background-position: -50% 0;
+  }
+}
+
+/* List entrance: 40 ms apart, capped at eight rows, never blocking input.
+   Motion is opt-in so the reduced-motion preference wins. */
+@media (prefers-reduced-motion: no-preference) {
+  .og-stagger > * {
+    animation: og-rise-in 250ms cubic-bezier(0, 0, 0, 1) both;
+  }
+
+  .og-stagger > *:nth-child(2) { animation-delay: 40ms; }
+  .og-stagger > *:nth-child(3) { animation-delay: 80ms; }
+  .og-stagger > *:nth-child(4) { animation-delay: 120ms; }
+  .og-stagger > *:nth-child(5) { animation-delay: 160ms; }
+  .og-stagger > *:nth-child(6) { animation-delay: 200ms; }
+  .og-stagger > *:nth-child(7) { animation-delay: 240ms; }
+  .og-stagger > *:nth-child(n + 8) { animation-delay: 280ms; }
+
+  /* Top-level destination change: a quick fade, not a slide. */
+  .og-view-in {
+    animation: og-fade-in 200ms cubic-bezier(0.2, 0, 0, 1) both;
+  }
+
+  .og-skeleton {
+    background-image: linear-gradient(
+      100deg,
+      var(--surface) 20%,
+      var(--surface-3) 40%,
+      var(--surface) 60%
+    );
+    background-size: 200% 100%;
+    animation: og-shimmer 1.4s ease-in-out infinite;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .og-stagger > *,
+  .og-view-in,
+  .og-skeleton {
+    animation: none;
+  }
+}
+
 @layer utilities {
   /* Horizontal chip rails scroll without a visible desktop scrollbar. */
   .no-scrollbar {

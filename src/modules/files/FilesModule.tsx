@@ -639,6 +639,9 @@ export function FilesModule({
             <div className="rounded-2xl border border-dashed border-[var(--border-2)]">
               <EmptyState
                 icon={HardDrive}
+                art="files"
+                tone={{ icon: 'var(--accent-files)', soft: 'var(--accent-files-soft)' }}
+                hint={['JPG', 'PNG', 'PDF', 'ZIP']}
                 title="No device files found"
                 description={
                   onScanDevice

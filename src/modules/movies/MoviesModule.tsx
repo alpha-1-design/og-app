@@ -330,7 +330,9 @@ export function MoviesModule({
             <div className="w-full rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
             <EmptyState
               icon={Clapperboard}
+              art="movies"
               tone={{ icon: 'var(--accent-movies)', soft: 'var(--accent-movies-soft)' }}
+              hint={['MP4', 'MKV', 'WEBM', 'AVI']}
               title="Your video shelf is empty"
               description={
                 onScanDevice ? 'Scan this device to find the films and clips already on it.' : 'Device scanning is available in the Android app.'
@@ -357,7 +359,7 @@ export function MoviesModule({
             <button type="button" onClick={clearFilters} className="mt-4 min-h-12 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 text-sm font-medium hover:bg-[var(--hover)]">Clear search and filters</button>
           </div>
         ) : (
-          <div className="space-y-7">
+          <div className="og-stagger space-y-7">
             {featuredMovie && (
               <section aria-label="Featured video" className="relative isolate flex min-h-40 items-end overflow-hidden rounded-2xl bg-black p-4 sm:min-h-52 sm:p-6">
                 <div aria-hidden="true" className="absolute inset-0 -z-10">
@@ -368,10 +370,35 @@ export function MoviesModule({
                   <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-white/60">{isInProgress(featuredMovie) ? 'Continue watching' : 'In your library'}</p>
                   <h2 className="mt-1 text-xl font-semibold text-white">{featuredMovie.title}</h2>
                   <p className="mt-1 text-sm text-white/70">{[mediaYear(featuredMovie), mediaDuration(featuredMovie) === undefined ? undefined : formatMediaTime(mediaDuration(featuredMovie)!), ...metadataList(featuredMovie, 'genres', 'genre').slice(0, 1)].filter(Boolean).join(' · ') || 'Video file'}</p>
-                  <button type="button" onClick={() => selectItem(featuredMovie)} className="mt-3 min-h-10 rounded-lg bg-white px-4 text-sm font-semibold text-black hover:bg-white/90">
-                    View details
-                  </button>
+                  <div className="mt-3 flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => (onPlay ? onPlay(featuredMovie) : selectItem(featuredMovie))}
+                      className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-white px-4 text-sm font-semibold text-black transition-transform active:scale-[0.98] hover:bg-white/90"
+                    >
+                      <Play aria-hidden="true" size={14} fill="currentColor" />
+                      {isInProgress(featuredMovie) ? 'Resume' : 'Play'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => selectItem(featuredMovie)}
+                      className="min-h-10 rounded-lg border border-white/30 px-3 text-sm font-medium text-white/90 hover:bg-white/10"
+                    >
+                      Details
+                    </button>
+                  </div>
                 </div>
+                {(() => {
+                  const duration = mediaDuration(featuredMovie);
+                  const pos = featuredMovie.progress?.pos ?? 0;
+                  const percent = duration ? Math.min(100, (pos / duration) * 100) : 0;
+                  if (!duration || percent <= 0) return null;
+                  return (
+                    <div className="absolute inset-x-0 bottom-0 h-1 bg-white/20" aria-hidden="true">
+                      <div className="h-full bg-[var(--accent-movies)]" style={{ width: `${percent}%` }} />
+                    </div>
+                  );
+                })()}
               </section>
             )}
             {continuing.length > 0 && (

@@ -11,6 +11,8 @@ import { getPlatform } from '../../platform/runtime';
 import { buildExposureWarnings, describePermission, NETWORK_PATHS } from '../../services/privacyAudit';
 import { ProfileAvatar } from '../../components/profile/ProfileAvatar';
 import { Switch } from '../../components/ui/Switch';
+import { StorageSection } from '../../components/settings/StorageSection';
+import type { Module } from '../../store/useOgStore';
 
 const THEME_OPTIONS: { id: Theme; label: string; icon: LucideIcon; preview: string }[] = [
   { id: 'light', label: 'Warm light', icon: Sun, preview: 'linear-gradient(135deg, #f8f6f0 0 58%, #e6e2d7 58%)' },
@@ -26,7 +28,15 @@ function SectionHeading({ id, title }: { id: string; title: string }) {
   );
 }
 
-export function SettingsModule({ onOpenProfile, onOpenVault }: { onOpenProfile?: () => void; onOpenVault?: () => void }) {
+export function SettingsModule({
+  onOpenProfile,
+  onOpenVault,
+  onNavigate,
+}: {
+  onOpenProfile?: () => void;
+  onOpenVault?: () => void;
+  onNavigate?: (module: Module) => void;
+}) {
   const { theme, setTheme } = useTheme();
   const saving = useAppearanceStore((state) => state.saving);
   const appearanceError = useAppearanceStore((state) => state.error);
@@ -213,6 +223,11 @@ export function SettingsModule({ onOpenProfile, onOpenVault }: { onOpenProfile?:
             {biometricError}
           </p>
         )}
+      </section>
+
+      <section aria-labelledby="storage-heading" className="space-y-3">
+        <SectionHeading id="storage-heading" title="Storage" />
+        <StorageSection onNavigate={onNavigate} />
       </section>
 
       <section aria-labelledby="data-heading" className="space-y-3">

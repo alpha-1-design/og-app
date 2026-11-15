@@ -206,7 +206,7 @@ export function HomeModule({ items, onNavigate, loading = false }: HomeModulePro
           Explore
         </h2>
         <nav aria-label="Library sections">
-          <ul className="divide-y divide-[var(--border)] overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
+          <ul className="og-stagger divide-y divide-[var(--border)] overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
             {LIBRARY_SECTIONS.map(({ kind, label, module, icon: Icon }) => {
               const count = sectionCounts.get(kind) ?? 0;
               const tone = SECTION_TONE[kind];
@@ -283,7 +283,7 @@ export function HomeModule({ items, onNavigate, loading = false }: HomeModulePro
               Search
             </button>
           </div>
-          <ul className="divide-y divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+          <ul className="og-stagger divide-y divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
             {recentItems.map((item) => {
               const Icon = ITEM_ICON[item.kind];
               return (

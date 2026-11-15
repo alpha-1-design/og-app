@@ -25,6 +25,7 @@ import {
   Strikethrough,
   Trash2,
   Undo2,
+  Users,
   X,
   Focus,
 } from 'lucide-react';
@@ -715,6 +716,28 @@ return (
                     </button>
                     <button type="button" className="menu-item" onClick={() => { setMenuOpen(false); onDaily(); }}>
                       <Calendar size={14} /> Daily note
+                    </button>
+                    <button
+                      type="button"
+                      className="menu-item"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        insertAtCaret('\n- [ ] ');
+                      }}
+                    >
+                      <ListChecks size={14} /> Insert checklist
+                    </button>
+                    <button
+                      type="button"
+                      className="menu-item"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        insertAtCaret(
+                          '\n## Meeting notes\n\n**Attendees:** \n\n**Agenda**\n- \n\n**Decisions**\n- \n\n**Actions**\n- [ ] ',
+                        );
+                      }}
+                    >
+                      <Users size={14} /> Meeting template
                     </button>
                     <button type="button" className="menu-item" onClick={() => { setMenuOpen(false); onShare(); }}>
                       <Share2 size={14} /> Share note
