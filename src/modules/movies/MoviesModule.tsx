@@ -233,7 +233,7 @@ export function MoviesModule({
 
   return (
     <section aria-labelledby="movies-title" aria-busy={loading || scanning} className="flex h-full min-h-0 flex-col overflow-y-auto bg-[var(--bg)] text-[var(--text)]">
-      <header className={clsx('flex-none border-b border-[var(--border)] px-4 pb-3 pt-4 sm:px-6', movies.length === 0 && !loading && 'hidden')}>
+      <header className={clsx('flex-none border-b border-[var(--border)] px-4 pb-4 pt-5 sm:px-6', movies.length === 0 && !loading && 'hidden')}>
         <div className="mx-auto w-full max-w-6xl">
           <div className="mb-3 flex items-center gap-3">
             {featuredMovie ? (

@@ -153,7 +153,7 @@ export function MusicModule({
 
   return (
     <section aria-labelledby="music-title" aria-busy={loading || scanning} className="flex h-full min-h-0 flex-col overflow-y-auto bg-[var(--bg)] text-[var(--text)]">
-      <header className={clsx('flex-none border-b border-[var(--border)] px-4 pb-3 pt-4 sm:px-6', audio.length === 0 && !loading && 'hidden')}>
+      <header className={clsx('flex-none border-b border-[var(--border)] px-4 pb-4 pt-5 sm:px-6', audio.length === 0 && !loading && 'hidden')}>
         <div className="mx-auto w-full max-w-6xl">
           <div className={clsx('mb-3 flex items-center gap-3', audio.length === 0 && 'hidden')}>
             {feature ? (

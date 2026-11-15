@@ -150,7 +150,8 @@ export const usePlayerStore = create<PlayerState>()((set, get) => {
         set({ current: null, isPlaying: false, positionMs: 0, durationMs: 0 });
         return;
       }
-      get().play(get().queue[index]);
+      const { queue } = get();
+      get().play(queue[index], queue);
     },
 
     previous: () => {
@@ -161,7 +162,7 @@ export const usePlayerStore = create<PlayerState>()((set, get) => {
         return;
       }
       const index = Math.max(0, queue.findIndex((entry) => entry.id === current.id) - 1);
-      get().play(queue[index]);
+      get().play(queue[index], queue);
     },
 
     seekTo: (positionMs) => {

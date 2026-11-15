@@ -66,6 +66,8 @@ export function PlayerSurface() {
   const [tracksOpen, setTracksOpen] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
+  const [drag, setDrag] = useState<{ x: number; y: number; active: boolean }>({ x: 0, y: 0, active: false });
+  const dragStart = useState(() => ({ x: 0, y: 0 }))[0];
 
   useEffect(() => {
     if (!sleepAt) return;
@@ -124,24 +126,38 @@ export function PlayerSurface() {
     return `${remaining}m`;
   }, [sleepAt]);
 
+  const canSwipe = repeat !== 'one';
+
+  const endDrag = () => {
+    const { x, y } = drag;
+    setDrag({ x: 0, y: 0, active: false });
+    if (y > 90 && Math.abs(x) < 80) {
+      setExpanded(false);
+      return;
+    }
+    if (!canSwipe) return;
+    if (x < -70) next();
+    else if (x > 70) previous();
+  };
+
   if (!current) return null;
 
   const progress = durationMs > 0 ? (positionMs / durationMs) * 100 : 0;
 
   return (
     <>
-      <div className="relative z-30 shrink-0 border-t border-[var(--border)] bg-[var(--surface)]">
-        <div className="h-0.5 w-full bg-[var(--surface-2)]">
-          <div className="h-full bg-[var(--accent)] transition-[width] duration-300 ease-out" style={{ width: `${progress}%` }} />
-        </div>
-        <div className="flex items-center gap-2 px-2 py-2">
+      <div className="relative z-30 shrink-0 px-3 pb-1.5">
+        <div className="relative flex items-center gap-3 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 shadow-[0_10px_28px_-18px_rgba(0,0,0,0.45)]">
+          <span aria-hidden="true" className="absolute inset-x-0 top-0 h-0.5 bg-[var(--surface-2)]">
+            <span className="block h-full bg-[var(--accent)] transition-[width] duration-300 ease-out" style={{ width: `${progress}%` }} />
+          </span>
           <button
             type="button"
             onClick={() => setExpanded(true)}
             aria-label={`Open now playing: ${current.title}`}
-            className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-xl px-1 text-left hover:bg-[var(--hover)]"
+            className="flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-xl pl-0.5 pr-1 text-left"
           >
-            <span className="size-10 shrink-0 overflow-hidden rounded-lg">
+            <span className="size-11 shrink-0 overflow-hidden rounded-lg">
               {currentItem ? (
                 <MediaArtwork item={currentItem} />
               ) : (
@@ -152,36 +168,20 @@ export function PlayerSurface() {
             </span>
             <span className="min-w-0 flex-1">
               <span className="flex items-center gap-2">
-                <span className="min-w-0 truncate text-sm font-medium">{current.title}</span>
-                <AudioBars playing={isPlaying} className="text-[var(--accent-music)]" />
+                <span className="min-w-0 truncate text-sm font-semibold">{current.title}</span>
+                <AudioBars playing={isPlaying} className="hidden text-[var(--accent-music)] sm:inline-flex" />
               </span>
               {current.artist && <span className="block truncate text-xs text-[var(--muted)]">{current.artist}</span>}
             </span>
           </button>
-          <div className="ml-auto flex items-center gap-0.5">
-            <button type="button" aria-label="Previous" onClick={previous} className="flex h-11 w-11 items-center justify-center rounded-lg hover:bg-[var(--hover)]">
-              <SkipBack size={18} />
-            </button>
-            <button
-              type="button"
-              aria-label={isPlaying ? 'Pause' : 'Play'}
-              onClick={toggle}
-              className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--accent-ink)] text-[var(--bg)] transition-transform active:scale-95"
-            >
-              {isPlaying ? <Pause size={18} /> : <Play size={18} />}
-            </button>
-            <button type="button" aria-label="Next" onClick={next} className="flex h-11 w-11 items-center justify-center rounded-lg hover:bg-[var(--hover)]">
-              <SkipForward size={18} />
-            </button>
-            <button
-              type="button"
-              aria-label="Close player"
-              onClick={() => usePlayerStore.getState().close()}
-              className="flex h-11 w-11 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--hover)]"
-            >
-              <X size={18} />
-            </button>
-          </div>
+          <button
+            type="button"
+            aria-label={isPlaying ? 'Pause' : 'Play'}
+            onClick={toggle}
+            className="mr-0.5 grid size-11 shrink-0 place-items-center rounded-full bg-[var(--accent-ink)] text-[var(--bg)] transition-transform active:scale-95"
+          >
+            {isPlaying ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" />}
+          </button>
         </div>
       </div>
 
@@ -224,7 +224,28 @@ export function PlayerSurface() {
           <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-[calc(var(--safe-area-bottom)+22px)]">
             <div className="mx-auto flex min-h-full w-full max-w-md flex-col items-center justify-between gap-4 py-2">
               <div className="flex w-full flex-col items-center gap-5">
-              <div className="relative aspect-square w-[min(84vw,340px)] overflow-hidden rounded-[26px] shadow-[0_36px_70px_-32px_rgba(0,0,0,0.6)] ring-1 ring-black/5">
+              <div
+                role="group"
+                aria-label="Album artwork. Swipe left or right to change track, swipe down to close."
+                onPointerDown={(event) => {
+                  dragStart.x = event.clientX;
+                  dragStart.y = event.clientY;
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                  setDrag({ x: 0, y: 0, active: true });
+                }}
+                onPointerMove={(event) => {
+                  if (!drag.active) return;
+                  setDrag({ x: event.clientX - dragStart.x, y: event.clientY - dragStart.y, active: true });
+                }}
+                onPointerUp={endDrag}
+                onPointerCancel={endDrag}
+                style={{
+                  transform: `translate3d(${drag.x * 0.35}px, ${Math.max(0, drag.y) * 0.5}px, 0) scale(${drag.active ? 0.985 : 1})`,
+                  transition: drag.active ? 'none' : 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1)',
+                  touchAction: 'none',
+                }}
+                className="relative aspect-square w-[min(84vw,340px)] cursor-grab overflow-hidden rounded-[26px] shadow-[0_36px_70px_-32px_rgba(0,0,0,0.6)] ring-1 ring-black/5 active:cursor-grabbing"
+              >
                 {currentItem ? (
                   <MediaArtwork item={currentItem} />
                 ) : (
@@ -429,6 +450,18 @@ export function PlayerSurface() {
                   <span className="ml-auto font-mono text-sm text-[var(--muted)]">{speed}×</span>
                 </button>
               </li>
+              <li>
+                <button
+                  type="button"
+                  className="flex min-h-14 w-full items-center gap-4 px-2 text-left text-[15px] text-[var(--danger)]"
+                  onClick={() => {
+                    setOptionsOpen(false);
+                    usePlayerStore.getState().close();
+                  }}
+                >
+                  <X size={20} className="shrink-0" /> Close player
+                </button>
+              </li>
               <li className="py-3">
                 <div className="flex items-center gap-4 px-2 text-[15px]">
                   <Moon size={20} className="shrink-0 text-[var(--muted)]" /> Sleep timer
@@ -474,6 +507,49 @@ function QueueSheet({ onClose }: { onClose: () => void }) {
   const toggleShuffle = usePlayerStore((state) => state.toggleShuffle);
   const setRepeat = usePlayerStore((state) => state.setRepeat);
 
+  const currentEntry = current ? queue.find((entry) => entry.id === current.id) : undefined;
+  const upcoming = queue.filter((entry) => entry.id !== current?.id);
+
+  const renderRow = (entry: (typeof queue)[number], index: number) => {
+    const item = items.find((candidate) => candidate.id === entry.id);
+    const active = entry.id === current?.id;
+    return (
+      <li
+        key={`${entry.id}-${index}`}
+        className={clsx('flex items-center gap-3 rounded-xl px-2 py-2', active && 'bg-[var(--accent-soft)]')}
+      >
+        <button type="button" onClick={() => play(entry)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+          <span className="size-12 shrink-0 overflow-hidden rounded-lg">
+            {item ? (
+              <MediaArtwork item={item} />
+            ) : (
+              <span className="grid h-full w-full place-items-center bg-[var(--surface-2)] text-[var(--accent-music)]">
+                <Music2 size={16} />
+              </span>
+            )}
+          </span>
+          <span className="min-w-0">
+            <span className={clsx('block truncate text-[15px]', active ? 'font-semibold text-[var(--accent-ink)]' : 'font-medium')}>
+              {entry.title}
+            </span>
+            {entry.artist && <span className="block truncate text-xs text-[var(--muted)]">{entry.artist}</span>}
+          </span>
+        </button>
+        <div className="flex shrink-0 items-center">
+          <button type="button" aria-label={`Move ${entry.title} up`} onClick={() => moveInQueue(entry.id, -1)} className="grid size-10 place-items-center rounded-lg text-[var(--muted)] hover:bg-[var(--hover)]">
+            <ChevronUp size={16} />
+          </button>
+          <button type="button" aria-label={`Move ${entry.title} down`} onClick={() => moveInQueue(entry.id, 1)} className="grid size-10 place-items-center rounded-lg text-[var(--muted)] hover:bg-[var(--hover)]">
+            <ChevronDown size={16} />
+          </button>
+          <button type="button" aria-label={`Remove ${entry.title} from queue`} onClick={() => removeFromQueue(entry.id)} className="grid size-10 place-items-center rounded-lg text-[var(--muted)] hover:bg-[var(--hover)]">
+            <X size={16} />
+          </button>
+        </div>
+      </li>
+    );
+  };
+
   return (
     <Sheet labelledBy="queue-title" onClose={onClose}>
       <div className="flex items-center justify-between px-4 pb-2 pt-3">
@@ -484,48 +560,25 @@ function QueueSheet({ onClose }: { onClose: () => void }) {
           <X size={20} />
         </button>
       </div>
-      <ul className="px-2">
-        {queue.length === 0 && <li className="px-3 py-6 text-sm text-[var(--muted)]">The queue is empty.</li>}
-        {queue.map((entry, index) => {
-          const item = items.find((candidate) => candidate.id === entry.id);
-          const active = entry.id === current?.id;
-          return (
-            <li
-              key={`${entry.id}-${index}`}
-              className={clsx('flex items-center gap-3 rounded-xl px-2 py-2', active && 'bg-[var(--accent-soft)]')}
-            >
-              <button type="button" onClick={() => play(entry)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
-                <span className="size-12 shrink-0 overflow-hidden rounded-lg">
-                  {item ? (
-                    <MediaArtwork item={item} />
-                  ) : (
-                    <span className="grid h-full w-full place-items-center bg-[var(--surface-2)] text-[var(--accent-music)]">
-                      <Music2 size={16} />
-                    </span>
-                  )}
-                </span>
-                <span className="min-w-0">
-                  <span className={clsx('block truncate text-[15px]', active ? 'font-semibold text-[var(--accent-ink)]' : 'font-medium')}>
-                    {entry.title}
-                  </span>
-                  {entry.artist && <span className="block truncate text-xs text-[var(--muted)]">{entry.artist}</span>}
-                </span>
-              </button>
-              <div className="flex shrink-0 items-center">
-                <button type="button" aria-label="Move up" onClick={() => moveInQueue(entry.id, -1)} className="grid size-10 place-items-center rounded-lg text-[var(--muted)] hover:bg-[var(--hover)]">
-                  <ChevronUp size={16} />
-                </button>
-                <button type="button" aria-label="Move down" onClick={() => moveInQueue(entry.id, 1)} className="grid size-10 place-items-center rounded-lg text-[var(--muted)] hover:bg-[var(--hover)]">
-                  <ChevronDown size={16} />
-                </button>
-                <button type="button" aria-label="Remove from queue" onClick={() => removeFromQueue(entry.id)} className="grid size-10 place-items-center rounded-lg text-[var(--muted)] hover:bg-[var(--hover)]">
-                  <X size={16} />
-                </button>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+      <div className="px-2">
+        {queue.length === 0 && <p className="px-3 py-6 text-sm text-[var(--muted)]">The queue is empty.</p>}
+        {currentEntry && (
+          <section aria-label="Now playing">
+            <p className="px-3 pb-1 pt-2 font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--muted)]">Now playing</p>
+            <ul>{renderRow(currentEntry, queue.indexOf(currentEntry))}</ul>
+          </section>
+        )}
+        {upcoming.length > 0 && (
+          <section aria-label="Up next">
+            <p className="px-3 pb-1 pt-3 font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--muted)]">
+              Up next · {upcoming.length}
+            </p>
+            <ul>
+              {upcoming.map((entry) => renderRow(entry, queue.indexOf(entry)))}
+            </ul>
+          </section>
+        )}
+      </div>
       <div className="sticky bottom-0 mt-2 flex items-center justify-center gap-2 border-t border-[var(--border)] bg-[var(--surface)] px-4 py-3">
         <button
           type="button"
