@@ -7,6 +7,7 @@ import type { OgItem } from '../../types/OgItem';
 import { MediaArtwork } from '../media/MediaArtwork';
 import { MediaItemDetail } from '../media/MediaItemDetail';
 import { groupEpisodes, setWatched, statsLine } from '../../services/movies';
+import { onScanProgress } from '../../services/deviceLibrary';
 import { formatMediaTime, mediaDuration, mediaYear, metadataList } from '../media/metadata';
 import { MediaOrganizationBar } from '../media/MediaOrganizationBar';
 import { useMediaOrganizations } from '../media/useMediaOrganizations';
@@ -153,6 +154,7 @@ export function MoviesModule({
   const [sort, setSort] = useState<MovieSort>('recent');
   const [selected, setSelected] = useState<OgItem | null>(null);
   const [scanning, setScanning] = useState(false);
+  const [scanProgress, setScanProgress] = useState<number | null>(null);
   const [scanCount, setScanCount] = useState<number | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
   const [itemSaveError, setItemSaveError] = useState<string | null>(null);
@@ -222,12 +224,16 @@ export function MoviesModule({
     if (!onScanDevice) return;
     setScanning(true);
     setScanError(null);
+    setScanProgress(null);
+    const stopProgress = onScanProgress(({ count }) => setScanProgress(count));
     try {
       setScanCount(await onScanDevice());
     } catch (error) {
       setScanError(error instanceof Error ? error.message : String(error));
     } finally {
+      stopProgress();
       setScanning(false);
+      setScanProgress(null);
     }
   };
 
@@ -371,7 +377,12 @@ export function MoviesModule({
               }
               footer={
                 <>
-                  {scanning && <p role="status">Scanning device files…</p>}
+                  {scanning && (
+                    <p role="status">
+                      Scanning device files…
+                      {scanProgress !== null && ` ${scanProgress.toLocaleString()} found so far`}
+                    </p>
+                  )}
                   {!scanning && scanError && <p role="alert" className="text-[var(--danger)]">{scanError}</p>}
                   {!scanning && !scanError && scanCount !== null && <p>Found {scanCount} device files.</p>}
                 </>

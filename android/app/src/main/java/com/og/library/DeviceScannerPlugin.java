@@ -79,6 +79,7 @@ public class DeviceScannerPlugin extends Plugin {
         thread.setDaemon(true);
         return thread;
     });
+    private static final int PROGRESS_STEP = 40;
     private String pendingDeleteCallbackId;
     private List<String> pendingDeleteIds = Collections.emptyList();
     private ActivityResultLauncher<IntentSenderRequest> deleteRequestLauncher;
@@ -296,7 +297,9 @@ public class DeviceScannerPlugin extends Plugin {
         scanner.execute(() -> {
             try {
                 List<String> warnings = new ArrayList<>();
+                notifyScanProgress("documents", 0);
                 List<JSObject> items = scanGrantedDocuments(warnings);
+                notifyScanProgress("documents", items.size());
                 attachWarningsOrReject(items, warnings, call, "No selected document folders could be scanned.");
                 resolveItems(call, items);
             } catch (Exception exception) {
@@ -373,11 +376,25 @@ public class DeviceScannerPlugin extends Plugin {
         pendingDeleteIds = Collections.emptyList();
     }
 
+    /** Reports how many items are indexed so far, so the UI can show motion. */
+    private void notifyScanProgress(String phase, int count) {
+        JSObject payload = new JSObject();
+        payload.put("phase", phase);
+        payload.put("count", count);
+        try {
+            notifyListeners("scanProgress", payload);
+        } catch (Exception ignored) {
+            // Progress is best-effort; a failed event must never fail the scan.
+        }
+    }
+
     private void scanMediaAsync(PluginCall call) {
         scanner.execute(() -> {
             try {
+                notifyScanProgress("media", 0);
                 List<String> warnings = new ArrayList<>();
                 List<JSObject> items = scanMediaItems(warnings);
+                notifyScanProgress("media", items.size());
                 attachWarningsOrReject(items, warnings, call, "No accessible media locations could be scanned.");
                 resolveItems(call, items);
             } catch (Exception exception) {
@@ -417,8 +434,11 @@ public class DeviceScannerPlugin extends Plugin {
                 throw new SecurityException("Media access was denied. Allow media access in Android settings and scan again.");
             }
             scanMediaCollection(items, "image", externalImageCollections(warnings), warnings);
+            notifyScanProgress("images", items.size());
             scanMediaCollection(items, "audio", externalAudioCollections(warnings), warnings);
+            notifyScanProgress("audio", items.size());
             scanMediaCollection(items, "video", externalVideoCollections(warnings), warnings);
+            notifyScanProgress("videos", items.size());
             return items;
         }
 
@@ -426,16 +446,19 @@ public class DeviceScannerPlugin extends Plugin {
             && hasPermission(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED);
         if (hasPermission(Manifest.permission.READ_MEDIA_IMAGES) || selectedVisual) {
             scanMediaCollection(items, "image", externalImageCollections(warnings), warnings);
+            notifyScanProgress("images", items.size());
         } else {
             warnings.add("Photo access was denied; photos were not scanned.");
         }
         if (hasPermission(Manifest.permission.READ_MEDIA_AUDIO)) {
             scanMediaCollection(items, "audio", externalAudioCollections(warnings), warnings);
+            notifyScanProgress("audio", items.size());
         } else {
             warnings.add("Audio access was denied; audio was not scanned.");
         }
         if (hasPermission(Manifest.permission.READ_MEDIA_VIDEO) || selectedVisual) {
             scanMediaCollection(items, "video", externalVideoCollections(warnings), warnings);
+            notifyScanProgress("videos", items.size());
         } else {
             warnings.add("Video access was denied; videos were not scanned.");
         }
@@ -536,6 +559,7 @@ public class DeviceScannerPlugin extends Plugin {
                 int durationColumn = cursor.getColumnIndex(COLUMN_DURATION);
                 int widthColumn = cursor.getColumnIndex(COLUMN_WIDTH);
                 int heightColumn = cursor.getColumnIndex(COLUMN_HEIGHT);
+                int added = 0;
                 while (cursor.moveToNext()) {
                     if (idColumn < 0) continue;
                     long rowId = cursor.getLong(idColumn);
@@ -595,6 +619,8 @@ public class DeviceScannerPlugin extends Plugin {
                     }
                     if (dateTaken > 0) metadata.put("dateTaken", dateTaken);
                     items.add(toItem(itemUri, title, mime, kind, size, createdAt, modifiedAt, metadata));
+                    added += 1;
+                    if (added % PROGRESS_STEP == 0) notifyScanProgress(kind, items.size());
                 }
             } catch (SecurityException ignored) {
                 warnings.add("Media location " + collection + " became inaccessible during the scan.");
@@ -612,6 +638,7 @@ public class DeviceScannerPlugin extends Plugin {
             if (permission.isReadPermission()) persisted.add(permission.getUri().toString());
         }
 
+        notifyScanProgress("documents", 0);
         Set<String> folders = new HashSet<>(folderPreferences().getStringSet(FOLDERS_KEY, Collections.emptySet()));
         Set<String> staleFolders = new HashSet<>();
         for (String folder : folders) {
@@ -717,6 +744,7 @@ public class DeviceScannerPlugin extends Plugin {
                     }
                 }
                 items.add(toItem(documentUri, child.title, child.mime, kind, child.size, child.modifiedAt, child.modifiedAt, metadata));
+                if (items.size() % PROGRESS_STEP == 0) notifyScanProgress("documents", items.size());
             }
         }
     }

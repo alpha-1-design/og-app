@@ -1,4 +1,4 @@
-import { registerPlugin } from '@capacitor/core';
+import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import type { OgItem } from '../../types/OgItem';
 
 interface NativeDeviceScannerPlugin {
@@ -8,6 +8,10 @@ interface NativeDeviceScannerPlugin {
   requestMediaDelete(options: { uris: string[] }): Promise<{ deleted: boolean; ids: string[] }>;
   getArtwork(options: { uri: string }): Promise<{ dataUrl: string | null }>;
   getThumbnail(options: { uri: string; mime: string }): Promise<{ dataUrl: string | null }>;
+  addListener(
+    eventName: 'scanProgress',
+    listener: (event: { phase?: string; count?: number }) => void,
+  ): Promise<PluginListenerHandle>;
 }
 
 interface DeviceScannerPlugin {
@@ -17,6 +21,8 @@ interface DeviceScannerPlugin {
   requestMediaDelete(options: { uris: string[] }): Promise<{ deleted: boolean; ids: string[] }>;
   getArtwork(uri: string): Promise<string | null>;
   getThumbnail(uri: string, mime: string): Promise<string | null>;
+  /** Live count of indexed items while a scan runs; returns an unsubscribe. */
+  onScanProgress(listener: (progress: { phase: string; count: number }) => void): () => void;
 }
 
 const VIDEO_EXTENSIONS = new Set(['.m4v', '.mkv', '.avi', '.webm', '.mp4', '.mov', '.mpeg', '.mpg', '.3gp']);
@@ -66,6 +72,26 @@ export const deviceScanner: DeviceScannerPlugin = {
   },
   async requestMediaDelete(options) {
     return nativeDeviceScanner.requestMediaDelete(options);
+  },
+  onScanProgress(listener: (progress: { phase: string; count: number }) => void): () => void {
+    let handle: PluginListenerHandle | null = null;
+    let active = true;
+    void nativeDeviceScanner
+      .addListener('scanProgress', (event: { phase?: string; count?: number }) => {
+        if (!active) return;
+        listener({ phase: typeof event.phase === 'string' ? event.phase : 'media', count: Number(event.count) || 0 });
+      })
+      .then((registered) => {
+        handle = registered;
+        if (!active) void registered.remove();
+      })
+      .catch(() => {
+        // Progress is a nicety: a device without the event still scans fine.
+      });
+    return () => {
+      active = false;
+      void handle?.remove();
+    };
   },
   async getArtwork(uri: string): Promise<string | null> {
     try {

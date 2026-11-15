@@ -25,6 +25,7 @@ import type { LucideIcon } from 'lucide-react';
 import { deviceScanner } from '../../platform/capacitor/deviceScanner';
 import { getPlatform } from '../../platform/runtime';
 import { groupDuplicates } from '../../services/discovery/duplicates';
+import { onScanProgress } from '../../services/deviceLibrary';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { DocumentReader } from '../documents/DocumentReader';
 import { MediaArtwork } from '../media/MediaArtwork';
@@ -112,6 +113,7 @@ export function FilesModule({
   const [view, setView] = useState<ViewMode>('grid');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
+  const [scanProgress, setScanProgress] = useState<number | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
   const [scanCount, setScanCount] = useState<number | null>(null);
   const [includeHiddenDuplicates, setIncludeHiddenDuplicates] = useState(false);
@@ -239,12 +241,16 @@ export function FilesModule({
     if (!onScanDevice) return;
     setScanning(true);
     setScanError(null);
+    setScanProgress(null);
+    const stopProgress = onScanProgress(({ count }) => setScanProgress(count));
     try {
       setScanCount(await onScanDevice());
     } catch (error) {
       setScanError(getErrorMessage(error));
     } finally {
+      stopProgress();
       setScanning(false);
+      setScanProgress(null);
     }
   }, [onScanDevice]);
   const addDocumentFolder = useCallback(async () => {
@@ -633,8 +639,13 @@ export function FilesModule({
             </div>
           ) : scanning && visibleFiles.length === 0 ? (
             <div role="status" className="flex min-h-48 flex-col items-center justify-center gap-3 text-sm text-[var(--muted)]">
-              <ScanSearch aria-hidden size={24} />
-              Scanning device files…
+              <ScanSearch aria-hidden size={24} className="animate-pulse" />
+              <span>Scanning device files…</span>
+              {scanProgress !== null && (
+                <span role="status" className="text-xs tabular-nums text-[var(--muted)]">
+                  {scanProgress.toLocaleString()} found so far
+                </span>
+              )}
             </div>
           ) : allFiles.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-[var(--border-2)]">

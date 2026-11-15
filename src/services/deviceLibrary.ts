@@ -5,6 +5,21 @@ import type { OgItem } from '../types/OgItem';
 
 const SAVE_CHUNK = 400;
 
+export interface ScanProgress {
+  phase: string;
+  count: number;
+}
+
+const progressListeners = new Set<(progress: ScanProgress) => void>();
+
+/** Subscribes to live scan counts; returns an unsubscribe function. */
+export function onScanProgress(listener: (progress: ScanProgress) => void): () => void {
+  progressListeners.add(listener);
+  return () => {
+    progressListeners.delete(listener);
+  };
+}
+
 async function saveItems(items: OgItem[]): Promise<number> {
   const store = useLibraryStore.getState();
   for (let index = 0; index < items.length; index += SAVE_CHUNK) {
@@ -19,13 +34,28 @@ function requireAndroid(): void {
   }
 }
 
+function forwardProgress(): () => void {
+  // Media and documents scan in parallel behind one native executor, so the
+  // reported count can dip; only ever move forwards.
+  let peak = 0;
+  return deviceScanner.onScanProgress(({ phase, count }) => {
+    peak = Math.max(peak, count);
+    for (const listener of progressListeners) listener({ phase, count: peak });
+  });
+}
+
 export async function scanDeviceLibrary(): Promise<number> {
   requireAndroid();
-  const [{ items: media }, { items: documents }] = await Promise.all([
-    deviceScanner.scanMedia(),
-    deviceScanner.scanDocuments(),
-  ]);
-  return saveItems([...media, ...documents]);
+  const stopProgress = forwardProgress();
+  try {
+    const [{ items: media }, { items: documents }] = await Promise.all([
+      deviceScanner.scanMedia(),
+      deviceScanner.scanDocuments(),
+    ]);
+    return await saveItems([...media, ...documents]);
+  } finally {
+    stopProgress();
+  }
 }
 
 export async function addDocumentFolder(): Promise<number> {
