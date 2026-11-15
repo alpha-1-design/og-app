@@ -36,7 +36,7 @@ public class AlarmActivity extends AppCompatActivity {
 
         String title = getIntent().getStringExtra(AlarmService.EXTRA_TITLE);
         TextView titleView = findViewById(R.id.alarm_title);
-        titleView.setText(title == null || title.isEmpty() ? "oG alarm" : title);
+        titleView.setText(title == null || title.isEmpty() ? "OG alarm" : title);
 
         findViewById(R.id.alarm_turn_off).setOnClickListener(view -> turnOff());
         findViewById(R.id.alarm_snooze).setOnClickListener(view -> snooze());

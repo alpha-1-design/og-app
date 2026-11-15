@@ -247,7 +247,7 @@ public class AlarmService extends Service {
         if (manager == null || manager.getNotificationChannel(CHANNEL_ID) != null) return;
         NotificationChannel channel = new NotificationChannel(
             CHANNEL_ID,
-            "oG alarms",
+            "OG alarms",
             NotificationManager.IMPORTANCE_HIGH
         );
         channel.setDescription("Louder alarms that must not be missed");
@@ -263,7 +263,7 @@ public class AlarmService extends Service {
         int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
         PendingIntent content = PendingIntent.getActivity(this, 0, intent, flags);
         PendingIntent fullScreen = PendingIntent.getActivity(this, 1, intent, flags);
-        String title = currentTitle == null || currentTitle.isEmpty() ? "oG alarm" : currentTitle;
+        String title = currentTitle == null || currentTitle.isEmpty() ? "OG alarm" : currentTitle;
         return new NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_reminder)
             .setContentTitle(title)
@@ -403,7 +403,7 @@ public class AlarmService extends Service {
             JSONObject json = new JSONObject(source);
             JSONObject extra = json.optJSONObject("extra");
             String uri = extra == null ? null : extra.optString("alarmSoundUri", null);
-            start(context, uri, json.optString("title", "oG alarm"));
+            start(context, uri, json.optString("title", "OG alarm"));
         } catch (JSONException ignored) {
         }
     }
@@ -472,7 +472,7 @@ public class AlarmService extends Service {
     public static class Plugin extends com.getcapacitor.Plugin {
         @PluginMethod
         public void start(PluginCall call) {
-            AlarmService.start(getContext(), call.getString("uri"), call.getString("title", "oG alarm"));
+            AlarmService.start(getContext(), call.getString("uri"), call.getString("title", "OG alarm"));
             call.resolve();
         }
 
@@ -497,7 +497,7 @@ public class AlarmService extends Service {
                 call.reject("Missing alarm id or time.");
                 return;
             }
-            AlarmService.scheduleTrigger(getContext(), id, at.longValue(), call.getString("uri"), call.getString("title", "oG alarm"));
+            AlarmService.scheduleTrigger(getContext(), id, at.longValue(), call.getString("uri"), call.getString("title", "OG alarm"));
             call.resolve();
         }
 
