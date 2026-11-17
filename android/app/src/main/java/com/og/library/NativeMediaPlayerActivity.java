@@ -131,8 +131,7 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
         public void onServiceConnected(ComponentName name, IBinder service) {
             if (released) return;
             PlaybackService.LocalBinder binder = (PlaybackService.LocalBinder) service;
-            PlaybackService playback = binder.getService();
-            player = playback.getPlayer();
+            player = binder.getPlayer();
             boundToService = true;
             if (player != null) {
                 if (surfaceView != null) player.setVideoSurfaceView(surfaceView);

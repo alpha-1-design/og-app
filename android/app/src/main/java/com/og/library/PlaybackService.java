@@ -285,7 +285,7 @@ public class PlaybackService extends Service {
         List<String[]> tracks = new ArrayList<>();
         if (svc == null || svc.player == null) return tracks;
         for (Tracks.Group group : svc.player.getCurrentTracks().getGroups()) {
-            for (int index = 0; index < group.length(); index++) {
+            for (int index = 0; index < group.length; index++) {
                 Format format = group.getTrackFormat(index);
                 String type = group.getType() == C.TRACK_TYPE_TEXT
                     || (format.sampleMimeType != null && format.sampleMimeType.startsWith("text/"))
@@ -309,7 +309,7 @@ public class PlaybackService extends Service {
         if (svc == null || svc.player == null) return false;
         for (Tracks.Group group : svc.player.getCurrentTracks().getGroups()) {
             if (!String.valueOf(group.getMediaTrackGroup()).equals(mediaTrackGroupId)) continue;
-            for (int index = 0; index < group.length(); index++) {
+            for (int index = 0; index < group.length; index++) {
                 if (index != trackIndex) continue;
                 Format format = group.getTrackFormat(index);
                 String type = group.getType() == C.TRACK_TYPE_TEXT
