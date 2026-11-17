@@ -1,6 +1,7 @@
 import { clsx } from 'clsx';
 import { Plus, StickyNote } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useBackClose } from '../../services/backNavigation';
 import './notes.css';
 import { CaptureSheet, type CaptureDestination } from '../../components/notes/CaptureSheet';
 import { EmptyState } from '../../components/notes/EmptyState';
@@ -99,6 +100,7 @@ export function NotesModule({ dataSource, initialNoteId, className }: NotesModul
   const firingRef = useRef(firingReminders);
   firingRef.current = firingReminders;
   const compact = useMediaQuery('(max-width: 839px)');
+  useBackClose(() => setSelectedId(null), compact && selectedId !== null);
 
   const showToast = useCallback((text: string, actionLabel?: string, onAction?: () => void) => {
     toastId.current += 1;
@@ -648,7 +650,7 @@ export function NotesModule({ dataSource, initialNoteId, className }: NotesModul
         onDismiss={handleDismissReminder}
       />
 
-      <div className="pointer-events-none fixed bottom-4 left-1/2 z-40 w-full max-w-md -translate-x-1/2 px-4">
+      <div className="pointer-events-none fixed bottom-[calc(var(--safe-area-bottom)+5.5rem)] left-1/2 z-40 w-full max-w-md -translate-x-1/2 px-4">
         <Toast toast={toast} onDismiss={() => setToast(null)} />
       </div>
     </div>

@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import { useBackClose } from '../../services/backNavigation';
 
 interface SheetProps {
   labelledBy: string;
@@ -21,6 +22,7 @@ export function Sheet({ labelledBy, onClose, children, size = 'full', panelClass
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  useBackClose(onClose);
 
   useEffect(() => {
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -73,7 +75,7 @@ export function Sheet({ labelledBy, onClose, children, size = 'full', panelClass
         tabIndex={-1}
         className={`relative flex w-full flex-col overflow-hidden border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] outline-none motion-safe:animate-[og-sheet-in_300ms_cubic-bezier(0.32,0.72,0,1)] ${
           size === 'screen'
-            ? 'h-[100dvh] max-h-none rounded-none border-0 shadow-none sm:h-auto sm:max-h-[92dvh] sm:max-w-2xl sm:rounded-[20px] sm:border sm:shadow-2xl'
+            ? 'h-[100dvh] max-h-none rounded-none border-0 pb-0 pl-[var(--safe-area-left)] pr-[var(--safe-area-right)] pt-[var(--safe-area-top)] shadow-none sm:h-auto sm:p-0 sm:max-h-[92dvh] sm:max-w-2xl sm:rounded-[20px] sm:border sm:shadow-2xl'
             : `max-h-[92dvh] rounded-t-[28px] shadow-2xl sm:rounded-[20px] ${size === 'full' ? 'sm:max-w-2xl' : 'sm:max-w-md'}`
         } ${panelClassName}`}
       >

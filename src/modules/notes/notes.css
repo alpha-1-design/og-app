@@ -257,6 +257,7 @@ ol.og-md-list > li {
   font-size: 13px;
   font-weight: 600;
   padding: 8px 14px;
+  min-height: 44px;
   transition: filter var(--fast), transform var(--fast);
 }
 .btn-primary:hover { filter: brightness(1.08); }
@@ -271,6 +272,7 @@ ol.og-md-list > li {
   font-size: 13px;
   font-weight: 500;
   padding: 8px 14px;
+  min-height: 44px;
   transition: background var(--fast), color var(--fast);
 }
 .btn-secondary:hover { background: var(--og-hover); color: var(--og-text); }
@@ -279,8 +281,9 @@ ol.og-md-list > li {
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 7px 10px;
-  font-size: 13px;
+  min-height: 44px;
+  padding: 8px 12px;
+  font-size: 14px;
   color: var(--og-text-2);
   text-align: left;
   transition: background var(--fast), color var(--fast);

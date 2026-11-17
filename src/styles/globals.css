@@ -204,7 +204,7 @@
    Motion is opt-in so the reduced-motion preference wins. */
 @media (prefers-reduced-motion: no-preference) {
   .og-stagger > * {
-    animation: og-rise-in 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: og-rise-in 320ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
   }
 
   .og-stagger > *:nth-child(2) { animation-delay: 45ms; }
@@ -220,7 +220,7 @@
   /* Destination change: direction-aware, so moving right in the nav slides
      left and moving back slides right. */
   .og-view-in {
-    animation: og-view-forward 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: og-view-forward 280ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
   }
 
   .og-view-in--back {
@@ -298,6 +298,7 @@
 
   html {
     -webkit-text-size-adjust: 100%;
+    background: var(--bg);
   }
 
   html,

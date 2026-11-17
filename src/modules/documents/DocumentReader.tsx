@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useBackClose } from '../../services/backNavigation';
 import { ChevronLeft, ChevronRight, Minus, Plus, Search, Volume2, VolumeX, X } from 'lucide-react';
 import type { OgItem } from '../../types/OgItem';
 import { extractPageText, findInPdf, loadPdf, renderPage, type LoadedPdf } from '../../services/pdfDocument';
@@ -136,6 +137,7 @@ export function DocumentReader({
   }, [pdf, page, effectiveScale, status]);
 
   const close = () => onClose(pageRef.current, marksRef.current, citationsRef.current);
+  useBackClose(close);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {

@@ -19,7 +19,7 @@ import { VaultModule } from './vault/VaultModule';
 
 function PlaybackErrorNotice({ message, onDismiss }: { message: string; onDismiss: () => void }) {
   return (
-    <div role="alert" aria-live="assertive" className="fixed left-4 right-4 top-[calc(var(--safe-area-top)+4.5rem)] z-[70] mx-auto flex max-w-xl items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm text-[var(--text)] shadow-xl">
+    <div role="alert" aria-live="assertive" className="fixed left-4 right-4 bottom-[calc(var(--safe-area-bottom)+5.5rem)] z-[70] mx-auto flex max-w-xl items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm text-[var(--text)] shadow-xl">
       <p className="min-w-0 flex-1">{message}</p>
       <button type="button" onClick={onDismiss} className="min-h-11 shrink-0 rounded-lg px-3 font-medium text-[var(--accent-ink)] hover:bg-[var(--hover)]">
         Dismiss
@@ -44,7 +44,7 @@ export function ModuleView({ onOpenProfile }: { onOpenProfile?: () => void } = {
   const playMedia = useCallback(async (item: OgItem, queueItems?: OgItem[]) => {
     const uri = item.sourcePath;
     if (!uri) {
-      setPlaybackError('This item has no readable device URI. Rescan it from Files and try again.');
+      setPlaybackError('This file can’t be opened. Rescan your device and try again.');
       return;
     }
 

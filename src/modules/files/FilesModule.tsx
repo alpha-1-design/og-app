@@ -39,6 +39,7 @@ import {
   restoreFromQuarantine,
 } from '../../services/quarantine';
 import { appendAudit } from '../../services/auditLog';
+import { useBackClose } from '../../services/backNavigation';
 import { diffLines, type DiffLine } from '../../services/documentCompare';
 import type { OgItem } from '../../types/OgItem';
 
@@ -166,6 +167,9 @@ export function FilesModule({
   const [integrity, setIntegrity] = useState<{ itemId: string; report: IntegrityReport } | null>(null);
   const [inspecting, setInspecting] = useState(false);
   const [compare, setCompare] = useState<{ against: string; lines: DiffLine[] } | null>(null);
+  useBackClose(() => setSelectedId(null), selectedId !== null);
+  useBackClose(() => setCompare(null), compare !== null);
+  useBackClose(() => setConfirmRemoval(false), confirmRemoval);
 
   const audit = (action: string, itemId: string, detail: string) =>
     void appendAudit(getPlatform().database, { action, itemId, detail }).catch(() => undefined);

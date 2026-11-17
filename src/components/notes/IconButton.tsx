@@ -36,7 +36,7 @@ export function IconButton({
       disabled={disabled}
       className={clsx(
         'inline-flex flex-none items-center justify-center rounded-[var(--r-md)] transition-colors duration-150',
-        size === 'sm' ? 'h-8 w-8' : size === 'lg' ? 'h-11 w-11' : 'h-9 w-9',
+        size === 'sm' ? 'h-10 w-10' : 'h-11 w-11',
         danger
           ? 'text-[var(--og-muted)] hover:bg-[var(--og-danger-soft)] hover:text-[var(--og-danger)]'
           : 'text-[var(--og-muted)] hover:bg-[var(--og-hover)] hover:text-[var(--og-text)]',

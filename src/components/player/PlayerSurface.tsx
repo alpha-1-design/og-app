@@ -26,6 +26,7 @@ import { activeLyricLine, parseLyrics, type LyricLine } from '../../services/lyr
 import { getPlatform } from '../../platform/runtime';
 import { mediaPlayer, type MediaTrackInfo } from '../../platform/capacitor/mediaPlayer';
 import { Sheet } from '../ui/Sheet';
+import { useBackClose } from '../../services/backNavigation';
 import { AudioBars } from './AudioBars';
 
 const SLEEP_OPTIONS = [15, 30, 45, 60];
@@ -45,6 +46,7 @@ export function PlayerSurface() {
   const repeat = usePlayerStore((state) => state.repeat);
   const sleepAt = usePlayerStore((state) => state.sleepAt);
   const expanded = usePlayerStore((state) => state.expanded);
+  useBackClose(() => usePlayerStore.getState().setExpanded(false), expanded);
 
   const toggle = usePlayerStore((state) => state.toggle);
   const next = usePlayerStore((state) => state.next);
@@ -257,9 +259,9 @@ export function PlayerSurface() {
 
               <div className="w-full text-center">
                 <h2 className="line-clamp-2 text-[26px] font-semibold leading-tight tracking-[-0.02em]">{current.title}</h2>
-                <p className="mt-1.5 flex items-center justify-center gap-2 text-sm text-[var(--muted)]">
+                <p className="mt-1.5 flex min-w-0 items-center justify-center gap-2 text-sm text-[var(--muted)]">
                   <AudioBars playing={isPlaying} size="md" className="text-[var(--accent-music)]" />
-                  <span className="truncate">{current.artist || 'Unknown artist'}</span>
+                  {current.artist && <span className="min-w-0 truncate">{current.artist}</span>}
                 </p>
               </div>
 
@@ -362,7 +364,7 @@ export function PlayerSurface() {
                   {lyrics === null ? (
                     <p className="text-sm text-[var(--muted)]">Loading…</p>
                   ) : lyrics.length === 0 ? (
-                    <p className="text-sm text-[var(--muted)]">No sidecar .lrc file found next to this track.</p>
+                    <p className="text-sm text-[var(--muted)]">No lyrics found for this track.</p>
                   ) : (
                     <div className="max-h-56 overflow-y-auto">
                       {lyrics.map((line, index) => (

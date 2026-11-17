@@ -1,6 +1,7 @@
 import { clsx } from 'clsx';
 import { Calendar, Inbox, ListChecks, StickyNote, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useBackClose } from '../../services/backNavigation';
 
 export interface CaptureDestination {
   id: string;
@@ -48,6 +49,7 @@ export function CaptureSheet({ open, destinations, onSave, onClose }: CaptureShe
     if (text.trim()) onSave(text.trim(), destination);
     onClose();
   }, [text, destination, onSave, onClose]);
+  useBackClose(close, open);
 
   useEffect(() => {
     if (!open) return;

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useBackClose } from '../../services/backNavigation';
 import {
   Check,
   Eraser,
@@ -41,6 +42,7 @@ function toPath(points: StrokePoint[]): string {
 }
 
 export function WhiteboardCanvas({ strokes, onChange, onDone }: WhiteboardCanvasProps) {
+  useBackClose(onDone);
   const [current, setCurrent] = useState<StrokePoint[]>([]);
   const [color, setColor] = useState(COLORS[0]);
   const [width, setWidth] = useState(4);

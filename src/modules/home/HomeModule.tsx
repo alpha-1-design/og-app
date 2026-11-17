@@ -111,11 +111,11 @@ export function HomeModule({ items, onNavigate, loading = false }: HomeModulePro
 
   return (
     <div
-      className="mx-auto flex min-h-full w-full max-w-3xl flex-col gap-6 overflow-y-auto px-4 pb-[calc(var(--space-16)+var(--space-10)+var(--safe-area-bottom))] pt-5 text-[var(--text)] sm:px-6"
+      className="mx-auto flex h-full w-full max-w-3xl flex-col gap-6 overflow-y-auto px-4 pb-8 pt-5 text-[var(--text)] sm:px-6"
       aria-labelledby="home-title"
     >
-      <header className="flex items-center justify-between gap-3">
-        <h1 id="home-title" className="text-[28px] font-semibold leading-none tracking-[-0.03em]">
+      <header className="flex items-center justify-end gap-3 md:justify-between">
+        <h1 id="home-title" className="hidden text-[28px] font-semibold leading-none tracking-[-0.03em] md:block">
           Home
         </h1>
         <button

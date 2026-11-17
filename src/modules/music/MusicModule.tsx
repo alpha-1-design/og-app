@@ -44,7 +44,7 @@ function compareTracks(a: OgItem, b: OgItem, sort: MusicSort): number {
 }
 
 function albumKey(item: OgItem): string {
-  return `${metadataText(item, 'artist', 'artists') ?? 'Unknown artist'}\u0000${metadataText(item, 'album', 'albumTitle') ?? 'Singles'}`;
+  return `${metadataText(item, 'artist', 'artists') ?? ''}\u0000${metadataText(item, 'album', 'albumTitle') ?? ''}`;
 }
 
 export function MusicModule({
@@ -333,8 +333,8 @@ export function MusicModule({
                   </div>
                   <div className="min-w-0">
                     <p className="text-xs font-semibold uppercase tracking-wide text-[var(--accent-music)]">In your library</p>
-                    <h2 className="mt-1 truncate text-xl font-semibold sm:text-2xl">{groups[0].album}</h2>
-                    <p className="truncate text-sm text-[var(--muted)]">{groups[0].artist} · {groups[0].tracks.length} {groups[0].tracks.length === 1 ? 'track' : 'tracks'}</p>
+                    <h2 className="mt-1 truncate text-xl font-semibold sm:text-2xl">{groups[0].album || 'Songs'}</h2>
+                    <p className="truncate text-sm text-[var(--muted)]">{groups[0].artist ? `${groups[0].artist} · ` : ''}{groups[0].tracks.length} {groups[0].tracks.length === 1 ? 'track' : 'tracks'}</p>
                     <div className="mt-3 flex items-center gap-2">
                       {onPlay && (
                         <button
@@ -357,8 +357,8 @@ export function MusicModule({
               <section key={group.key} aria-labelledby={`music-group-${groupIndex}`}>
                 <div className="mb-2 flex items-baseline justify-between gap-3">
                   <div className="min-w-0">
-                    <h2 id={`music-group-${groupIndex}`} className="truncate text-base font-semibold">{group.album}</h2>
-                    <p className="truncate text-xs text-[var(--muted)]">{group.artist}</p>
+                    <h2 id={`music-group-${groupIndex}`} className="truncate text-base font-semibold">{group.album || 'Songs'}</h2>
+                    {group.artist && <p className="truncate text-xs text-[var(--muted)]">{group.artist}</p>}
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
                     <span className="text-xs tabular-nums text-[var(--muted)]">{group.tracks.length} {group.tracks.length === 1 ? 'track' : 'tracks'}</span>
@@ -366,7 +366,7 @@ export function MusicModule({
                       <button
                         type="button"
                         onClick={() => onPlay(group.tracks[0], group.tracks)}
-                        aria-label={`Play album ${group.album}`}
+                        aria-label={`Play ${group.album || 'songs'}`}
                         className="grid size-9 place-items-center rounded-full text-[var(--accent-music)] hover:bg-[var(--hover)]"
                       >
                         <Play aria-hidden="true" size={15} fill="currentColor" />
