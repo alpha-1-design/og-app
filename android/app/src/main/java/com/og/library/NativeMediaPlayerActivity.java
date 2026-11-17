@@ -1,27 +1,51 @@
 package com.og.library;
 
 import android.content.Intent;
+import android.content.res.ColorStateList;
+import android.content.res.Configuration;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.graphics.Outline;
+import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.media.AudioManager;
+import android.media.MediaMetadataRetriever;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.TextUtils;
+import android.util.DisplayMetrics;
+import android.util.Size;
 import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.SurfaceView;
 import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
+import android.view.Window;
 import android.view.WindowManager;
-import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.media3.common.C;
 import androidx.media3.common.Format;
 import androidx.media3.common.MediaItem;
@@ -34,6 +58,8 @@ import androidx.media3.exoplayer.ExoPlayer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class NativeMediaPlayerActivity extends AppCompatActivity {
     static final String EXTRA_URI = "mediaUri";
@@ -44,20 +70,43 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
     static final String EXTRA_POSITION_MS = "positionMs";
     static final String EXTRA_DURATION_MS = "durationMs";
     private static final long POSITION_INTERVAL_MS = 1000;
+
+    private static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
+    private static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
+    private static final int ACCENT = 0xFF8FBF8F;
+    private static final int ON_ACCENT = 0xFF14180F;
+    private static final int TEXT_PRIMARY = 0xFFF4F1E8;
+    private static final int TEXT_SECONDARY = 0xFFB8C4B5;
+    private static final int SURFACE_TINT = 0x24FFFFFF;
+
     private static NativeMediaPlayerActivity activeInstance;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final ExecutorService artworkExecutor = Executors.newSingleThreadExecutor();
+
+    /** Applies the window insets to whichever layout is showing. */
+    private interface InsetsTarget {
+        void apply(Insets bars);
+    }
 
     private ExoPlayer player;
     private SurfaceView surfaceView;
     private SeekBar seekBar;
-    private TextView timeView;
+    private TextView elapsedView;
+    private TextView durationView;
     private TextView errorMessageView;
     private FrameLayout errorPanel;
-    private Button playPauseButton;
+    private ImageButton playPauseButton;
+    private FrameLayout artworkFrame;
+    private ImageView artworkImage;
+    private ImageView artworkFallback;
+    private InsetsTarget insetsTarget;
     private Uri mediaUri;
     private String mediaTitle;
     private String mediaArtist = "";
     private boolean audioOnly;
+    private boolean iconInitialized;
+    private boolean showingPause;
+    private float titleHue;
     private long startPositionMs;
     private long scrubStartPositionMs;
     private boolean seeking;
@@ -76,16 +125,6 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        getWindow().setFlags(
-            WindowManager.LayoutParams.FLAG_FULLSCREEN,
-            WindowManager.LayoutParams.FLAG_FULLSCREEN
-        );
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        getWindow().getDecorView().setSystemUiVisibility(
-            View.SYSTEM_UI_FLAG_FULLSCREEN
-                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-        );
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
@@ -105,11 +144,44 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
             finish();
             return;
         }
+        titleHue = Math.abs(mediaTitle.hashCode() % 360);
 
+        configureWindow();
         buildPlayerUi();
+        configureSystemBars();
         initializePlayer();
+        if (audioOnly) loadArtwork();
         handler.post(positionUpdater);
         activeInstance = this;
+    }
+
+    /** The window draws behind the system bars; real insets are applied to the layout instead. */
+    private void configureWindow() {
+        final Window window = getWindow();
+        if (!audioOnly) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        WindowCompat.setDecorFitsSystemWindows(window, false);
+        window.setStatusBarColor(Color.TRANSPARENT);
+        window.setNavigationBarColor(Color.TRANSPARENT);
+        if (Build.VERSION.SDK_INT >= 29) {
+            window.setNavigationBarContrastEnforced(false);
+        }
+        if (Build.VERSION.SDK_INT >= 28) {
+            WindowManager.LayoutParams attributes = window.getAttributes();
+            attributes.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            window.setAttributes(attributes);
+        }
+    }
+
+    /** Video hides the bars (swipe to reveal); audio keeps them visible over the artwork backdrop. */
+    private void configureSystemBars() {
+        final Window window = getWindow();
+        final WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, window.getDecorView());
+        controller.setAppearanceLightStatusBars(false);
+        controller.setAppearanceLightNavigationBars(false);
+        if (!audioOnly) {
+            controller.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            controller.hide(WindowInsetsCompat.Type.systemBars());
+        }
     }
 
     /** Control surface for the JS bridge while playback is active; false when no session exists. */
@@ -148,64 +220,273 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
 
-        if (!audioOnly) {
-            surfaceView = new SurfaceView(this);
-            root.addView(surfaceView, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            ));
+        if (audioOnly) {
+            buildAudioLayout(root);
         } else {
-            // Audio has no video surface; keep a calm branded backdrop instead of a black void.
-            root.setBackgroundColor(0xFF14180F);
-            View glow = new View(this);
-            glow.setBackgroundColor(0x1F8FBF8F);
-            FrameLayout.LayoutParams glowLayout = new FrameLayout.LayoutParams(dp(240), dp(240), Gravity.CENTER);
-            root.addView(glow, glowLayout);
+            buildVideoLayout(root);
         }
+        buildErrorPanel(root);
 
-        LinearLayout controls = new LinearLayout(this);
-        controls.setOrientation(LinearLayout.VERTICAL);
-        controls.setGravity(Gravity.CENTER_VERTICAL);
-        controls.setPadding(dp(20), dp(12), dp(20), dp(16));
-        controls.setBackgroundColor(0xCC000000);
-        FrameLayout.LayoutParams controlsLayout = new FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            Gravity.BOTTOM
+        ViewCompat.setOnApplyWindowInsetsListener(root, (view, insets) -> {
+            Insets bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
+            );
+            if (insetsTarget != null) insetsTarget.apply(bars);
+            return WindowInsetsCompat.CONSUMED;
+        });
+
+        setContentView(root);
+        ViewCompat.requestApplyInsets(root);
+        if (!audioOnly) installGestureOverlay();
+    }
+
+    // ---------------------------------------------------------------- audio
+
+    private void buildAudioLayout(FrameLayout root) {
+        float[] top = {titleHue, 0.40f, 0.30f};
+        root.setBackground(new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[]{Color.HSVToColor(top), 0xFF0C0F0B}
+        ));
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+
+        final LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setGravity(Gravity.CENTER_HORIZONTAL);
+
+        FrameLayout topBar = new FrameLayout(this);
+        topBar.addView(
+            iconButton(R.drawable.ic_player_close, 44, 22, SURFACE_TINT, TEXT_PRIMARY, "Close player", view -> closePlayer()),
+            new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.START | Gravity.CENTER_VERTICAL)
         );
+        TextView caption = new TextView(this);
+        caption.setText("NOW PLAYING");
+        caption.setTextColor(TEXT_SECONDARY);
+        caption.setTextSize(12);
+        caption.setTypeface(Typeface.DEFAULT_BOLD);
+        caption.setLetterSpacing(0.14f);
+        topBar.addView(caption, new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER));
+        content.addView(topBar, new LinearLayout.LayoutParams(MATCH, dp(52)));
 
-        LinearLayout topRow = new LinearLayout(this);
-        topRow.setGravity(Gravity.CENTER_VERTICAL);
-        Button closeButton = new Button(this);
-        closeButton.setText("Close");
-        closeButton.setOnClickListener(view -> closePlayer());
+        content.addView(spacer(), new LinearLayout.LayoutParams(MATCH, 0, 1f));
+
+        artworkFrame = new FrameLayout(this);
+        GradientDrawable artworkBackground = new GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            new int[]{
+                Color.HSVToColor(new float[]{titleHue, 0.45f, 0.52f}),
+                Color.HSVToColor(new float[]{(titleHue + 24f) % 360f, 0.55f, 0.30f}),
+            }
+        );
+        artworkFrame.setBackground(artworkBackground);
+        final int radius = dp(24);
+        artworkFrame.setClipToOutline(true);
+        artworkFrame.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radius);
+            }
+        });
+        artworkFallback = new ImageView(this);
+        artworkFallback.setImageResource(R.drawable.ic_player_music);
+        artworkFallback.setColorFilter(0x99FFFFFF);
+        artworkFallback.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        artworkFrame.addView(artworkFallback, new FrameLayout.LayoutParams(dp(72), dp(72), Gravity.CENTER));
+        artworkImage = new ImageView(this);
+        artworkImage.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        artworkImage.setVisibility(View.GONE);
+        artworkImage.setContentDescription("Album art");
+        artworkFrame.addView(artworkImage, new FrameLayout.LayoutParams(MATCH, MATCH));
+        content.addView(artworkFrame, new LinearLayout.LayoutParams(dp(280), dp(280)));
+        applyArtworkSize();
+
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(MATCH, WRAP);
+        titleParams.topMargin = dp(32);
+        content.addView(buildTitleColumn(Gravity.CENTER_HORIZONTAL, 22, 2), titleParams);
+
+        content.addView(spacer(), new LinearLayout.LayoutParams(MATCH, 0, 1f));
+
+        content.addView(buildSeekBar(), new LinearLayout.LayoutParams(MATCH, WRAP));
+        LinearLayout.LayoutParams timeParams = new LinearLayout.LayoutParams(MATCH, WRAP);
+        timeParams.setMargins(dp(8), 0, dp(8), 0);
+        content.addView(buildTimeRow(), timeParams);
+        LinearLayout.LayoutParams transportParams = new LinearLayout.LayoutParams(MATCH, WRAP);
+        transportParams.topMargin = dp(12);
+        content.addView(buildTransport(), transportParams);
+
+        scroll.addView(content, new FrameLayout.LayoutParams(MATCH, WRAP));
+        root.addView(scroll, new FrameLayout.LayoutParams(MATCH, MATCH));
+
+        insetsTarget = bars -> content.setPadding(
+            bars.left + dp(24),
+            bars.top + dp(8),
+            bars.right + dp(24),
+            bars.bottom + dp(24)
+        );
+    }
+
+    private View spacer() {
+        return new View(this);
+    }
+
+    /** Keeps the artwork square and sized to the screen, including after a rotation. */
+    private void applyArtworkSize() {
+        if (artworkFrame == null) return;
+        DisplayMetrics metrics = getResources().getDisplayMetrics();
+        int size = Math.min(metrics.widthPixels - dp(48), Math.min(dp(320), (int) (metrics.heightPixels * 0.40f)));
+        size = Math.max(dp(120), size);
+        ViewGroup.LayoutParams params = artworkFrame.getLayoutParams();
+        if (params == null) return;
+        params.width = size;
+        params.height = size;
+        artworkFrame.setLayoutParams(params);
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        applyArtworkSize();
+    }
+
+    /** Reads embedded cover art (then the system thumbnail) off the main thread. */
+    private void loadArtwork() {
+        final Uri uri = mediaUri;
+        artworkExecutor.execute(() -> {
+            Bitmap bitmap = null;
+            MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+            try {
+                retriever.setDataSource(this, uri);
+                byte[] embedded = retriever.getEmbeddedPicture();
+                if (embedded != null && embedded.length > 0) bitmap = decodeSampled(embedded, 900);
+            } catch (Exception ignored) {
+                // Files without readable artwork keep the designed placeholder.
+            } finally {
+                try {
+                    retriever.release();
+                } catch (Exception ignored) {
+                }
+            }
+            if (bitmap == null && Build.VERSION.SDK_INT >= 29) {
+                try {
+                    bitmap = getContentResolver().loadThumbnail(uri, new Size(600, 600), null);
+                } catch (Exception ignored) {
+                }
+            }
+            final Bitmap result = bitmap;
+            if (result == null) return;
+            runOnUiThread(() -> {
+                if (released || artworkImage == null || artworkFallback == null) return;
+                artworkImage.setImageBitmap(result);
+                artworkImage.setVisibility(View.VISIBLE);
+                artworkFallback.setVisibility(View.GONE);
+            });
+        });
+    }
+
+    private Bitmap decodeSampled(byte[] data, int target) {
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(data, 0, data.length, bounds);
+        int sample = 1;
+        while (bounds.outWidth / (sample * 2) >= target && bounds.outHeight / (sample * 2) >= target) {
+            sample *= 2;
+        }
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inSampleSize = sample;
+        return BitmapFactory.decodeByteArray(data, 0, data.length, options);
+    }
+
+    // ---------------------------------------------------------------- video
+
+    private void buildVideoLayout(FrameLayout root) {
+        surfaceView = new SurfaceView(this);
+        root.addView(surfaceView, new FrameLayout.LayoutParams(MATCH, MATCH));
+
+        final LinearLayout topBar = new LinearLayout(this);
+        topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        topBar.setBackground(new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[]{0xB3000000, 0x00000000}
+        ));
+        topBar.addView(
+            iconButton(R.drawable.ic_player_close, 44, 22, 0x66000000, Color.WHITE, "Close player", view -> closePlayer()),
+            new LinearLayout.LayoutParams(dp(44), dp(44))
+        );
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(0, WRAP, 1f);
+        titleParams.leftMargin = dp(12);
+        topBar.addView(buildTitleColumn(Gravity.START, 17, 1), titleParams);
+        root.addView(topBar, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP));
+
+        final LinearLayout bottomBar = new LinearLayout(this);
+        bottomBar.setOrientation(LinearLayout.VERTICAL);
+        bottomBar.setBackground(new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[]{0x00000000, 0xCC000000}
+        ));
+        bottomBar.addView(buildSeekBar(), new LinearLayout.LayoutParams(MATCH, WRAP));
+        LinearLayout.LayoutParams timeParams = new LinearLayout.LayoutParams(MATCH, WRAP);
+        timeParams.setMargins(dp(8), 0, dp(8), 0);
+        bottomBar.addView(buildTimeRow(), timeParams);
+        LinearLayout.LayoutParams transportParams = new LinearLayout.LayoutParams(MATCH, WRAP);
+        transportParams.topMargin = dp(8);
+        bottomBar.addView(buildTransport(), transportParams);
+        root.addView(bottomBar, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM));
+
+        insetsTarget = bars -> {
+            topBar.setPadding(bars.left + dp(12), bars.top + dp(8), bars.right + dp(12), dp(28));
+            bottomBar.setPadding(bars.left + dp(20), dp(28), bars.right + dp(20), bars.bottom + dp(16));
+        };
+    }
+
+    // ------------------------------------------------------- shared pieces
+
+    private LinearLayout buildTitleColumn(int gravity, int titleSp, int maxLines) {
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+
         TextView title = new TextView(this);
-        String mediaTitle = getIntent().getStringExtra(EXTRA_TITLE);
-        title.setText(mediaTitle == null || mediaTitle.trim().isEmpty() ? "Now playing" : mediaTitle);
-        title.setTextColor(Color.WHITE);
-        title.setTextSize(18);
-        title.setPadding(dp(12), 0, 0, 0);
-        topRow.addView(closeButton);
-        topRow.addView(title);
-        controls.addView(topRow);
+        title.setText(mediaTitle);
+        title.setTextColor(TEXT_PRIMARY);
+        title.setTextSize(titleSp);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setGravity(gravity);
+        title.setMaxLines(maxLines);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        column.addView(title, new LinearLayout.LayoutParams(MATCH, WRAP));
 
         if (!mediaArtist.isEmpty()) {
             TextView artist = new TextView(this);
             artist.setText(mediaArtist);
-            artist.setTextColor(0xFFBDBDB2);
-            artist.setTextSize(13);
-            artist.setPadding(dp(12), dp(2), 0, dp(6));
-            controls.addView(artist);
+            artist.setTextColor(TEXT_SECONDARY);
+            artist.setTextSize(titleSp >= 20 ? 15 : 13);
+            artist.setGravity(gravity);
+            artist.setMaxLines(1);
+            artist.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams artistParams = new LinearLayout.LayoutParams(MATCH, WRAP);
+            artistParams.topMargin = dp(4);
+            column.addView(artist, artistParams);
         }
+        return column;
+    }
 
+    private SeekBar buildSeekBar() {
         seekBar = new SeekBar(this);
         seekBar.setMax(1000);
+        seekBar.setPadding(dp(8), dp(14), dp(8), dp(14));
+        seekBar.setProgressTintList(ColorStateList.valueOf(ACCENT));
+        seekBar.setThumbTintList(ColorStateList.valueOf(ACCENT));
+        seekBar.setProgressBackgroundTintList(ColorStateList.valueOf(0x40FFFFFF));
+        seekBar.setContentDescription("Seek");
         seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
-                if (fromUser && player != null && player.getDuration() > 0) {
-                    timeView.setText(formatTime(player.getDuration() * progress / bar.getMax())
-                        + " / " + formatTime(player.getDuration()));
+                if (fromUser && player != null && player.getDuration() > 0 && elapsedView != null) {
+                    elapsedView.setText(formatTime(player.getDuration() * progress / bar.getMax()));
                 }
             }
 
@@ -224,61 +505,176 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
                 publishPosition();
             }
         });
-        controls.addView(seekBar, new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ));
+        return seekBar;
+    }
 
-        LinearLayout transport = new LinearLayout(this);
-        transport.setGravity(Gravity.CENTER_VERTICAL);
-        timeView = new TextView(this);
-        timeView.setTextColor(Color.WHITE);
-        timeView.setTextSize(14);
-        playPauseButton = new Button(this);
-        playPauseButton.setText("Play");
-        playPauseButton.setOnClickListener(view -> {
-            if (player == null) return;
-            if (player.isPlaying()) player.pause();
-            else player.play();
-            updateControls();
-            publishPosition();
-        });
-        transport.addView(timeView, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        transport.addView(playPauseButton);
-        controls.addView(transport);
-        root.addView(controls, controlsLayout);
+    private LinearLayout buildTimeRow() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        elapsedView = timeLabel(Gravity.START);
+        durationView = timeLabel(Gravity.END);
+        row.addView(elapsedView, new LinearLayout.LayoutParams(0, WRAP, 1f));
+        row.addView(durationView, new LinearLayout.LayoutParams(0, WRAP, 1f));
+        return row;
+    }
 
+    private TextView timeLabel(int gravity) {
+        TextView label = new TextView(this);
+        label.setTextColor(TEXT_SECONDARY);
+        label.setTextSize(12);
+        label.setGravity(gravity | Gravity.CENTER_VERTICAL);
+        label.setText("0:00");
+        return label;
+    }
+
+    private LinearLayout buildTransport() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER);
+
+        playPauseButton = iconButton(
+            R.drawable.ic_player_play, 72, 32, ACCENT, ON_ACCENT, "Play", view -> togglePlayback()
+        );
+        LinearLayout.LayoutParams playParams = new LinearLayout.LayoutParams(dp(72), dp(72));
+        playParams.setMargins(dp(28), 0, dp(28), 0);
+
+        row.addView(skipButton("-10", "Back 10 seconds", -10_000), new LinearLayout.LayoutParams(dp(52), dp(52)));
+        row.addView(playPauseButton, playParams);
+        row.addView(skipButton("+10", "Forward 10 seconds", 10_000), new LinearLayout.LayoutParams(dp(52), dp(52)));
+        return row;
+    }
+
+    private ImageButton iconButton(
+        int iconRes,
+        int sizeDp,
+        int iconSizeDp,
+        int backgroundColor,
+        int iconColor,
+        String description,
+        View.OnClickListener onClick
+    ) {
+        ImageButton button = new ImageButton(this);
+        button.setImageResource(iconRes);
+        button.setColorFilter(iconColor);
+        button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        int padding = Math.max(0, (dp(sizeDp) - dp(iconSizeDp)) / 2);
+        button.setPadding(padding, padding, padding, padding);
+        button.setBackground(pressable(oval(backgroundColor), oval(Color.WHITE)));
+        button.setContentDescription(description);
+        button.setOnClickListener(onClick);
+        return button;
+    }
+
+    private TextView skipButton(String label, String description, final long deltaMs) {
+        TextView button = new TextView(this);
+        button.setText(label);
+        button.setTextColor(TEXT_PRIMARY);
+        button.setTextSize(14);
+        button.setTypeface(Typeface.DEFAULT_BOLD);
+        button.setGravity(Gravity.CENTER);
+        button.setBackground(pressable(oval(SURFACE_TINT), oval(Color.WHITE)));
+        button.setContentDescription(description);
+        button.setClickable(true);
+        button.setFocusable(true);
+        button.setOnClickListener(view -> seekBy(deltaMs));
+        return button;
+    }
+
+    private TextView pillButton(String label, boolean primary, View.OnClickListener onClick) {
+        TextView button = new TextView(this);
+        button.setText(label);
+        button.setTextSize(15);
+        button.setTypeface(Typeface.DEFAULT_BOLD);
+        button.setGravity(Gravity.CENTER);
+        button.setTextColor(primary ? ON_ACCENT : TEXT_PRIMARY);
+        button.setMinHeight(dp(48));
+        button.setMinWidth(dp(120));
+        button.setPadding(dp(24), 0, dp(24), 0);
+        button.setBackground(pressable(pill(primary ? ACCENT : SURFACE_TINT), pill(Color.WHITE)));
+        button.setClickable(true);
+        button.setFocusable(true);
+        button.setOnClickListener(onClick);
+        return button;
+    }
+
+    private GradientDrawable oval(int color) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setShape(GradientDrawable.OVAL);
+        drawable.setColor(color);
+        return drawable;
+    }
+
+    private GradientDrawable pill(int color) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setShape(GradientDrawable.RECTANGLE);
+        drawable.setCornerRadius(dp(28));
+        drawable.setColor(color);
+        return drawable;
+    }
+
+    private Drawable pressable(Drawable content, Drawable mask) {
+        return new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), content, mask);
+    }
+
+    private void buildErrorPanel(FrameLayout root) {
         errorPanel = new FrameLayout(this);
-        errorPanel.setBackgroundColor(0xF0000000);
+        errorPanel.setBackgroundColor(0xF2101410);
+        errorPanel.setClickable(true);
         errorPanel.setVisibility(View.GONE);
+
         LinearLayout errorContent = new LinearLayout(this);
         errorContent.setOrientation(LinearLayout.VERTICAL);
-        errorContent.setGravity(Gravity.CENTER);
+        errorContent.setGravity(Gravity.CENTER_HORIZONTAL);
         errorContent.setPadding(dp(32), dp(24), dp(32), dp(24));
-        errorMessageView = new TextView(this);
-        errorMessageView.setTextColor(Color.WHITE);
-        errorMessageView.setTextSize(17);
-        Button retryButton = new Button(this);
-        retryButton.setText("Retry");
-        retryButton.setOnClickListener(view -> retryPlayback());
-        Button errorCloseButton = new Button(this);
-        errorCloseButton.setText("Close");
-        errorCloseButton.setOnClickListener(view -> closePlayer());
-        errorContent.addView(errorMessageView);
-        errorContent.addView(retryButton);
-        errorContent.addView(errorCloseButton);
-        errorPanel.addView(errorContent, new FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            Gravity.CENTER
-        ));
-        root.addView(errorPanel, new FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.MATCH_PARENT
-        ));
 
-        setContentView(root);
-        installGestureOverlay();
+        TextView errorTitle = new TextView(this);
+        errorTitle.setText("Can't play this file");
+        errorTitle.setTextColor(TEXT_PRIMARY);
+        errorTitle.setTextSize(20);
+        errorTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        errorTitle.setGravity(Gravity.CENTER);
+        errorContent.addView(errorTitle, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        errorMessageView = new TextView(this);
+        errorMessageView.setTextColor(TEXT_SECONDARY);
+        errorMessageView.setTextSize(15);
+        errorMessageView.setGravity(Gravity.CENTER);
+        errorMessageView.setLineSpacing(dp(3), 1f);
+        LinearLayout.LayoutParams messageParams = new LinearLayout.LayoutParams(MATCH, WRAP);
+        messageParams.topMargin = dp(10);
+        errorContent.addView(errorMessageView, messageParams);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams closeParams = new LinearLayout.LayoutParams(WRAP, WRAP);
+        closeParams.rightMargin = dp(12);
+        actions.addView(pillButton("Close", false, view -> closePlayer()), closeParams);
+        actions.addView(pillButton("Try again", true, view -> retryPlayback()), new LinearLayout.LayoutParams(WRAP, WRAP));
+        LinearLayout.LayoutParams actionsParams = new LinearLayout.LayoutParams(MATCH, WRAP);
+        actionsParams.topMargin = dp(24);
+        errorContent.addView(actions, actionsParams);
+
+        errorPanel.addView(errorContent, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER));
+        root.addView(errorPanel, new FrameLayout.LayoutParams(MATCH, MATCH));
+    }
+
+    private void togglePlayback() {
+        if (player == null) return;
+        if (player.isPlaying()) player.pause();
+        else player.play();
+        updateControls();
+        publishPosition();
+    }
+
+    private void seekBy(long deltaMs) {
+        if (player == null) return;
+        long duration = player.getDuration();
+        long target = player.getCurrentPosition() + deltaMs;
+        if (duration > 0) target = Math.min(duration, target);
+        player.seekTo(Math.max(0, target));
+        updateControls();
+        publishPosition();
     }
 
     private void installGestureOverlay() {
@@ -343,9 +739,10 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
                 return true;
             }
         });
+        // Claim touches no control handles so double-tap, scrub and the brightness/volume swipes get the whole gesture.
         findViewById(android.R.id.content).setOnTouchListener((view, event) -> {
             gestures.onTouchEvent(event);
-            return false;
+            return true;
         });
     }
 
@@ -452,11 +849,11 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
             ? ((PlaybackException) error).getErrorCodeName()
             : "";
         if (error instanceof SecurityException || errorName.contains("IO_NO_PERMISSION")) {
-            message = "Android can no longer read this item. Reopen or rescan it in the library to restore access.";
+            message = "OG can no longer read this file. Rescan your device to restore access.";
         } else if (errorName.contains("UNSUPPORTED") || errorName.contains("DECODER")) {
-            message = "This device could not decode the media's container or audio/video codec. Try a different file, such as MP4 with H.264/AAC; support varies by device.";
+            message = "This phone can't play this file's format. Try a different file.";
         } else {
-            message = "Playback failed. Check that the library item is still available and readable, then try another file.";
+            message = "Playback failed. Make sure the file is still on your device, then try again.";
         }
 
         errorMessageView.setText(message);
@@ -479,14 +876,23 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
     }
 
     private void updateControls() {
-        if (player == null || timeView == null || seekBar == null || playPauseButton == null) return;
+        if (player == null || elapsedView == null || durationView == null || seekBar == null || playPauseButton == null) {
+            return;
+        }
         long duration = Math.max(0, player.getDuration());
         long position = Math.max(0, player.getCurrentPosition());
         if (!seeking) {
             seekBar.setProgress(duration > 0 ? (int) Math.min(seekBar.getMax(), position * seekBar.getMax() / duration) : 0);
+            elapsedView.setText(formatTime(position));
         }
-        timeView.setText(formatTime(position) + " / " + formatTime(duration));
-        playPauseButton.setText(player.isPlaying() ? "Pause" : "Play");
+        durationView.setText(formatTime(duration));
+        boolean playing = player.isPlaying();
+        if (!iconInitialized || playing != showingPause) {
+            iconInitialized = true;
+            showingPause = playing;
+            playPauseButton.setImageResource(playing ? R.drawable.ic_player_pause : R.drawable.ic_player_play);
+            playPauseButton.setContentDescription(playing ? "Pause" : "Play");
+        }
     }
 
     private void publishPosition() {
@@ -515,8 +921,14 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
     }
 
     private String formatTime(long timeMs) {
-        long seconds = timeMs / 1000;
-        return String.format(Locale.getDefault(), "%d:%02d", seconds / 60, seconds % 60);
+        long totalSeconds = timeMs / 1000;
+        long hours = totalSeconds / 3600;
+        long minutes = (totalSeconds % 3600) / 60;
+        long seconds = totalSeconds % 60;
+        if (hours > 0) {
+            return String.format(Locale.getDefault(), "%d:%02d:%02d", hours, minutes, seconds);
+        }
+        return String.format(Locale.getDefault(), "%d:%02d", minutes, seconds);
     }
 
     private int dp(int value) {
@@ -529,6 +941,7 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
         if (activeInstance == this) activeInstance = null;
         MediaSessionHolder.release();
         handler.removeCallbacks(positionUpdater);
+        artworkExecutor.shutdownNow();
         if (player != null) {
             if (surfaceView != null) player.setVideoSurfaceView(null);
             player.release();

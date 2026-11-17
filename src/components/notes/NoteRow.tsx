@@ -56,7 +56,7 @@ export function NoteRow({
   return (
     <div
       className={clsx(
-        'group relative flex items-start gap-3 border-b border-[var(--og-border)] px-3 py-2.5 transition-colors',
+        'group relative flex items-start gap-3 border-b border-[var(--og-border)] px-4 py-2.5 transition-colors',
         selected || bulkSelected ? 'bg-[var(--og-selected)]' : 'hover:bg-[var(--og-hover)]',
       )}
     >

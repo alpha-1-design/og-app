@@ -5,6 +5,7 @@ import {
   Import,
   PenLine,
   Plus,
+  Zap,
   Search,
   SlidersHorizontal,
   StickyNote,
@@ -60,7 +61,7 @@ interface NotesListProps {
 
 function SkeletonRows() {
   return (
-    <div aria-hidden className="px-3 py-2">
+    <div aria-hidden className="px-4 py-2">
       {Array.from({ length: 7 }, (_, index) => (
         <div key={index} className="flex items-start gap-3 border-b border-[var(--og-border)] py-2.5">
           <div className="h-4 w-4 flex-none animate-pulse rounded-[var(--r-sm)] bg-[var(--og-surface-2)]" />
@@ -137,7 +138,7 @@ export function NotesList({
 
   return (
     <div className="relative flex h-full flex-col bg-[var(--og-bg)]">
-      <div className="flex flex-none flex-col gap-2 border-b border-[var(--og-border)] px-3 pb-3 pt-3">
+      <div className="flex flex-none flex-col gap-2 border-b border-[var(--og-border)] px-4 pb-3 pt-3">
         <div className="flex items-center gap-2">
           <div className="relative flex-1">
             <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--og-muted-2)]" />
@@ -160,7 +161,7 @@ export function NotesList({
                 type="button"
                 aria-label="Clear search"
                 onClick={onClearSearch}
-                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1 text-[var(--og-muted)] hover:text-[var(--og-text)]"
+                className="absolute right-0 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-full text-[var(--og-muted)] hover:text-[var(--og-text)]"
               >
                 <X size={14} />
               </button>
@@ -187,7 +188,7 @@ export function NotesList({
                   onClick={() => setSortOpen(false)}
                 />
                 <div className="og-pop absolute right-0 z-20 mt-1 w-40 overflow-hidden rounded-[var(--r-md)] border border-[var(--og-border)] bg-[var(--og-surface)] py-1 shadow-[var(--og-shadow)]">
-                  <div className="px-3 py-1 font-mono text-[10px] uppercase tracking-wide text-[var(--og-muted-2)]">
+                  <div className="px-4 py-1 font-mono text-[10px] uppercase tracking-wide text-[var(--og-muted-2)]">
                     Sort
                   </div>
                   {SORT_OPTIONS.map((option) => (
@@ -199,7 +200,7 @@ export function NotesList({
                         setSortOpen(false);
                       }}
                       className={clsx(
-                        'flex w-full items-center justify-between px-3 py-1.5 text-left text-sm',
+                        'flex w-full items-center justify-between px-4 py-1.5 text-left text-sm',
                         sort === option.id
                           ? 'text-[var(--og-accent)]'
                           : 'text-[var(--og-text-2)] hover:bg-[var(--og-hover)]',
@@ -262,7 +263,7 @@ export function NotesList({
       </div>
 
       {selectionMode && (
-        <div className="flex flex-none items-center gap-2 border-b border-[var(--og-border)] bg-[var(--og-accent-soft)] px-3 py-2 text-sm">
+        <div className="flex flex-none items-center gap-2 border-b border-[var(--og-border)] bg-[var(--og-accent-soft)] px-4 py-2 text-sm">
           <span className="font-medium text-[var(--og-accent-ink)]">{selection.size} selected</span>
           <div className="ml-auto flex items-center gap-1">
             <IconButton label="Pin selected" icon={<span className="text-xs font-semibold">Pin</span>} size="sm" onClick={() => onBulkPin(true)} />
@@ -329,7 +330,7 @@ export function NotesList({
               items.map(renderRow)
             ) : (
               <>
-                <div className="flex items-center gap-1 px-3 pb-1 pt-2">
+                <div className="flex items-center gap-1 px-4 pb-1 pt-2">
                   <button
                     type="button"
                     onClick={onTogglePinned}
@@ -359,7 +360,7 @@ export function NotesList({
         onClick={onCapture}
         className="absolute bottom-4 right-4 flex h-12 w-12 items-center justify-center rounded-full border border-[var(--og-border)] bg-[var(--og-surface)] text-[var(--og-accent-ink)] shadow-[var(--og-shadow)] transition-transform hover:scale-105 active:scale-95"
       >
-        <Plus size={22} />
+        <Zap size={20} />
       </button>
 
       <input

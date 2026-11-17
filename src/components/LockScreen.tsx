@@ -91,7 +91,7 @@ export function LockScreen() {
               type="button"
               onClick={() => setVisible((value) => !value)}
               aria-label={visible ? 'Hide passphrase' : 'Show passphrase'}
-              className="absolute right-1 top-1/2 flex size-10 -translate-y-1/2 items-center justify-center rounded-xl text-[var(--muted)]"
+              className="absolute right-1 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-xl text-[var(--muted)]"
             >
               {visible ? <EyeOff size={16} /> : <Eye size={16} />}
             </button>

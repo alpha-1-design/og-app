@@ -100,7 +100,7 @@ function MovieGrid({ items, onSelect, onPlay, onToggleWatchlist }: MovieGridProp
                 aria-label={item.metadata.favorite === true ? `Remove ${item.title} from watchlist` : `Add ${item.title} to watchlist`}
                 aria-pressed={item.metadata.favorite === true}
                 onClick={() => onToggleWatchlist(item)}
-                className={`absolute left-2 top-2 grid size-8 place-items-center rounded-full backdrop-blur transition-colors ${
+                className={`absolute left-2 top-2 grid size-11 place-items-center rounded-full backdrop-blur transition-colors ${
                   item.metadata.favorite === true
                     ? 'bg-white text-black'
                     : 'bg-black/45 text-white/90 hover:bg-black/65'
@@ -280,7 +280,7 @@ export function MoviesModule({
             </label>
             <label className="flex min-h-12 shrink-0 items-center rounded-lg border border-[var(--border)] bg-[var(--surface)] pl-2.5 pr-1 text-sm">
               <ArrowUpDown aria-hidden="true" size={15} className="mr-1 shrink-0 text-[var(--muted)]" />
-              <select aria-label="Sort movies" value={sort} onChange={(event) => setSort(event.target.value as MovieSort)} className="h-10 max-w-32 bg-transparent text-[var(--text)]">
+              <select aria-label="Sort movies" value={sort} onChange={(event) => setSort(event.target.value as MovieSort)} className="h-11 max-w-32 bg-transparent text-[var(--text)]">
                 <option value="recent">Recently added</option>
                 <option value="title">Title</option>
                 <option value="year">Year</option>
@@ -416,7 +416,7 @@ export function MoviesModule({
                     <button
                       type="button"
                       onClick={() => (onPlay ? onPlay(featuredMovie) : selectItem(featuredMovie))}
-                      className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-white px-4 text-sm font-semibold text-black transition-transform active:scale-[0.98] hover:bg-white/90"
+                      className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-white px-4 text-sm font-semibold text-black transition-transform active:scale-[0.98] hover:bg-white/90"
                     >
                       <Play aria-hidden="true" size={14} fill="currentColor" />
                       {isInProgress(featuredMovie) ? 'Resume' : 'Play'}
@@ -424,7 +424,7 @@ export function MoviesModule({
                     <button
                       type="button"
                       onClick={() => selectItem(featuredMovie)}
-                      className="min-h-10 rounded-lg border border-white/30 px-3 text-sm font-medium text-white/90 hover:bg-white/10"
+                      className="min-h-11 rounded-lg border border-white/30 px-3 text-sm font-medium text-white/90 hover:bg-white/10"
                     >
                       Details
                     </button>

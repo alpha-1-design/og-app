@@ -188,7 +188,7 @@ export function PlayerSurface() {
       </div>
 
       {expanded && (
-        <div className="fixed inset-0 z-50 flex flex-col overflow-hidden bg-[var(--bg)]">
+        <div className="fixed inset-0 z-50 flex flex-col overflow-hidden pl-[var(--safe-area-left)] pr-[var(--safe-area-right)] bg-[var(--bg)]">
           <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[62%] overflow-hidden">
             {currentItem && (
               <div className="size-full scale-125 opacity-40 blur-3xl">
@@ -357,7 +357,7 @@ export function PlayerSurface() {
                 <div className="w-full rounded-2xl border border-[var(--border)] bg-[var(--surface)]/80 p-4 backdrop-blur">
                   <div className="mb-2 flex items-center justify-between">
                     <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--muted)]">Lyrics</span>
-                    <button type="button" aria-label="Hide lyrics" onClick={() => setLyricsOpen(false)} className="grid size-8 place-items-center rounded-full text-[var(--muted)]">
+                    <button type="button" aria-label="Hide lyrics" onClick={() => setLyricsOpen(false)} className="grid size-11 place-items-center rounded-full text-[var(--muted)]">
                       <X size={14} />
                     </button>
                   </div>
@@ -387,7 +387,7 @@ export function PlayerSurface() {
                 <div className="w-full rounded-2xl border border-[var(--border)] bg-[var(--surface)]/80 p-4 backdrop-blur">
                   <div className="mb-2 flex items-center justify-between">
                     <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--muted)]">Audio &amp; subtitles</span>
-                    <button type="button" aria-label="Hide tracks" onClick={() => setTracksOpen(false)} className="grid size-8 place-items-center rounded-full text-[var(--muted)]">
+                    <button type="button" aria-label="Hide tracks" onClick={() => setTracksOpen(false)} className="grid size-11 place-items-center rounded-full text-[var(--muted)]">
                       <X size={14} />
                     </button>
                   </div>
@@ -475,13 +475,13 @@ export function PlayerSurface() {
                       key={minutes}
                       type="button"
                       onClick={() => setSleep(minutes)}
-                      className="min-h-10 rounded-full border border-[var(--border)] px-3.5 text-sm text-[var(--text-2)] active:bg-[var(--hover)]"
+                      className="min-h-11 rounded-full border border-[var(--border)] px-3.5 text-sm text-[var(--text-2)] active:bg-[var(--hover)]"
                     >
                       {minutes}m
                     </button>
                   ))}
                   {sleepAt && (
-                    <button type="button" onClick={() => setSleep(null)} className="min-h-10 rounded-full border border-[var(--danger)] px-3.5 text-sm text-[var(--danger)]">
+                    <button type="button" onClick={() => setSleep(null)} className="min-h-11 rounded-full border border-[var(--danger)] px-3.5 text-sm text-[var(--danger)]">
                       Off
                     </button>
                   )}
@@ -538,13 +538,13 @@ function QueueSheet({ onClose }: { onClose: () => void }) {
           </span>
         </button>
         <div className="flex shrink-0 items-center">
-          <button type="button" aria-label={`Move ${entry.title} up`} onClick={() => moveInQueue(entry.id, -1)} className="grid size-10 place-items-center rounded-lg text-[var(--muted)] hover:bg-[var(--hover)]">
+          <button type="button" aria-label={`Move ${entry.title} up`} onClick={() => moveInQueue(entry.id, -1)} className="grid size-11 place-items-center rounded-lg text-[var(--muted)] hover:bg-[var(--hover)]">
             <ChevronUp size={16} />
           </button>
-          <button type="button" aria-label={`Move ${entry.title} down`} onClick={() => moveInQueue(entry.id, 1)} className="grid size-10 place-items-center rounded-lg text-[var(--muted)] hover:bg-[var(--hover)]">
+          <button type="button" aria-label={`Move ${entry.title} down`} onClick={() => moveInQueue(entry.id, 1)} className="grid size-11 place-items-center rounded-lg text-[var(--muted)] hover:bg-[var(--hover)]">
             <ChevronDown size={16} />
           </button>
-          <button type="button" aria-label={`Remove ${entry.title} from queue`} onClick={() => removeFromQueue(entry.id)} className="grid size-10 place-items-center rounded-lg text-[var(--muted)] hover:bg-[var(--hover)]">
+          <button type="button" aria-label={`Remove ${entry.title} from queue`} onClick={() => removeFromQueue(entry.id)} className="grid size-11 place-items-center rounded-lg text-[var(--muted)] hover:bg-[var(--hover)]">
             <X size={16} />
           </button>
         </div>

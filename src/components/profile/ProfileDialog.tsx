@@ -53,7 +53,7 @@ export function ProfileDialog({ profile, saving, error, onSave, onLogout, onOpen
             <button
               type="button"
               onClick={onOpenSettings}
-              className="flex min-h-10 items-center gap-1.5 rounded-xl px-2.5 text-sm font-medium text-[var(--muted)] hover:bg-[var(--hover)]"
+              className="flex min-h-11 items-center gap-1.5 rounded-xl px-2.5 text-sm font-medium text-[var(--muted)] hover:bg-[var(--hover)]"
             >
               <Settings size={16} aria-hidden="true" /> Settings
             </button>
@@ -61,7 +61,7 @@ export function ProfileDialog({ profile, saving, error, onSave, onLogout, onOpen
               type="button"
               onClick={onClose}
               aria-label="Close profile"
-              className="flex size-10 items-center justify-center rounded-xl text-[var(--muted)] hover:bg-[var(--hover)]"
+              className="flex size-11 items-center justify-center rounded-xl text-[var(--muted)] hover:bg-[var(--hover)]"
             >
               <X size={18} aria-hidden="true" />
             </button>

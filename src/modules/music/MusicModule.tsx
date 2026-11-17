@@ -184,7 +184,7 @@ export function MusicModule({
                 <button
                   type="button"
                   onClick={() => onPlay(audio[0], audio)}
-                  className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-[var(--accent-ink)] px-3 text-xs font-semibold text-[var(--bg)]"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[var(--accent-ink)] px-3 text-xs font-semibold text-[var(--bg)]"
                 >
                   <Play aria-hidden="true" size={14} fill="currentColor" /> Play
                 </button>
@@ -195,7 +195,7 @@ export function MusicModule({
                     if (!shuffle) toggleShuffle();
                     onPlay(audio[Math.floor(Math.random() * audio.length)], audio);
                   }}
-                  className="grid size-10 place-items-center rounded-xl border border-[var(--border)] text-[var(--muted)] transition-colors hover:bg-[var(--hover)]"
+                  className="grid size-11 place-items-center rounded-xl border border-[var(--border)] text-[var(--muted)] transition-colors hover:bg-[var(--hover)]"
                 >
                   <Shuffle aria-hidden="true" size={15} />
                 </button>
@@ -216,7 +216,7 @@ export function MusicModule({
             </label>
             <label className="flex min-h-12 shrink-0 items-center rounded-lg border border-[var(--border)] bg-[var(--surface)] pl-2.5 pr-1 text-sm">
               <ArrowUpDown aria-hidden="true" size={15} className="mr-1 shrink-0 text-[var(--muted)]" />
-              <select aria-label="Sort music" value={sort} onChange={(event) => setSort(event.target.value as MusicSort)} className="h-10 max-w-32 bg-transparent text-[var(--text)]">
+              <select aria-label="Sort music" value={sort} onChange={(event) => setSort(event.target.value as MusicSort)} className="h-11 max-w-32 bg-transparent text-[var(--text)]">
                 <option value="recent">Recently added</option>
                 <option value="title">Title</option>
                 <option value="artist">Artist</option>
@@ -367,7 +367,7 @@ export function MusicModule({
                         type="button"
                         onClick={() => onPlay(group.tracks[0], group.tracks)}
                         aria-label={`Play ${group.album || 'songs'}`}
-                        className="grid size-9 place-items-center rounded-full text-[var(--accent-music)] hover:bg-[var(--hover)]"
+                        className="grid size-11 place-items-center rounded-full text-[var(--accent-music)] hover:bg-[var(--hover)]"
                       >
                         <Play aria-hidden="true" size={15} fill="currentColor" />
                       </button>

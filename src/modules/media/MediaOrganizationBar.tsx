@@ -10,6 +10,12 @@ interface MediaOrganizationBarProps {
   onRemove: (id: string) => Promise<void>;
 }
 
+const kindPlurals: Record<MediaOrganizationKind, string> = {
+  space: 'Spaces',
+  collection: 'Collections',
+  category: 'Categories',
+};
+
 const kindLabels: Record<MediaOrganizationKind, string> = {
   space: 'Space',
   collection: 'Collection',
@@ -86,7 +92,7 @@ export function MediaOrganizationBar({ organizations, activeId, onSelect, onCrea
                 <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Make it yours</p>
                 <h2 id="organization-title" className="text-xl font-semibold">Spaces & categories</h2>
               </div>
-              <button type="button" aria-label="Close organization manager" onClick={() => setDialogOpen(false)} className="flex size-10 items-center justify-center rounded-xl text-[var(--muted)] hover:bg-[var(--hover)]">×</button>
+              <button type="button" aria-label="Close organization manager" onClick={() => setDialogOpen(false)} className="flex size-11 items-center justify-center rounded-xl text-[var(--muted)] hover:bg-[var(--hover)]">×</button>
             </div>
             <p className="mb-5 text-sm text-[var(--muted)]">Personal labels, stored on this device. They only organize your library.</p>
             <form onSubmit={(event) => void createOrganization(event)} className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
@@ -108,8 +114,8 @@ export function MediaOrganizationBar({ organizations, activeId, onSelect, onCrea
                 const entries = organizations.filter((organization) => organization.kind === group);
                 if (!entries.length) return null;
                 return (
-                  <section key={group} aria-label={`${kindLabels[group]}s`}>
-                    <h3 className="mb-1 text-xs font-medium text-[var(--muted)]">{kindLabels[group]}s</h3>
+                  <section key={group} aria-label={kindPlurals[group]}>
+                    <h3 className="mb-1 text-xs font-medium text-[var(--muted)]">{kindPlurals[group]}</h3>
                     <ul className="divide-y divide-[var(--border)] rounded-lg border border-[var(--border)]">
                       {entries.map((organization) => (
                         <li key={organization.id} className="flex min-h-12 items-center justify-between gap-3 px-3 py-1">

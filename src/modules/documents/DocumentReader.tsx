@@ -200,7 +200,7 @@ export function DocumentReader({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-[var(--bg)]">
+    <div className="fixed inset-0 z-50 flex flex-col pt-[var(--safe-area-top)] pb-[var(--safe-area-bottom)] pl-[var(--safe-area-left)] pr-[var(--safe-area-right)] bg-[var(--bg)]">
       <header className="flex h-14 flex-none items-center gap-2 border-b border-[var(--border)] px-3">
         <h1 className="min-w-0 flex-1 truncate text-sm font-semibold">{item.title || 'Document'}</h1>
         <label className="hidden items-center gap-1 sm:flex">
@@ -220,7 +220,7 @@ export function DocumentReader({
           type="button"
           onClick={() => setMarksOpen((open) => !open)}
           aria-pressed={marksOpen}
-          className={`min-h-10 rounded-lg border px-3 text-xs ${marksOpen ? 'border-[var(--accent)] text-[var(--accent-ink)]' : 'border-[var(--border)] hover:bg-[var(--hover)]'}`}
+          className={`min-h-11 rounded-lg border px-3 text-xs ${marksOpen ? 'border-[var(--accent)] text-[var(--accent-ink)]' : 'border-[var(--border)] hover:bg-[var(--hover)]'}`}
         >
           Marks ({marks.length})
         </button>
@@ -228,7 +228,7 @@ export function DocumentReader({
           type="button"
           onClick={toggleSpeech}
           aria-label={speaking ? 'Stop read-aloud' : 'Read page aloud'}
-          className={`flex h-10 w-10 items-center justify-center rounded-lg border ${
+          className={`flex h-11 w-11 items-center justify-center rounded-lg border ${
             speaking ? 'border-[var(--accent)] text-[var(--accent-ink)]' : 'border-[var(--border)] hover:bg-[var(--hover)]'
           }`}
         >
@@ -238,14 +238,14 @@ export function DocumentReader({
           type="button"
           onClick={() => setCiteOpen((open) => !open)}
           aria-pressed={citeOpen}
-          className={`min-h-10 rounded-lg border px-3 text-xs ${citeOpen ? 'border-[var(--accent)] text-[var(--accent-ink)]' : 'border-[var(--border)] hover:bg-[var(--hover)]'}`}
+          className={`min-h-11 rounded-lg border px-3 text-xs ${citeOpen ? 'border-[var(--accent)] text-[var(--accent-ink)]' : 'border-[var(--border)] hover:bg-[var(--hover)]'}`}
         >
           Cite
         </button>
         <button
           type="button"
           onClick={() => void copyQuote()}
-          className="min-h-10 rounded-lg border border-[var(--border)] px-3 text-xs hover:bg-[var(--hover)]"
+          className="min-h-11 rounded-lg border border-[var(--border)] px-3 text-xs hover:bg-[var(--hover)]"
         >
           Copy quote
         </button>
@@ -253,7 +253,7 @@ export function DocumentReader({
           type="button"
           onClick={close}
           aria-label="Close reader"
-          className="flex h-10 w-10 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--hover)]"
+          className="flex h-11 w-11 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--hover)]"
         >
           <X size={18} />
         </button>
@@ -358,7 +358,7 @@ export function DocumentReader({
             aria-label="Previous page"
             disabled={!pdf || page <= 1}
             onClick={() => setPage((current) => Math.max(1, current - 1))}
-            className="flex h-10 w-10 items-center justify-center rounded-lg hover:bg-[var(--hover)] disabled:opacity-40"
+            className="flex h-11 w-11 items-center justify-center rounded-lg hover:bg-[var(--hover)] disabled:opacity-40"
           >
             <ChevronLeft size={18} />
           </button>
@@ -370,7 +370,7 @@ export function DocumentReader({
             aria-label="Next page"
             disabled={!pdf || page >= pdf.numPages}
             onClick={() => setPage((current) => Math.min(pdf?.numPages ?? 1, current + 1))}
-            className="flex h-10 w-10 items-center justify-center rounded-lg hover:bg-[var(--hover)] disabled:opacity-40"
+            className="flex h-11 w-11 items-center justify-center rounded-lg hover:bg-[var(--hover)] disabled:opacity-40"
           >
             <ChevronRight size={18} />
           </button>
@@ -380,7 +380,7 @@ export function DocumentReader({
             type="button"
             aria-label="Zoom out"
             onClick={() => setZoom((current) => Math.max(0.5, Number((current - 0.25).toFixed(2))))}
-            className="flex h-10 w-10 items-center justify-center rounded-lg hover:bg-[var(--hover)]"
+            className="flex h-11 w-11 items-center justify-center rounded-lg hover:bg-[var(--hover)]"
           >
             <Minus size={16} />
           </button>
@@ -388,7 +388,7 @@ export function DocumentReader({
             type="button"
             onClick={() => setZoom(1)}
             aria-label="Fit page to screen width"
-            className="min-h-10 min-w-14 rounded-lg px-1 text-center text-xs tabular-nums text-[var(--muted)] hover:bg-[var(--hover)]"
+            className="min-h-11 min-w-14 rounded-lg px-1 text-center text-xs tabular-nums text-[var(--muted)] hover:bg-[var(--hover)]"
           >
             {zoom === 1 ? 'Fit' : `${Math.round(zoom * 100)}%`}
           </button>
@@ -396,7 +396,7 @@ export function DocumentReader({
             type="button"
             aria-label="Zoom in"
             onClick={() => setZoom((current) => Math.min(4, Number((current + 0.25).toFixed(2))))}
-            className="flex h-10 w-10 items-center justify-center rounded-lg hover:bg-[var(--hover)]"
+            className="flex h-11 w-11 items-center justify-center rounded-lg hover:bg-[var(--hover)]"
           >
             <Plus size={16} />
           </button>

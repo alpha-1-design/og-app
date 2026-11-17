@@ -81,7 +81,7 @@ export function SettingsModule({
   }, []);
 
   const exportLibrary = () => {
-    const items = useLibraryStore.getState().items;
+    const items = useLibraryStore.getState().items.filter((item) => !item.flags.vault);
     const blob = new Blob([JSON.stringify({ exportedAt: Date.now(), items }, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -212,7 +212,7 @@ export function SettingsModule({
             <button
               type="button"
               onClick={() => void logout()}
-              className="min-h-10 shrink-0 rounded-xl border border-[var(--border)] px-4 text-sm font-medium hover:bg-[var(--hover)]"
+              className="min-h-11 shrink-0 rounded-xl border border-[var(--border)] px-4 text-sm font-medium hover:bg-[var(--hover)]"
             >
               Lock
             </button>

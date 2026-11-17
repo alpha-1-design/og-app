@@ -249,7 +249,7 @@ export function WhiteboardCanvas({ strokes, onChange, onDone }: WhiteboardCanvas
   const canRedo = future.current.length > 0;
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-[var(--bg)] text-[var(--text)]">
+    <div className="fixed inset-0 z-50 flex flex-col pl-[var(--safe-area-left)] pr-[var(--safe-area-right)] bg-[var(--bg)] text-[var(--text)]">
       <header
         className="flex flex-none items-center gap-1.5 border-b border-[var(--border)] px-3 pb-2"
         style={{ paddingTop: 'calc(var(--safe-area-top) + 8px)' }}
@@ -258,7 +258,7 @@ export function WhiteboardCanvas({ strokes, onChange, onDone }: WhiteboardCanvas
           type="button"
           onClick={onDone}
           aria-label="Close sketch"
-          className="flex size-10 items-center justify-center rounded-xl text-[var(--muted)] hover:bg-[var(--hover)]"
+          className="flex size-11 items-center justify-center rounded-xl text-[var(--muted)] hover:bg-[var(--hover)]"
         >
           <X size={18} />
         </button>
@@ -268,7 +268,7 @@ export function WhiteboardCanvas({ strokes, onChange, onDone }: WhiteboardCanvas
           onClick={undo}
           disabled={!canUndo}
           aria-label="Undo"
-          className="flex size-10 items-center justify-center rounded-xl hover:bg-[var(--hover)] disabled:opacity-35"
+          className="flex size-11 items-center justify-center rounded-xl hover:bg-[var(--hover)] disabled:opacity-35"
         >
           <Undo2 size={17} />
         </button>
@@ -277,7 +277,7 @@ export function WhiteboardCanvas({ strokes, onChange, onDone }: WhiteboardCanvas
           onClick={redo}
           disabled={!canRedo}
           aria-label="Redo"
-          className="flex size-10 items-center justify-center rounded-xl hover:bg-[var(--hover)] disabled:opacity-35"
+          className="flex size-11 items-center justify-center rounded-xl hover:bg-[var(--hover)] disabled:opacity-35"
         >
           <Redo2 size={17} />
         </button>
@@ -286,7 +286,7 @@ export function WhiteboardCanvas({ strokes, onChange, onDone }: WhiteboardCanvas
           onClick={exportPng}
           disabled={allPoints.length === 0}
           aria-label="Export PNG"
-          className="flex size-10 items-center justify-center rounded-xl hover:bg-[var(--hover)] disabled:opacity-35"
+          className="flex size-11 items-center justify-center rounded-xl hover:bg-[var(--hover)] disabled:opacity-35"
         >
           <ImageDown size={17} />
         </button>

@@ -848,7 +848,7 @@ return (
       />
 
       {findOpen && (
-        <div className="flex flex-none items-center gap-1.5 border-b border-[var(--og-border)] bg-[var(--og-surface)] px-3 py-1.5">
+        <div className="flex flex-none items-center gap-1.5 border-b border-[var(--og-border)] bg-[var(--og-surface)] px-4 py-1.5">
           <Search size={14} className="flex-none text-[var(--og-muted-2)]" />
           <input
             ref={findRef}
@@ -960,7 +960,7 @@ return (
         <div
           role="toolbar"
           aria-label="Formatting"
-          className="flex flex-none gap-0.5 overflow-x-auto border-t border-[var(--og-border)] px-3 py-1.5"
+          className="flex flex-none gap-0.5 overflow-x-auto border-t border-[var(--og-border)] px-4 py-1.5"
         >
           {toolbarButton('Bold (⌘B)', <Bold size={16} />, () => applyEdit(wrapSelection(currentState(), '**')))}
           {toolbarButton('Italic (⌘I)', <Italic size={16} />, () => applyEdit(wrapSelection(currentState(), '_')))}

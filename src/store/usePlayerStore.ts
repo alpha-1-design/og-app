@@ -147,7 +147,7 @@ export const usePlayerStore = create<PlayerState>()((set, get) => {
     next: () => {
       const index = pickNextIndex();
       if (index === -1) {
-        set({ current: null, isPlaying: false, positionMs: 0, durationMs: 0 });
+        set({ isPlaying: false, positionMs: 0 });
         return;
       }
       const { queue } = get();

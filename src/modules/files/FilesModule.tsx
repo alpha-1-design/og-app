@@ -332,7 +332,7 @@ export function FilesModule({
           type="button"
           aria-label="Close details"
           onClick={() => setSelectedId(null)}
-          className="flex h-10 w-10 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--hover)] focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--focus-ring-color)]"
+          className="flex h-11 w-11 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--hover)] focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--focus-ring-color)]"
         >
           <X aria-hidden size={18} />
         </button>
@@ -354,7 +354,7 @@ export function FilesModule({
         <button
           type="button"
           onClick={() => void openInReader(selectedItem)}
-          className="mt-4 inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg border border-[var(--accent-files)] bg-[var(--accent-files-soft)] px-3 text-sm font-medium"
+          className="mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-[var(--accent-files)] bg-[var(--accent-files-soft)] px-3 text-sm font-medium"
         >
           <BookOpen aria-hidden size={16} /> Open reader
         </button>
@@ -371,7 +371,7 @@ export function FilesModule({
                 type="button"
                 onClick={() => void runInspection(selectedItem)}
                 disabled={inspecting}
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--border)] px-2.5 text-xs hover:bg-[var(--hover)] disabled:opacity-60"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--border)] px-2.5 text-xs hover:bg-[var(--hover)] disabled:opacity-60"
               >
                 {inspecting ? <LoaderCircle aria-hidden size={13} className="animate-spin" /> : <ShieldCheck aria-hidden size={13} />}
                 {inspecting ? 'Scanning…' : 'Inspect'}
@@ -411,7 +411,7 @@ export function FilesModule({
                   useLibraryStore.getState().upsertItem(moveToQuarantine(selectedItem));
                   audit('quarantine', selectedItem.id, reasons.join(', '));
                 }}
-                className="mt-2 inline-flex min-h-9 w-full items-center justify-center gap-2 rounded-lg border border-[var(--danger)] px-3 text-xs text-[var(--danger)]"
+                className="mt-2 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-[var(--danger)] px-3 text-xs text-[var(--danger)]"
               >
                 <ShieldAlert aria-hidden size={13} /> Move to quarantine
               </button>
@@ -566,7 +566,7 @@ export function FilesModule({
                   aria-label="Grid view"
                   aria-pressed={view === 'grid'}
                   onClick={() => setView('grid')}
-                  className={clsx('flex h-10 w-10 items-center justify-center rounded-md focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--focus-ring-color)]', view === 'grid' ? 'bg-[var(--selected)] text-[var(--text)]' : 'text-[var(--muted)] hover:bg-[var(--hover)]')}
+                  className={clsx('flex h-11 w-11 items-center justify-center rounded-md focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--focus-ring-color)]', view === 'grid' ? 'bg-[var(--selected)] text-[var(--text)]' : 'text-[var(--muted)] hover:bg-[var(--hover)]')}
                 >
                   <Grid2X2 aria-hidden size={17} />
                 </button>
@@ -575,7 +575,7 @@ export function FilesModule({
                   aria-label="List view"
                   aria-pressed={view === 'list'}
                   onClick={() => setView('list')}
-                  className={clsx('flex h-10 w-10 items-center justify-center rounded-md focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--focus-ring-color)]', view === 'list' ? 'bg-[var(--selected)] text-[var(--text)]' : 'text-[var(--muted)] hover:bg-[var(--hover)]')}
+                  className={clsx('flex h-11 w-11 items-center justify-center rounded-md focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--focus-ring-color)]', view === 'list' ? 'bg-[var(--selected)] text-[var(--text)]' : 'text-[var(--muted)] hover:bg-[var(--hover)]')}
                 >
                   <List aria-hidden size={17} />
                 </button>
@@ -603,7 +603,7 @@ export function FilesModule({
                 placeholder="Filter by title"
                 className="h-11 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-[var(--muted-2)]"
               />
-              {query && <button type="button" aria-label="Clear title filter" onClick={() => setQuery('')} className="flex h-9 w-9 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--hover)]"><X aria-hidden size={15} /></button>}
+              {query && <button type="button" aria-label="Clear title filter" onClick={() => setQuery('')} className="flex h-11 w-11 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--hover)]"><X aria-hidden size={15} /></button>}
             </div>
             <div role="group" aria-label="Filter files" className="flex flex-wrap gap-2 pb-1 sm:pb-0">
               {FILTERS.map(({ id, label }) => (
@@ -612,7 +612,7 @@ export function FilesModule({
                   type="button"
                   aria-pressed={filter === id}
                   onClick={() => setFilter(id)}
-                  className={clsx('min-h-10 shrink-0 rounded-full border px-3 text-sm transition-colors focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--focus-ring-color)]', filter === id ? 'border-[var(--accent-files)] bg-[var(--accent-files-soft)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)]')}
+                  className={clsx('min-h-11 shrink-0 rounded-full border px-3 text-sm transition-colors focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--focus-ring-color)]', filter === id ? 'border-[var(--accent-files)] bg-[var(--accent-files-soft)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)]')}
                 >
                   {label}
                 </button>
@@ -634,7 +634,7 @@ export function FilesModule({
           )}
           <div className="mb-4 flex items-center justify-between text-xs text-[var(--muted)]">
             <span>{visibleFiles.length} {visibleFiles.length === 1 ? 'file' : 'files'}</span>
-            {selectedItem && <button type="button" onClick={() => setSelectedId(null)} className="min-h-10 px-2 text-sm text-[var(--accent-ink)] lg:hidden">Close details</button>}
+            {selectedItem && <button type="button" onClick={() => setSelectedId(null)} className="min-h-11 px-2 text-sm text-[var(--accent-ink)] lg:hidden">Close details</button>}
           </div>
           {loading && visibleFiles.length === 0 ? (
             <div role="status" className="flex min-h-48 flex-col items-center justify-center gap-3 text-sm text-[var(--muted)]">
@@ -678,7 +678,7 @@ export function FilesModule({
                   <CopyCheck aria-hidden size={20} className="mt-0.5 shrink-0 text-[var(--accent-files)]" />
                   <p>Only photos with matching full SHA-256 content hashes are grouped. File names and sizes are never used as proof. Review each copy; Android will ask again before removal.</p>
                 </div>
-                <label className="mt-3 flex min-h-10 items-center gap-2 text-[var(--text)]">
+                <label className="mt-3 flex min-h-11 items-center gap-2 text-[var(--text)]">
                   <input
                     type="checkbox"
                     checked={includeHiddenDuplicates}
@@ -829,7 +829,7 @@ export function FilesModule({
       </div>
 
       {selectedItem && (
-        <div className="fixed inset-0 z-50 flex flex-col bg-[var(--surface)] lg:hidden">
+        <div className="fixed inset-0 z-50 flex flex-col pt-[var(--safe-area-top)] pl-[var(--safe-area-left)] pr-[var(--safe-area-right)] bg-[var(--surface)] lg:hidden">
           <div
             role="dialog"
             aria-modal="true"
@@ -854,14 +854,14 @@ export function FilesModule({
         />
       )}
       {compare && (
-        <div className="fixed inset-0 z-50 flex flex-col bg-[var(--bg)]">
+        <div className="fixed inset-0 z-50 flex flex-col pt-[var(--safe-area-top)] pb-[var(--safe-area-bottom)] pl-[var(--safe-area-left)] pr-[var(--safe-area-right)] bg-[var(--bg)]">
           <header className="flex h-14 flex-none items-center gap-2 border-b border-[var(--border)] px-3">
             <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">Version comparison</h2>
             <button
               type="button"
               onClick={() => setCompare(null)}
               aria-label="Close comparison"
-              className="flex h-10 w-10 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--hover)]"
+              className="flex h-11 w-11 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--hover)]"
             >
               <X size={18} />
             </button>

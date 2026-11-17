@@ -23,7 +23,7 @@ export function Switch({ checked, onChange, label, disabled = false }: SwitchPro
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={clsx(
-        'relative h-8 w-[52px] flex-none rounded-full border transition-colors duration-200 disabled:opacity-45',
+        'relative h-8 w-[52px] flex-none rounded-full border transition-colors duration-200 before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[""] disabled:opacity-45',
         checked
           ? 'border-[var(--accent-ink)] bg-[var(--accent-ink)]'
           : 'border-[var(--border-2)] bg-[var(--surface-2)]',

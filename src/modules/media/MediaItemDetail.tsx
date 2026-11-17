@@ -19,6 +19,32 @@ interface MediaItemDetailProps {
   stats?: string;
 }
 
+const FORMAT_NAMES: Record<string, string> = {
+  'audio/mpeg': 'MP3',
+  'audio/mp4': 'M4A',
+  'audio/x-m4a': 'M4A',
+  'audio/aac': 'AAC',
+  'audio/flac': 'FLAC',
+  'audio/x-flac': 'FLAC',
+  'audio/ogg': 'OGG',
+  'audio/wav': 'WAV',
+  'audio/x-wav': 'WAV',
+  'video/mp4': 'MP4',
+  'video/x-matroska': 'MKV',
+  'video/quicktime': 'MOV',
+  'video/webm': 'WebM',
+  'video/3gpp': '3GP',
+};
+
+/** Shows "MP3" or "MP4" instead of a raw MIME type. */
+function formatLabel(mime: string | undefined): string | undefined {
+  if (!mime) return undefined;
+  const known = FORMAT_NAMES[mime.toLowerCase()];
+  if (known) return known;
+  const subtype = mime.split('/')[1]?.replace(/^x-/, '');
+  return subtype ? subtype.toUpperCase() : undefined;
+}
+
 export function MediaItemDetail({
   item,
   kind,
@@ -36,7 +62,7 @@ export function MediaItemDetail({
     ['Year', mediaYear(item)],
     ['Runtime', duration === undefined ? undefined : formatMediaTime(duration)],
     ['Genre', genres.length ? genres.join(', ') : undefined],
-    ['Format', item.mime || undefined],
+    ['Format', formatLabel(item.mime)],
     ['Size', mediaSize(item.size) || undefined],
     ['Codec', metadataText(item, 'codec', 'videoCodec', 'audioCodec')],
     ['Resolution', metadataText(item, 'resolution')],
@@ -59,7 +85,7 @@ export function MediaItemDetail({
             type="button"
             onClick={onClose}
             aria-label="Close details"
-            className="flex size-10 items-center justify-center rounded-xl text-[var(--muted)] transition-colors hover:bg-[var(--hover)]"
+            className="flex size-11 items-center justify-center rounded-xl text-[var(--muted)] transition-colors hover:bg-[var(--hover)]"
           >
             <X size={18} aria-hidden="true" />
           </button>

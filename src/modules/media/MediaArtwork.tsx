@@ -45,12 +45,20 @@ async function loadDeviceArtwork(item: OgItem): Promise<string | null> {
   return request;
 }
 
+/** A stable hue per title so items without artwork each get their own calm colour. */
+function titleHue(title: string): number {
+  let hash = 0;
+  for (const char of title) hash = (hash * 31 + char.charCodeAt(0)) % 360;
+  return hash;
+}
+
 export function MediaArtwork({ item, shape = 'square' }: MediaArtworkProps) {
   const declared = mediaArtwork(item);
   const [deviceArtwork, setDeviceArtwork] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const Icon = item.kind === 'video' ? Clapperboard : item.kind === 'image' ? ImageIcon : item.kind === 'document' ? FileText : Music2;
   const artwork = declared ?? deviceArtwork;
+  const hue = titleHue(item.title || item.id);
 
   useEffect(() => {
     setFailed(false);
@@ -86,13 +94,11 @@ export function MediaArtwork({ item, shape = 'square' }: MediaArtworkProps) {
         <div
           aria-hidden="true"
           className="flex h-full w-full items-center justify-center"
-          style={{ background: 'linear-gradient(150deg, var(--surface-3), var(--surface))' }}
+          style={{
+            background: `linear-gradient(150deg, hsl(${hue} 30% 34%), hsl(${(hue + 24) % 360} 34% 18%))`,
+          }}
         >
-          <Icon
-            size={shape === 'poster' ? 30 : 24}
-            strokeWidth={1.4}
-            className={item.kind === 'video' ? 'text-[var(--accent-movies)]' : 'text-[var(--accent-music)]'}
-          />
+          <Icon size={shape === 'poster' ? 32 : 24} strokeWidth={1.5} className="text-white/75" />
         </div>
       )}
     </div>

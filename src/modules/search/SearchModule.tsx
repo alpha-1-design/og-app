@@ -13,7 +13,7 @@ interface SearchModuleProps {
   className?: string;
 }
 
-const KIND_ORDER: ItemKind[] = ['note', 'document', 'audio', 'video', 'image'];
+const KIND_ORDER: ItemKind[] = ['note', 'document', 'audio', 'video', 'image', 'archive'];
 const KIND_LABELS: Record<ItemKind, string> = {
   note: 'Notes',
   document: 'Documents',
@@ -101,7 +101,7 @@ export function SearchModule({ items, loading = false, onOpen, className }: Sear
             type="button"
             aria-label="Clear search"
             onClick={() => setQuery('')}
-            className="flex size-9 shrink-0 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]"
+            className="flex size-11 shrink-0 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]"
           >
             <X aria-hidden size={16} />
           </button>
