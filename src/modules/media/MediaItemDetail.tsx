@@ -1,6 +1,6 @@
-import { Play, Share2, X } from 'lucide-react';
+import { Check, CheckCheck, Play, Share2, X } from 'lucide-react';
 import type { OgItem } from '../../types/OgItem';
-import { shareItem } from '../../services/share';
+import { useShareStore } from '../../store/useShareStore';
 import { formatMediaTime, mediaDuration, mediaSize, mediaYear, metadataList, metadataText } from './metadata';
 import { MediaArtwork } from './MediaArtwork';
 import type { MediaOrganization } from '../../types/MediaOrganization';
@@ -53,6 +53,8 @@ export function MediaItemDetail({
   organizations = [],
   onOrganizationChange,
   organizationError,
+  watched,
+  onToggleWatched,
   stats,
 }: MediaItemDetailProps) {
   const duration = mediaDuration(item);
@@ -138,9 +140,21 @@ export function MediaItemDetail({
             <Play size={16} fill="currentColor" aria-hidden="true" />
             {onPlay ? (progress ? 'Resume' : 'Play') : 'Playback unavailable'}
           </button>
+          {onToggleWatched && (
+            <button
+              type="button"
+              onClick={() => onToggleWatched(item, !watched)}
+              aria-label={watched ? 'Mark as unwatched' : 'Mark as watched'}
+              aria-pressed={Boolean(watched)}
+              title={watched ? 'Mark as unwatched' : 'Mark as watched'}
+              className="flex size-[52px] items-center justify-center rounded-2xl border border-[var(--border)] text-[var(--text-2)] transition-colors hover:bg-[var(--hover)]"
+            >
+              {watched ? <CheckCheck size={17} aria-hidden="true" /> : <Check size={17} aria-hidden="true" />}
+            </button>
+          )}
           <button
             type="button"
-            onClick={() => void shareItem(item)}
+            onClick={() => useShareStore.getState().open(item)}
             aria-label="Share"
             className="flex size-[52px] items-center justify-center rounded-2xl border border-[var(--border)] text-[var(--text-2)] transition-colors hover:bg-[var(--hover)]"
           >

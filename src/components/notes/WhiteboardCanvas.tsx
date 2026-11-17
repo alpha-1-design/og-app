@@ -161,7 +161,7 @@ export function WhiteboardCanvas({ strokes, onChange, onDone }: WhiteboardCanvas
       const point = { x: gesture.current.startX, y: gesture.current.startY };
       const index = nearestStroke(point, SELECT_RADIUS);
       setSelected(index);
-      if (index !== null) setStatus('Stroke selected — tap Shape or Smooth');
+      if (index !== null) setStatus('Stroke selected — clean up or smooth just that line');
       return;
     }
 
@@ -295,20 +295,22 @@ export function WhiteboardCanvas({ strokes, onChange, onDone }: WhiteboardCanvas
           onClick={onDone}
           className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[var(--accent-ink)] px-3.5 text-xs font-semibold text-[var(--bg)]"
         >
-          <Check size={14} /> Done
+          <Check size={14} /> Save sketch
         </button>
       </header>
 
       <div className="flex flex-none items-center gap-1.5 overflow-x-auto border-b border-[var(--border)] px-2.5 py-2 no-scrollbar">
-        <div className="flex items-center gap-0.5 rounded-xl bg-[var(--surface-2)] p-0.5">
+        <div className="flex items-center gap-0.5 rounded-xl bg-[var(--surface-2)] p-0.5" role="group" aria-label="Drawing tool">
           <button
             type="button"
             onClick={() => setTool('pen')}
             aria-pressed={tool === 'pen'}
-            aria-label="Pen"
-            className={`flex size-9 items-center justify-center rounded-lg ${tool === 'pen' ? 'bg-[var(--surface)] text-[var(--text)] shadow-sm' : 'text-[var(--muted)]'}`}
+            aria-label="Draw with pen"
+            className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors ${
+              tool === 'pen' ? 'bg-[var(--accent-soft)] text-[var(--accent-ink)] shadow-sm' : 'text-[var(--muted)] hover:bg-[var(--hover)]'
+            }`}
           >
-            <PenLine size={16} />
+            <PenLine size={16} aria-hidden="true" /> Draw
           </button>
           <button
             type="button"
@@ -317,10 +319,12 @@ export function WhiteboardCanvas({ strokes, onChange, onDone }: WhiteboardCanvas
               setSelected(null);
             }}
             aria-pressed={tool === 'eraser'}
-            aria-label="Eraser"
-            className={`flex size-9 items-center justify-center rounded-lg ${tool === 'eraser' ? 'bg-[var(--surface)] text-[var(--text)] shadow-sm' : 'text-[var(--muted)]'}`}
+            aria-label="Erase strokes"
+            className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors ${
+              tool === 'eraser' ? 'bg-[var(--accent-soft)] text-[var(--accent-ink)] shadow-sm' : 'text-[var(--muted)] hover:bg-[var(--hover)]'
+            }`}
           >
-            <Eraser size={16} />
+            <Eraser size={16} aria-hidden="true" /> Erase
           </button>
         </div>
 
@@ -372,7 +376,7 @@ export function WhiteboardCanvas({ strokes, onChange, onDone }: WhiteboardCanvas
           className="h-full w-full touch-none select-none"
           style={{ touchAction: 'none' }}
           role="application"
-          aria-label="Whiteboard. Draw with one finger, then tap a stroke and use Shape to clean it."
+          aria-label="Sketch board. Draw with one finger. Tap a line to edit only that line."
         >
           <defs>
             <pattern id="og-dots" width="22" height="22" patternUnits="userSpaceOnUse">
@@ -423,7 +427,7 @@ export function WhiteboardCanvas({ strokes, onChange, onDone }: WhiteboardCanvas
           <div className="pointer-events-none absolute inset-x-0 top-10 mx-auto max-w-[16rem] text-center">
             <p className="text-sm font-medium text-[var(--muted)]">Draw anything</p>
             <p className="mt-1 text-xs leading-relaxed text-[var(--muted-2)]">
-              Rough letters and shapes become clean when you tap Shape.
+              Draw rough lines, then tap a line and use Clean up or Smooth. Tap Save sketch when you’re happy.
             </p>
           </div>
         )}
@@ -446,17 +450,19 @@ export function WhiteboardCanvas({ strokes, onChange, onDone }: WhiteboardCanvas
           type="button"
           onClick={() => transform('shape')}
           disabled={strokes.length === 0}
+          aria-label={selected == null ? 'Clean up all lines' : 'Clean up selected line'}
           className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[var(--accent-soft)] text-xs font-semibold text-[var(--accent-ink)] disabled:opacity-40"
         >
-          <Sparkles size={15} /> {selected == null ? 'Shape all' : 'Shape stroke'}
+          <Sparkles size={15} /> {selected == null ? 'Clean up' : 'Clean this line'}
         </button>
         <button
           type="button"
           onClick={() => transform('smooth')}
           disabled={strokes.length === 0}
+          aria-label={selected == null ? 'Smooth all lines' : 'Smooth selected line'}
           className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl border border-[var(--border)] text-xs font-medium text-[var(--text-2)] disabled:opacity-40"
         >
-          <Waves size={15} /> Smooth
+          <Waves size={15} /> {selected == null ? 'Smooth lines' : 'Smooth this line'}
         </button>
         <button
           type="button"
@@ -472,6 +478,9 @@ export function WhiteboardCanvas({ strokes, onChange, onDone }: WhiteboardCanvas
         >
           <Trash2 size={16} />
         </button>
+        <p className="sr-only sm:not-sr-only sm:px-1 sm:text-[10px] sm:text-[var(--muted)]">
+          Tap a line first to affect only that line.
+        </p>
       </div>
     </div>
   );

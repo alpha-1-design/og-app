@@ -1,7 +1,9 @@
 import { useState } from 'react';
-import { Heart, ListEnd, ListStart, MoreVertical } from 'lucide-react';
+import { clsx } from 'clsx';
+import { Heart, ImagePlus, ListEnd, ListStart, MoreVertical } from 'lucide-react';
 import type { OgItem } from '../../types/OgItem';
 import { entryFrom, usePlayerStore } from '../../store/usePlayerStore';
+import { generateCoverDataUrl, hasStoredArtwork } from '../../services/coverArt';
 
 interface TrackQueueActionsProps {
   item: OgItem;
@@ -31,8 +33,22 @@ export function TrackQueueActions({ item, onUpdateItem }: TrackQueueActionsProps
     }
   };
 
+  const createCover = async () => {
+    if (!onUpdateItem || saving) return;
+    setSaving(true);
+    close();
+    try {
+      await onUpdateItem({
+        ...item,
+        metadata: { ...item.metadata, artwork: generateCoverDataUrl(item) },
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
-    <div className="relative shrink-0">
+    <div className={clsx('relative shrink-0', open && 'z-30')}>
       <button
         type="button"
         aria-label={`Options for ${item.title}`}
@@ -72,6 +88,11 @@ export function TrackQueueActions({ item, onUpdateItem }: TrackQueueActionsProps
             >
               <ListEnd size={14} /> Add to queue
             </button>
+            {onUpdateItem && !hasStoredArtwork(item) && (
+              <button type="button" role="menuitem" className="menu-item" onClick={() => void createCover()}>
+                <ImagePlus size={14} /> Create cover art
+              </button>
+            )}
             {onUpdateItem && (
               <button type="button" role="menuitem" className="menu-item" onClick={() => void toggleLiked()}>
                 <Heart size={14} fill={liked ? 'currentColor' : 'none'} />

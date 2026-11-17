@@ -20,7 +20,7 @@ import {
   Clapperboard,
   CopyCheck,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { deviceScanner } from '../../platform/capacitor/deviceScanner';
 import { getPlatform } from '../../platform/runtime';
@@ -123,29 +123,6 @@ export function FilesModule({
   const [removalMessage, setRemovalMessage] = useState<string | null>(null);
   const [readerDocument, setReaderDocument] = useState<{ item: OgItem; bytes: ArrayBuffer | null } | null>(null);
   const [readerError, setReaderError] = useState<string | null>(null);
-  const pdfInputRef = useRef<HTMLInputElement>(null);
-
-  const openPdfFile = async (file: File) => {
-    const bytes = await file.arrayBuffer();
-    setReaderDocument({
-      item: {
-        id: `local-${file.name}-${file.lastModified}`,
-        kind: 'document',
-        title: file.name.replace(/\.pdf$/i, ''),
-        mime: 'application/pdf',
-        size: file.size,
-        blobKey: null,
-        sourceDevice: 'local',
-        createdAt: Date.now(),
-        modifiedAt: file.lastModified,
-        tags: [],
-        collections: [],
-        flags: { pinned: false, hidden: false, vault: false },
-        metadata: {},
-      },
-      bytes,
-    });
-  };
 
   const openInReader = async (item: OgItem) => {
     if (!item.sourcePath) return;
@@ -517,71 +494,55 @@ export function FilesModule({
           </button>
         </p>
       )}
-      <header className="flex-none border-b border-[var(--border)] px-4 py-4 sm:px-6">
-        <div className="mx-auto flex w-full max-w-6xl flex-col gap-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
+      <header className="flex-none border-b border-[var(--border)] px-4 py-5 sm:px-6 sm:py-6">
+        <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
               <h1 id="files-title" className="sr-only">Files</h1>
-              <p className="mt-1 text-sm text-[var(--muted)]">
-                {onScanDevice
-                  ? 'From Android media you authorize and folders you choose. Some system locations may be unavailable.'
-                  : 'On-device discovery requires Android storage access; this view cannot scan a browser device.'}
+              <p className="text-xs text-[var(--muted)] sm:hidden">
+                Private on this device.
+              </p>
+              <p className="hidden text-sm text-[var(--muted)] sm:block">
+                Everything OG finds stays private on this device.
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div role="group" aria-label="Layout" className="flex shrink-0 rounded-lg border border-[var(--border)] p-0.5">
+              <button
+                type="button"
+                aria-label="Grid view"
+                aria-pressed={view === 'grid'}
+                onClick={() => setView('grid')}
+                className={clsx('flex h-11 w-11 items-center justify-center rounded-md focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--focus-ring-color)]', view === 'grid' ? 'bg-[var(--selected)] text-[var(--text)]' : 'text-[var(--muted)] hover:bg-[var(--hover)]')}
+              >
+                <Grid2X2 aria-hidden size={17} />
+              </button>
+              <button
+                type="button"
+                aria-label="List view"
+                aria-pressed={view === 'list'}
+                onClick={() => setView('list')}
+                className={clsx('flex h-11 w-11 items-center justify-center rounded-md focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--focus-ring-color)]', view === 'list' ? 'bg-[var(--selected)] text-[var(--text)]' : 'text-[var(--muted)] hover:bg-[var(--hover)]')}
+              >
+                <List aria-hidden size={17} />
+              </button>
+            </div>
+          </div>
+
+          {(onAddDocumentFolder || onScanDevice) && (
+            <div className="flex flex-wrap gap-2">
               {onAddDocumentFolder && (
-                <button type="button" onClick={() => void addDocumentFolder()} disabled={scanning} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-sm font-medium hover:bg-[var(--hover)] disabled:opacity-60">
+                <button type="button" onClick={() => void addDocumentFolder()} disabled={scanning} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 text-sm font-medium hover:bg-[var(--hover)] disabled:opacity-60">
                   <FolderPlus aria-hidden size={17} /> Add folder
                 </button>
               )}
-              <>
-                <button
-                  type="button"
-                  onClick={() => pdfInputRef.current?.click()}
-                  className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-sm font-medium hover:bg-[var(--hover)]"
-                >
-                  <BookOpen aria-hidden size={17} /> Read PDF
-                </button>
-                <input
-                  ref={pdfInputRef}
-                  type="file"
-                  accept="application/pdf,.pdf"
-                  className="hidden"
-                  onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    if (file) void openPdfFile(file);
-                    event.target.value = '';
-                  }}
-                />
-              </>
               {onScanDevice && (
-                <button type="button" onClick={() => void scanDevice()} disabled={scanning} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-sm font-medium hover:bg-[var(--hover)] disabled:opacity-60">
+                <button type="button" onClick={() => void scanDevice()} disabled={scanning} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 text-sm font-medium hover:bg-[var(--hover)] disabled:opacity-60">
                   {scanning ? <LoaderCircle aria-hidden size={17} className="animate-spin" /> : <RefreshCw aria-hidden size={17} />}
-                  {scanning ? 'Scanning…' : 'Scan device'}
+                  {scanning ? 'Scanning…' : 'Refresh library'}
                 </button>
               )}
-              <div role="group" aria-label="Layout" className="flex rounded-lg border border-[var(--border)] p-0.5">
-                <button
-                  type="button"
-                  aria-label="Grid view"
-                  aria-pressed={view === 'grid'}
-                  onClick={() => setView('grid')}
-                  className={clsx('flex h-11 w-11 items-center justify-center rounded-md focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--focus-ring-color)]', view === 'grid' ? 'bg-[var(--selected)] text-[var(--text)]' : 'text-[var(--muted)] hover:bg-[var(--hover)]')}
-                >
-                  <Grid2X2 aria-hidden size={17} />
-                </button>
-                <button
-                  type="button"
-                  aria-label="List view"
-                  aria-pressed={view === 'list'}
-                  onClick={() => setView('list')}
-                  className={clsx('flex h-11 w-11 items-center justify-center rounded-md focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--focus-ring-color)]', view === 'list' ? 'bg-[var(--selected)] text-[var(--text)]' : 'text-[var(--muted)] hover:bg-[var(--hover)]')}
-                >
-                  <List aria-hidden size={17} />
-                </button>
-              </div>
             </div>
-          </div>
+          )}
 
           {(scanning || scanError || scanCount !== null || removalMessage) && (
             <div aria-live="polite" className="text-sm">
@@ -592,8 +553,8 @@ export function FilesModule({
             </div>
           )}
 
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-            <div className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3">
+          <div className="flex flex-col gap-3">
+            <div className="flex min-w-0 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3">
               <Search aria-hidden size={17} className="shrink-0 text-[var(--muted)]" />
               <input
                 type="search"
@@ -605,7 +566,7 @@ export function FilesModule({
               />
               {query && <button type="button" aria-label="Clear title filter" onClick={() => setQuery('')} className="flex h-11 w-11 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--hover)]"><X aria-hidden size={15} /></button>}
             </div>
-            <div role="group" aria-label="Filter files" className="flex flex-wrap gap-2 pb-1 sm:pb-0">
+            <div role="group" aria-label="Filter files" className="no-scrollbar -mx-1 flex flex-nowrap gap-2 overflow-x-auto px-1 pb-1">
               {FILTERS.map(({ id, label }) => (
                 <button
                   key={id}
@@ -661,8 +622,8 @@ export function FilesModule({
                 title="No device files found"
                 description={
                   onScanDevice
-                    ? 'Photos, audio and video appear once you grant Android media access. Add folders for documents.'
-                    : 'Scanning needs the Android app; this preview cannot read your device.'
+                    ? 'Your library will fill in automatically as OG gets access to your files.'
+                    : 'Files added in this browser appear here.'
                 }
                 action={
                   onScanDevice
@@ -751,8 +712,7 @@ export function FilesModule({
               <FileText aria-hidden size={24} className="mb-3 text-[var(--accent-files)]" />
               <h2 className="font-medium">No documents indexed yet</h2>
               <p className="mt-1 text-sm text-[var(--muted)]">
-                Android only shares documents from folders you pick. Choose your Documents or Downloads folder and its PDFs, text
-                and office files appear here.
+                PDFs and office files appear here automatically after a folder is allowed once. OG refreshes them on every launch.
               </p>
               {onAddDocumentFolder && (
                 <button
@@ -761,7 +721,7 @@ export function FilesModule({
                   disabled={scanning}
                   className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-lg bg-[var(--accent-files)] px-4 text-sm font-semibold text-white disabled:opacity-60"
                 >
-                  <FolderPlus aria-hidden size={17} /> Add a folder
+                  <FolderPlus aria-hidden size={17} /> Allow a folder
                 </button>
               )}
             </div>
@@ -776,7 +736,7 @@ export function FilesModule({
               </p>
             </div>
           ) : (
-            <ul className={clsx(view === 'grid' ? 'grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4' : 'flex flex-col gap-2')}>
+            <ul className={clsx(view === 'grid' ? 'grid grid-cols-1 gap-4 min-[480px]:grid-cols-2 sm:grid-cols-3 xl:grid-cols-4' : 'flex flex-col gap-2')}>
               {visibleFiles.map((item) => {
                 const Icon = KIND_ICON[item.kind];
                 const selected = selectedId === item.id;

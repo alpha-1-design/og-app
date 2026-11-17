@@ -17,6 +17,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(BiometricPlugin.class);
         registerPlugin(WindowChromePlugin.class);
         registerPlugin(MicrophonePlugin.class);
+        registerPlugin(AppInfoPlugin.class);
         super.onCreate(savedInstanceState);
         if (PrivacyPlugin.shouldBlockScreenshots(this)) {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);

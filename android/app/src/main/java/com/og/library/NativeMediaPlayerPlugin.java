@@ -131,6 +131,15 @@ public class NativeMediaPlayerPlugin extends Plugin implements MediaPlaybackEven
     }
 
     @PluginMethod
+    public void enterPictureInPicture(PluginCall call) {
+        if (NativeMediaPlayerActivity.enterPictureInPicture()) {
+            call.resolve();
+        } else {
+            call.reject("Picture-in-picture is not available for the active session.");
+        }
+    }
+
+    @PluginMethod
     public void listTracks(PluginCall call) {
         JSArray tracks = new JSArray();
         for (String[] track : NativeMediaPlayerActivity.describeActiveTracks()) {

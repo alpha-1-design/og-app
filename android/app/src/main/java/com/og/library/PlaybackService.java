@@ -1,0 +1,509 @@
+package com.og.library;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
+import android.net.Uri;
+import android.os.Binder;
+import android.os.Build;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.support.v4.media.session.MediaSessionCompat;
+
+import androidx.core.app.NotificationCompat;
+import androidx.core.content.ContextCompat;
+import androidx.media.app.NotificationCompat.MediaStyle;
+import androidx.media3.common.C;
+import androidx.media3.common.Format;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.Player;
+import androidx.media3.common.TrackSelectionOverride;
+import androidx.media3.common.Tracks;
+import androidx.media3.exoplayer.ExoPlayer;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Owns the single ExoPlayer and MediaSession for OG playback. Keeping the
+ * player here (instead of in the Activity) lets audio continue when the user
+ * leaves the app, backed by a media-playback foreground service and an
+ * ongoing media notification. The Activity binds to this service purely as a
+ * UI controller.
+ */
+public class PlaybackService extends Service {
+    static final String EXTRA_URI = "og.playback.uri";
+    static final String EXTRA_TITLE = "og.playback.title";
+    static final String EXTRA_ARTIST = "og.playback.artist";
+    static final String EXTRA_MIME = "og.playback.mime";
+    static final String EXTRA_START_POSITION_MS = "og.playback.startPositionMs";
+
+    private static final String ACTION_PLAY = "play";
+    private static final String ACTION_PAUSE = "pause";
+    private static final String ACTION_NEXT = "next";
+    private static final String ACTION_PREVIOUS = "previous";
+    private static final String ACTION_STOP = "stop";
+
+    private static final String CHANNEL_ID = "og-playback";
+    private static final int NOTIFICATION_ID = 0x504C;
+    private static final long END_STOP_DELAY_MS = 1500L;
+
+    private static PlaybackService instance;
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final IBinder binder = new LocalBinder();
+
+    private AudioManager audioManager;
+    private AudioFocusRequest audioFocusRequest;
+    private AudioManager.OnAudioFocusChangeListener focusListener;
+    private boolean audioFocusRequested;
+
+    private ExoPlayer player;
+    private Player.Listener playerListener;
+    private Runnable stopIdle;
+
+    private String currentUri;
+    private String currentTitle = "Now playing";
+    private String currentArtist = "";
+    private String currentMime = "";
+    private long startPositionMs;
+    private boolean ended;
+
+    public final class LocalBinder extends Binder {
+        PlaybackService getService() {
+            return PlaybackService.this;
+        }
+
+        ExoPlayer getPlayer() {
+            return player;
+        }
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        instance = this;
+        audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        focusListener = focusChange -> {
+            if (focusChange == AudioManager.AUDIOFOCUS_LOSS && player != null) player.pause();
+        };
+        createChannel();
+        MediaSessionHolder.getOrCreate(getApplicationContext());
+        player = new ExoPlayer.Builder(getApplicationContext()).build();
+        playerListener = new Player.Listener() {
+            @Override
+            public void onPlaybackStateChanged(int playbackState) {
+                refreshSessionAndNotification();
+                if (playbackState == Player.STATE_ENDED) {
+                    ended = true;
+                    scheduleStopIdle();
+                } else {
+                    cancelStopIdle();
+                }
+            }
+
+            @Override
+            public void onIsPlayingChanged(boolean isPlaying) {
+                refreshSessionAndNotification();
+            }
+        };
+        player.addListener(playerListener);
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent == null) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        String action = intent.getAction();
+        if (action != null && !action.isEmpty()) {
+            if (ACTION_STOP.equals(action)) {
+                stop();
+                return START_NOT_STICKY;
+            }
+            command(action, 0);
+            return START_STICKY;
+        }
+
+        String uriValue = intent.getStringExtra(EXTRA_URI);
+        if (uriValue == null || uriValue.isEmpty()) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        open(
+            uriValue,
+            intent.getStringExtra(EXTRA_TITLE),
+            intent.getStringExtra(EXTRA_ARTIST),
+            intent.getStringExtra(EXTRA_MIME),
+            Math.max(0, intent.getLongExtra(EXTRA_START_POSITION_MS, 0))
+        );
+        startForegroundWithNotification();
+        return START_STICKY;
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return binder;
+    }
+
+    @Override
+    public void onDestroy() {
+        if (instance == this) instance = null;
+        cancelStopIdle();
+        handler.removeCallbacksAndMessages(null);
+        if (player != null) {
+            player.removeListener(playerListener);
+            try {
+                player.stop();
+            } catch (RuntimeException ignored) {
+            }
+            player.release();
+            player = null;
+        }
+        MediaSessionHolder.release();
+        abandonAudioFocus();
+        super.onDestroy();
+    }
+
+    /** Opens a new item, or resumes the current one when the same URI is requested. */
+    private void open(String uriValue, String title, String artist, String mime, long startAt) {
+        Uri uri = Uri.parse(uriValue);
+        boolean same = uriValue.equals(currentUri);
+        currentUri = uriValue;
+        currentTitle = title == null || title.trim().isEmpty() ? "Now playing" : title;
+        currentArtist = artist == null ? "" : artist;
+        currentMime = mime == null ? "" : mime;
+        startPositionMs = startAt;
+        cancelStopIdle();
+        MediaSessionHolder.attach(getApplicationContext(), uri, currentTitle, currentArtist);
+
+        if (same && ended) {
+            // Re-opening a finished item starts it again from the beginning.
+            ended = false;
+        }
+        if (same && player.getMediaItemCount() > 0 && !ended && startAt <= 0) {
+            requestAudioFocus();
+            refreshSessionAndNotification();
+            return;
+        }
+
+        ended = false;
+        player.stop();
+        player.clearMediaItems();
+        player.setMediaItem(MediaItem.fromUri(uri));
+        if (startAt > 0) player.seekTo(startAt);
+        requestAudioFocus();
+        player.prepare();
+        player.play();
+        refreshSessionAndNotification();
+    }
+
+    /** Rebuilds and replays the current item after a playback error. */
+    static void restart() {
+        PlaybackService svc = instance;
+        if (svc == null || svc.currentUri == null) return;
+        svc.handler.post(() -> {
+            if (svc.player == null) return;
+            svc.ended = false;
+            svc.cancelStopIdle();
+            svc.player.stop();
+            svc.player.clearMediaItems();
+            svc.player.setMediaItem(MediaItem.fromUri(Uri.parse(svc.currentUri)));
+            if (svc.startPositionMs > 0) svc.player.seekTo(svc.startPositionMs);
+            svc.requestAudioFocus();
+            svc.player.prepare();
+            svc.player.play();
+            svc.refreshSessionAndNotification();
+        });
+    }
+
+    /**
+     * Single entry point for the JS bridge (via NativeMediaPlayerActivity),
+     * the lock-screen session and the notification actions.
+     */
+    static boolean command(String action, double argument) {
+        final PlaybackService svc = instance;
+        if (svc == null || svc.player == null) return false;
+        svc.handler.post(() -> {
+            if (svc.player == null) return;
+            try {
+                switch (action) {
+                    case ACTION_PLAY:
+                        svc.requestAudioFocus();
+                        svc.player.play();
+                        break;
+                    case ACTION_PAUSE:
+                        svc.player.pause();
+                        break;
+                    case "toggle":
+                        if (svc.player.isPlaying()) {
+                            svc.player.pause();
+                        } else {
+                            svc.requestAudioFocus();
+                            svc.player.play();
+                        }
+                        break;
+                    case "seekTo":
+                        svc.player.seekTo((long) argument);
+                        break;
+                    case "setSpeed":
+                        svc.player.setPlaybackSpeed((float) argument);
+                        break;
+                    case ACTION_NEXT:
+                        MediaPlaybackEventHub.publishAction("next");
+                        break;
+                    case ACTION_PREVIOUS:
+                        MediaPlaybackEventHub.publishAction("previous");
+                        break;
+                    case ACTION_STOP:
+                        svc.stop();
+                        return;
+                    default:
+                        return;
+                }
+                svc.refreshSessionAndNotification();
+            } catch (RuntimeException ignored) {
+                // A stale command must never take down the service.
+            }
+        });
+        return true;
+    }
+
+    static List<String[]> describeTracks() {
+        PlaybackService svc = instance;
+        List<String[]> tracks = new ArrayList<>();
+        if (svc == null || svc.player == null) return tracks;
+        for (Tracks.Group group : svc.player.getCurrentTracks().getGroups()) {
+            for (int index = 0; index < group.length(); index++) {
+                Format format = group.getTrackFormat(index);
+                String type = group.getType() == C.TRACK_TYPE_TEXT
+                    || (format.sampleMimeType != null && format.sampleMimeType.startsWith("text/"))
+                    ? "text"
+                    : "audio";
+                String label = format.language == null ? type : type + " · " + format.language;
+                tracks.add(new String[]{
+                    type,
+                    String.valueOf(group.getMediaTrackGroup()),
+                    label,
+                    String.valueOf(group.isTrackSelected(index)),
+                    String.valueOf(index),
+                });
+            }
+        }
+        return tracks;
+    }
+
+    static boolean selectTrack(String expectedType, String mediaTrackGroupId, int trackIndex) {
+        PlaybackService svc = instance;
+        if (svc == null || svc.player == null) return false;
+        for (Tracks.Group group : svc.player.getCurrentTracks().getGroups()) {
+            if (!String.valueOf(group.getMediaTrackGroup()).equals(mediaTrackGroupId)) continue;
+            for (int index = 0; index < group.length(); index++) {
+                if (index != trackIndex) continue;
+                Format format = group.getTrackFormat(index);
+                String type = group.getType() == C.TRACK_TYPE_TEXT
+                    || (format.sampleMimeType != null && format.sampleMimeType.startsWith("text/"))
+                    ? "text"
+                    : "audio";
+                if (!type.equals(expectedType)) return false;
+                svc.player.setTrackSelectionParameters(
+                    svc.player.getTrackSelectionParameters().buildUpon()
+                        .addOverride(new TrackSelectionOverride(group.getMediaTrackGroup(), index))
+                        .build()
+                );
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void refreshSessionAndNotification() {
+        if (player == null) return;
+        MediaSessionHolder.update(
+            currentTitle,
+            Math.max(0, player.getCurrentPosition()),
+            Math.max(0, player.getDuration()),
+            player.isPlaying()
+        );
+        updateNotification();
+    }
+
+    private void scheduleStopIdle() {
+        cancelStopIdle();
+        stopIdle = () -> {
+            // A queued next item may already have replaced this player.
+            if (player != null && player.isPlaying()) return;
+            stop();
+        };
+        handler.postDelayed(stopIdle, END_STOP_DELAY_MS);
+    }
+
+    private void cancelStopIdle() {
+        if (stopIdle != null) {
+            handler.removeCallbacks(stopIdle);
+            stopIdle = null;
+        }
+    }
+
+    private void stop() {
+        cancelStopIdle();
+        NativeMediaPlayerActivity.finishActiveInstance();
+        stopForeground(STOP_FOREGROUND_REMOVE);
+        stopSelf();
+    }
+
+    private void startForegroundWithNotification() {
+        Notification notification = buildNotification();
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            } else {
+                startForeground(NOTIFICATION_ID, notification);
+            }
+        } catch (Exception exception) {
+            // Even if the notification cannot be shown, playback in the service continues.
+            stopSelf();
+        }
+    }
+
+    private void updateNotification() {
+        try {
+            NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (manager != null) manager.notify(NOTIFICATION_ID, buildNotification());
+        } catch (Exception ignored) {
+            // POST_NOTIFICATIONS may be denied; background audio must still work.
+        }
+    }
+
+    private Notification buildNotification() {
+        Intent open = new Intent(this, NativeMediaPlayerActivity.class);
+        if (currentUri != null) {
+            Uri uri = Uri.parse(currentUri);
+            open.setData(uri);
+            open.putExtra(NativeMediaPlayerActivity.EXTRA_TITLE, currentTitle);
+            open.putExtra(NativeMediaPlayerActivity.EXTRA_ARTIST, currentArtist);
+            open.putExtra(NativeMediaPlayerActivity.EXTRA_MIME, currentMime);
+        }
+        open.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP
+            | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        int pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+        PendingIntent content = PendingIntent.getActivity(this, 0, open, pendingFlags);
+
+        boolean playing = player != null && player.isPlaying();
+        String subtitle = currentArtist == null || currentArtist.isEmpty() ? "OG player" : currentArtist;
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_play)
+            .setContentTitle(currentTitle)
+            .setContentText(subtitle)
+            .setContentIntent(content)
+            .setOnlyAlertOnce(true)
+            .setOngoing(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
+            .addAction(R.drawable.ic_player_skip_previous, "Previous", actionIntent(ACTION_PREVIOUS, 1))
+            .addAction(
+                playing ? R.drawable.ic_player_pause : R.drawable.ic_player_play,
+                playing ? "Pause" : "Play",
+                actionIntent(playing ? ACTION_PAUSE : ACTION_PLAY, 2)
+            )
+            .addAction(R.drawable.ic_player_skip_next, "Next", actionIntent(ACTION_NEXT, 3))
+            .addAction(R.drawable.ic_player_close, "Stop", actionIntent(ACTION_STOP, 4));
+
+        MediaSessionCompat session = MediaSessionHolder.getSession();
+        if (session != null) {
+            builder.setStyle(new MediaStyle()
+                .setMediaSession(session.getSessionToken())
+                .setShowActionsInCompactView(0, 1, 2));
+        }
+        return builder.build();
+    }
+
+    private PendingIntent actionIntent(String action, int requestCode) {
+        Intent intent = new Intent(this, PlaybackService.class).setAction(action);
+        return PendingIntent.getService(this, requestCode, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    private void createChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (manager == null || manager.getNotificationChannel(CHANNEL_ID) != null) return;
+        NotificationChannel channel = new NotificationChannel(
+            CHANNEL_ID,
+            "OG playback",
+            NotificationManager.IMPORTANCE_LOW
+        );
+        channel.setDescription("Music and video playing in the background");
+        channel.setShowBadge(false);
+        manager.createNotificationChannel(channel);
+    }
+
+    private void requestAudioFocus() {
+        if (audioFocusRequested || audioManager == null) return;
+        AudioAttributes attributes = new AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            AudioFocusRequest request = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(attributes)
+                .setOnAudioFocusChangeListener(focusListener)
+                .build();
+            audioFocusRequest = audioManager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+                ? request
+                : null;
+        } else {
+            audioManager.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
+        }
+        audioFocusRequested = true;
+    }
+
+    private void abandonAudioFocus() {
+        if (!audioFocusRequested || audioManager == null) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (audioFocusRequest != null) audioManager.abandonAudioFocusRequest(audioFocusRequest);
+        } else {
+            audioManager.abandonAudioFocus(focusListener);
+        }
+        audioFocusRequest = null;
+        audioFocusRequested = false;
+    }
+
+    static void start(Context context, Uri uri, String title, String artist, String mime, long startPositionMs) {
+        Intent intent = new Intent(context, PlaybackService.class);
+        intent.putExtra(EXTRA_URI, uri.toString());
+        intent.putExtra(EXTRA_TITLE, title);
+        intent.putExtra(EXTRA_ARTIST, artist);
+        intent.putExtra(EXTRA_MIME, mime);
+        intent.putExtra(EXTRA_START_POSITION_MS, Math.max(0, startPositionMs));
+        try {
+            ContextCompat.startForegroundService(context, intent);
+        } catch (RuntimeException exception) {
+            try {
+                context.startService(intent);
+            } catch (RuntimeException ignored) {
+                // Foreground start is blocked; the Activity still reports the failure via its player.
+            }
+        }
+    }
+
+    static void stop(Context context) {
+        Intent intent = new Intent(context, PlaybackService.class).setAction(ACTION_STOP);
+        try {
+            context.startService(intent);
+        } catch (RuntimeException ignored) {
+            // Service already stopped.
+        }
+    }
+}

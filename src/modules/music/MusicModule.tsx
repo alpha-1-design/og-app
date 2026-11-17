@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { ArrowUpDown, Disc3, Heart, Music2, Play, Search, Shuffle } from 'lucide-react';
 import { clsx } from 'clsx';
 import { EmptyState } from '../../components/ui/EmptyState';
@@ -16,6 +16,8 @@ import { useLibraryStore } from '../../store/useLibraryStore';
 import { usePlayerStore } from '../../store/usePlayerStore';
 import { AudioBars } from '../../components/player/AudioBars';
 import { TrackQueueActions } from '../../components/player/TrackQueueActions';
+import { artworkForItem } from '../../services/coverArt';
+import { fallbackPalette, paletteForArtwork, type ArtworkPalette } from '../../services/artworkPalette';
 
 type MusicSort = 'recent' | 'title' | 'artist' | 'album' | 'duration';
 
@@ -80,6 +82,12 @@ export function MusicModule({
     [audio],
   );
   const smartPick = SMART_PLAYLISTS.find((playlist) => playlist.id === smart);
+  const visibleSmartPlaylists = useMemo(
+    () => SMART_PLAYLISTS.filter((playlist) =>
+      !playlist.id.startsWith('decade-') || playlist.pick(audio).length > 0,
+    ),
+    [audio],
+  );
   const filtered = useMemo(() => {
     const search = query.trim().toLocaleLowerCase();
     const base = smartPick ? smartPick.pick(audio) : audio;
@@ -138,6 +146,20 @@ export function MusicModule({
     await removeOrganization(id);
   };
   const feature = groups[0]?.tracks[0];
+  const featuredArtwork = useMemo(() => (feature ? artworkForItem(feature) : null), [feature]);
+  const [musicPalette, setMusicPalette] = useState<ArtworkPalette>(() => fallbackPalette('og-music'));
+
+  useEffect(() => {
+    let cancelled = false;
+    setMusicPalette(fallbackPalette(feature?.id ?? 'og-music'));
+    if (featuredArtwork) {
+      void paletteForArtwork(featuredArtwork, feature?.id ?? 'og-music').then((result) => {
+        if (!cancelled) setMusicPalette(result);
+      });
+    }
+    return () => { cancelled = true; };
+  }, [feature?.id, featuredArtwork]);
+
   const scanDevice = async () => {
     if (!onScanDevice) return;
     setScanning(true);
@@ -153,7 +175,23 @@ export function MusicModule({
 
   return (
     <section aria-labelledby="music-title" aria-busy={loading || scanning} className="flex h-full min-h-0 flex-col overflow-y-auto bg-[var(--bg)] text-[var(--text)]">
-      <header className={clsx('flex-none border-b border-[var(--border)] px-4 pb-4 pt-5 sm:px-6', audio.length === 0 && !loading && 'hidden')}>
+      <header
+        data-artwork-tone="true"
+        className={clsx('relative isolate flex-none overflow-hidden border-b border-[var(--border)] px-4 pb-4 pt-5 sm:px-6', audio.length === 0 && !loading && 'hidden')}
+        style={{
+          '--music-tone': musicPalette.primary,
+          '--music-glow': musicPalette.glow,
+          '--music-soft': musicPalette.soft,
+        } as CSSProperties}
+      >
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 -z-10"
+          style={{
+            background: `radial-gradient(circle at 12% -20%, ${musicPalette.glow}, transparent 62%), linear-gradient(180deg, ${musicPalette.soft}, transparent 72%)`,
+          }}
+        />
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-[var(--bg)]/45" />
         <div className="mx-auto w-full max-w-6xl">
           <div className={clsx('mb-3 flex items-center gap-3', audio.length === 0 && 'hidden')}>
             {feature ? (
@@ -226,10 +264,11 @@ export function MusicModule({
             </label>
           </div>
           <div role="group" aria-label="Smart playlists" className="flex flex-wrap gap-2 pb-1">
-            {SMART_PLAYLISTS.map((playlist) => (
+            {visibleSmartPlaylists.map((playlist) => (
               <button
                 key={playlist.id}
                 type="button"
+                title={playlist.description}
                 aria-pressed={smart === playlist.id}
                 onClick={() => setSmart(smart === playlist.id ? '' : playlist.id)}
                 className={`min-h-11 shrink-0 rounded-full border px-3 text-sm ${smart === playlist.id ? 'border-[var(--accent-music)] bg-[var(--accent-music-soft)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)]'}`}
@@ -320,7 +359,7 @@ export function MusicModule({
             <button type="button" onClick={clearFilters} className="mt-4 min-h-12 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 text-sm font-medium hover:bg-[var(--hover)]">Clear search and filters</button>
           </div>
         ) : (
-          <div className="og-stagger space-y-7">
+          <div className="space-y-7">
             {groups.length > 0 && (
               <section aria-label="Featured album" className="relative isolate overflow-hidden rounded-2xl bg-[var(--surface-2)] p-4 sm:p-6">
                 <div aria-hidden="true" className="absolute inset-0 -z-10 opacity-20">
@@ -374,7 +413,7 @@ export function MusicModule({
                     )}
                   </div>
                 </div>
-                <ul className="divide-y divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+                <ul className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--surface)]">
                   {group.tracks.map((item, index) => {
                     const duration = mediaDuration(item);
                     return (
@@ -434,7 +473,7 @@ export function MusicModule({
         )}
       </div>
 
-      {selected && <MediaItemDetail item={selected} kind="audio" onClose={() => setSelected(null)} onPlay={onPlay} organizations={organizations} organizationError={itemSaveError} onOrganizationChange={(item, id, assigned) => void assignOrganization(item, id, assigned)} />}
+      {selected && <MediaItemDetail item={selected} kind="audio" onClose={() => setSelected(null)} onPlay={onPlay ? (item) => { setSelected(null); onPlay(item, audio); } : undefined} organizations={organizations} organizationError={itemSaveError} onOrganizationChange={(item, id, assigned) => void assignOrganization(item, id, assigned)} />}
     </section>
   );
 }

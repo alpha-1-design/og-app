@@ -4,6 +4,7 @@ import type { OgItem } from '../../types/OgItem';
 import { getPlatform } from '../../platform/runtime';
 import { deviceScanner } from '../../platform/capacitor/deviceScanner';
 import { mediaArtwork } from './metadata';
+import { generateCoverDataUrl } from '../../services/coverArt';
 
 interface MediaArtworkProps {
   item: OgItem;
@@ -57,7 +58,8 @@ export function MediaArtwork({ item, shape = 'square' }: MediaArtworkProps) {
   const [deviceArtwork, setDeviceArtwork] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const Icon = item.kind === 'video' ? Clapperboard : item.kind === 'image' ? ImageIcon : item.kind === 'document' ? FileText : Music2;
-  const artwork = declared ?? deviceArtwork;
+  const generated = item.kind === 'audio' || item.kind === 'video' ? generateCoverDataUrl(item) : null;
+  const artwork = declared ?? deviceArtwork ?? generated;
   const hue = titleHue(item.title || item.id);
 
   useEffect(() => {

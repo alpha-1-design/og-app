@@ -59,6 +59,7 @@ import {
 } from '../../modules/notes/notesUtils';
 import { OnScreenKeyboard } from './OnScreenKeyboard';
 import { WhiteboardCanvas } from './WhiteboardCanvas';
+import { SketchPreview } from './SketchPreview';
 import type { Stroke } from '../../services/whiteboardGeometry';
 import { useMediaQuery } from './useMediaQuery';
 import { useKeyboardStore } from '../../store/useKeyboardStore';
@@ -659,7 +660,13 @@ return (
               </>
             )}
             {onChangeDrawing && (
-              <IconButton label="Sketch" icon={<PenLine size={16} />} onClick={() => setSketchOpen(true)} />
+              <IconButton
+                label={drawing.length ? 'Edit sketch' : 'Add sketch'}
+                icon={<PenLine size={16} />}
+                active={drawing.length > 0}
+                toggle
+                onClick={() => setSketchOpen(true)}
+              />
             )}
             <div className="relative">
               <IconButton label="Note background" icon={<Palette size={16} />} onClick={() => setThemeOpen((open) => !open)} active={themeOpen} toggle />
@@ -846,6 +853,10 @@ return (
         attachments={normalizeAttachments(item.metadata.attachments)}
         onChange={onChangeAttachments}
       />
+
+      {!sketchOpen && drawing.length > 0 && (
+        <SketchPreview strokes={drawing} onEdit={() => setSketchOpen(true)} />
+      )}
 
       {findOpen && (
         <div className="flex flex-none items-center gap-1.5 border-b border-[var(--og-border)] bg-[var(--og-surface)] px-4 py-1.5">

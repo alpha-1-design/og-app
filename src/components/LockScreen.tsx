@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Eye, EyeOff, Fingerprint, Lock } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
+import { useProfileStore } from '../store/useProfileStore';
+import { WelcomeBack } from './WelcomeBack';
 
 export function LockScreen() {
   const [password, setPassword] = useState('');
@@ -15,12 +17,33 @@ export function LockScreen() {
   const biometricAvailable = useAuthStore((s) => s.biometricAvailable);
   const biometricChecked = useAuthStore((s) => s.biometricChecked);
   const refreshBiometricAvailability = useAuthStore((s) => s.refreshBiometricAvailability);
+  const retryAfterMs = useAuthStore((s) => s.passphraseRetryAfterMs);
+  const refreshUnlockThrottle = useAuthStore((s) => s.refreshUnlockThrottle);
+  const displayName = useProfileStore((s) => s.profile.displayName);
+  const loadProfile = useProfileStore((s) => s.load);
   const inputRef = useRef<HTMLInputElement>(null);
   const biometricAttempted = useRef(false);
 
   useEffect(() => {
     void refreshBiometricAvailability();
-  }, [refreshBiometricAvailability]);
+    refreshUnlockThrottle();
+  }, [refreshBiometricAvailability, refreshUnlockThrottle]);
+
+  // Tick the lockout countdown down to zero so the passphrase field re-enables.
+  useEffect(() => {
+    if (retryAfterMs <= 0) return;
+    const timer = window.setInterval(() => refreshUnlockThrottle(), 1000);
+    return () => window.clearInterval(timer);
+  }, [retryAfterMs, refreshUnlockThrottle]);
+
+  const throttled = retryAfterMs > 0;
+  const retrySeconds = Math.ceil(retryAfterMs / 1000);
+
+  // Best-effort: load the saved display name so the returning-user greeting can
+  // address them. The greeting falls back to no name if this is unavailable.
+  useEffect(() => {
+    void loadProfile().catch(() => undefined);
+  }, [loadProfile]);
 
   const tryBiometrics = async () => {
     setError('');
@@ -73,6 +96,16 @@ export function LockScreen() {
           {hasCredentials ? 'Your library is locked on this device.' : 'This passphrase opens OG. It never leaves your phone.'}
         </p>
 
+        {/* Returning users (credentials already exist from a prior launch) get a
+            brief greeting. The very first run shows onboarding, so never reaches
+            this screen with an unlaunched flag. */}
+        {hasCredentials && <WelcomeBack displayName={displayName} />}
+
+        {/* TODO(throttle): Another agent is adding a persisted unlock-throttle API
+            in useAuthStore/authService. When it lands, show the remaining lockout
+            countdown / "try again in …" message here. Do not invent an API name
+            or wire a guessed function before that API exists. */}
+
         <form onSubmit={submit} className="mt-8 space-y-3">
           <div className="relative">
             <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[var(--muted-2)]">
@@ -85,6 +118,7 @@ export function LockScreen() {
               onChange={(event) => setPassword(event.target.value)}
               placeholder={hasCredentials ? 'Passphrase' : 'At least 8 characters'}
               autoComplete={hasCredentials ? 'current-password' : 'new-password'}
+              disabled={throttled}
               className="min-h-[52px] w-full rounded-2xl border border-[var(--border)] bg-[var(--surface)] pl-11 pr-12 text-base outline-none transition-colors focus:border-[var(--accent-ink)]"
             />
             <button
@@ -99,14 +133,20 @@ export function LockScreen() {
 
           <button
             type="submit"
-            disabled={busy || password.length === 0}
+            disabled={busy || throttled || password.length === 0}
             className="min-h-[52px] w-full rounded-2xl bg-[var(--accent-ink)] text-[15px] font-semibold text-[var(--bg)] transition-transform active:scale-[0.99] disabled:opacity-50"
           >
-            {busy ? 'Opening…' : hasCredentials ? 'Unlock' : 'Set passphrase'}
+            {busy ? 'Opening…' : throttled ? `Try again in ${retrySeconds}s` : hasCredentials ? 'Unlock' : 'Set passphrase'}
           </button>
         </form>
 
-        {error && (
+        {throttled && (
+          <p role="status" className="mt-3 text-center text-sm text-[var(--warning, var(--muted))]">
+            Too many attempts. Try again in {retrySeconds} seconds.
+          </p>
+        )}
+
+        {error && !throttled && (
           <p role="alert" className="mt-3 text-center text-sm text-[var(--danger)]">
             {error}
           </p>
@@ -124,9 +164,6 @@ export function LockScreen() {
           </button>
         )}
 
-        <p className="mt-8 text-center text-xs leading-relaxed text-[var(--muted-2)]">
-          Offline by design. OG cannot recover a lost passphrase.
-        </p>
       </div>
     </div>
   );

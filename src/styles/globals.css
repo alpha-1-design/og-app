@@ -170,18 +170,18 @@
 
 @keyframes og-eq {
   0%, 100% {
-    height: 30%;
-    opacity: 0.65;
+    height: 42%;
+    opacity: 0.72;
   }
   50% {
-    height: 100%;
+    height: 78%;
     opacity: 1;
   }
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .og-eq-bar {
-    animation: og-eq 900ms ease-in-out infinite;
+    animation: og-eq 1200ms ease-in-out infinite;
   }
 }
 

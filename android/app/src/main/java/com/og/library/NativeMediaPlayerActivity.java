@@ -1,6 +1,10 @@
 package com.og.library;
 
+import android.app.PictureInPictureParams;
+import android.content.ComponentName;
 import android.content.Intent;
+import android.content.ServiceConnection;
+import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
@@ -17,6 +21,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.IBinder;
 import android.os.Looper;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
@@ -42,6 +47,7 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
+import androidx.core.content.ContextCompat;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -89,6 +95,12 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
     }
 
     private ExoPlayer player;
+    private LinearLayout videoTopBar;
+    private LinearLayout videoBottomBar;
+    private boolean barsVisible = true;
+    private boolean inPictureInPicture;
+    private boolean boundToService;
+    private View rootView;
     private SurfaceView surfaceView;
     private SeekBar seekBar;
     private TextView elapsedView;
@@ -111,6 +123,55 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
     private long scrubStartPositionMs;
     private boolean seeking;
     private boolean released;
+    private boolean closing;
+
+    /** Attaches this Activity's UI to the player owned by PlaybackService. */
+    private final ServiceConnection serviceConnection = new ServiceConnection() {
+        @Override
+        public void onServiceConnected(ComponentName name, IBinder service) {
+            if (released) return;
+            PlaybackService.LocalBinder binder = (PlaybackService.LocalBinder) service;
+            PlaybackService playback = binder.getService();
+            player = playback.getPlayer();
+            boundToService = true;
+            if (player != null) {
+                if (surfaceView != null) player.setVideoSurfaceView(surfaceView);
+                player.addListener(uiListener);
+                updateControls();
+                publishPosition();
+            }
+        }
+
+        @Override
+        public void onServiceDisconnected(ComponentName name) {
+            boundToService = false;
+            player = null;
+        }
+    };
+
+    /** UI + JS-event listener; position/state events stay owned by the Activity as before. */
+    private final Player.Listener uiListener = new Player.Listener() {
+        @Override
+        public void onIsPlayingChanged(boolean isPlaying) {
+            updateControls();
+            if (mediaUri != null) {
+                MediaPlaybackEventHub.publishState(mediaUri.toString(), isPlaying ? "playing" : "paused");
+            }
+        }
+
+        @Override
+        public void onPlaybackStateChanged(int playbackState) {
+            updateControls();
+            if (playbackState == Player.STATE_ENDED && mediaUri != null) {
+                MediaPlaybackEventHub.publishState(mediaUri.toString(), "ended");
+            }
+        }
+
+        @Override
+        public void onPlayerError(PlaybackException error) {
+            showPlaybackError(error);
+        }
+    };
 
     private final Runnable positionUpdater = new Runnable() {
         @Override
@@ -147,9 +208,12 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
         titleHue = Math.abs(mediaTitle.hashCode() % 360);
 
         configureWindow();
+        if (PrivacyPlugin.shouldBlockScreenshots(this)) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        }
         buildPlayerUi();
         configureSystemBars();
-        initializePlayer();
+        startPlaybackService();
         if (audioOnly) loadArtwork();
         handler.post(positionUpdater);
         activeInstance = this;
@@ -186,34 +250,19 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
 
     /** Control surface for the JS bridge while playback is active; false when no session exists. */
     static boolean command(String action, double argument) {
-        final NativeMediaPlayerActivity instance = activeInstance;
-        if (instance == null || instance.released || instance.player == null) return false;
-        instance.handler.post(() -> {
-            if (instance.player == null) return;
-            switch (action) {
-                case "play":
-                    instance.player.play();
-                    break;
-                case "pause":
-                    instance.player.pause();
-                    break;
-                case "toggle":
-                    if (instance.player.isPlaying()) instance.player.pause();
-                    else instance.player.play();
-                    break;
-                case "seekTo":
-                    instance.player.seekTo((long) argument);
-                    break;
-                case "setSpeed":
-                    instance.player.setPlaybackSpeed((float) argument);
-                    break;
-                default:
-                    return;
-            }
-            instance.updateControls();
-            instance.publishPosition();
-        });
+        return PlaybackService.command(action, argument);
+    }
+
+    static boolean enterPictureInPicture() {
+        NativeMediaPlayerActivity instance = activeInstance;
+        if (instance == null || instance.released || instance.audioOnly) return false;
+        instance.runOnUiThread(instance::enterPip);
         return true;
+    }
+
+    static void finishActiveInstance() {
+        NativeMediaPlayerActivity instance = activeInstance;
+        if (instance != null && !instance.released) instance.runOnUiThread(instance::closePlayer);
     }
 
     private void buildPlayerUi() {
@@ -236,6 +285,7 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
         });
 
         setContentView(root);
+        rootView = root;
         ViewCompat.requestApplyInsets(root);
         if (!audioOnly) installGestureOverlay();
     }
@@ -350,6 +400,39 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         applyArtworkSize();
+        applyBarsVisibility();
+        if (rootView != null) ViewCompat.requestApplyInsets(rootView);
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode, Configuration newConfig) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
+        inPictureInPicture = isInPictureInPictureMode;
+        applyBarsVisibility();
+        if (rootView != null) rootView.post(() -> ViewCompat.requestApplyInsets(rootView));
+    }
+
+    private void applyBarsVisibility() {
+        if (audioOnly || videoTopBar == null || videoBottomBar == null) return;
+        int visibility = (inPictureInPicture || !barsVisible) ? View.GONE : View.VISIBLE;
+        videoTopBar.setVisibility(visibility);
+        videoBottomBar.setVisibility(visibility);
+    }
+
+    /** Enters PiP only on capable devices, and never for audio-only playback. */
+    private void enterPip() {
+        if (Build.VERSION.SDK_INT < 26 || audioOnly || !getPackageManager()
+            .hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return;
+        try {
+            enterPictureInPictureMode(new PictureInPictureParams.Builder().build());
+        } catch (RuntimeException ignored) {
+            // Some OEMs reject PiP in transient states; playback continues in place.
+        }
+    }
+
+    private void toggleFullscreen() {
+        barsVisible = !barsVisible;
+        applyBarsVisibility();
     }
 
     /** Reads embedded cover art (then the system thumbnail) off the main thread. */
@@ -420,6 +503,21 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(0, WRAP, 1f);
         titleParams.leftMargin = dp(12);
         topBar.addView(buildTitleColumn(Gravity.START, 17, 1), titleParams);
+
+        ImageButton pipButton = iconButton(
+            R.drawable.ic_player_pip, 44, 22, 0x66000000, Color.WHITE, "Picture in picture", view -> enterPip()
+        );
+        LinearLayout.LayoutParams pipParams = new LinearLayout.LayoutParams(dp(44), dp(44));
+        pipParams.leftMargin = dp(6);
+        topBar.addView(pipButton, pipParams);
+
+        ImageButton fullscreenButton = iconButton(
+            R.drawable.ic_player_fullscreen, 44, 22, 0x66000000, Color.WHITE, "Toggle fullscreen", view -> toggleFullscreen()
+        );
+        LinearLayout.LayoutParams fullscreenParams = new LinearLayout.LayoutParams(dp(44), dp(44));
+        fullscreenParams.leftMargin = dp(6);
+        fullscreenParams.rightMargin = dp(12);
+        topBar.addView(fullscreenButton, fullscreenParams);
         root.addView(topBar, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP));
 
         final LinearLayout bottomBar = new LinearLayout(this);
@@ -437,6 +535,8 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
         bottomBar.addView(buildTransport(), transportParams);
         root.addView(bottomBar, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM));
 
+        videoTopBar = topBar;
+        videoBottomBar = bottomBar;
         insetsTarget = bars -> {
             topBar.setPadding(bars.left + dp(12), bars.top + dp(8), bars.right + dp(12), dp(28));
             bottomBar.setPadding(bars.left + dp(20), dp(28), bars.right + dp(20), bars.bottom + dp(16));
@@ -794,49 +894,25 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
     }
 
     static List<String[]> describeActiveTracks() {
-        NativeMediaPlayerActivity instance = activeInstance;
-        return instance == null ? new ArrayList<>() : instance.describeTracks();
+        return PlaybackService.describeTracks();
     }
 
     static boolean selectActiveTrack(String expectedType, String mediaTrackGroupId, int trackIndex) {
-        NativeMediaPlayerActivity instance = activeInstance;
-        return instance != null && instance.selectTrack(expectedType, mediaTrackGroupId, trackIndex);
+        return PlaybackService.selectTrack(expectedType, mediaTrackGroupId, trackIndex);
     }
 
-    private void initializePlayer() {
+    /** Starts the foreground playback service, then binds to obtain its player. */
+    private void startPlaybackService() {
         try {
-            player = new ExoPlayer.Builder(this).build();
-            if (surfaceView != null) player.setVideoSurfaceView(surfaceView);
-            player.addListener(new Player.Listener() {
-                @Override
-                public void onIsPlayingChanged(boolean isPlaying) {
-                    updateControls();
-                    publishPosition();
-                    if (mediaUri != null) {
-                        MediaPlaybackEventHub.publishState(mediaUri.toString(), isPlaying ? "playing" : "paused");
-                    }
-                }
-
-                @Override
-                public void onPlaybackStateChanged(int playbackState) {
-                    updateControls();
-                    publishPosition();
-                    if (playbackState == Player.STATE_ENDED && mediaUri != null) {
-                        MediaPlaybackEventHub.publishState(mediaUri.toString(), "ended");
-                    }
-                }
-
-                @Override
-                public void onPlayerError(PlaybackException error) {
-                    showPlaybackError(error);
-                }
-            });
-            player.setMediaItem(MediaItem.fromUri(mediaUri));
-            if (startPositionMs > 0) player.seekTo(startPositionMs);
-            player.prepare();
-            player.play();
-            MediaSessionHolder.attach(this, mediaUri, mediaTitle, mediaArtist);
-            updateControls();
+            PlaybackService.start(
+                this,
+                mediaUri,
+                mediaTitle,
+                mediaArtist,
+                getIntent().getStringExtra(EXTRA_MIME),
+                startPositionMs
+            );
+            bindService(new Intent(this, PlaybackService.class), serviceConnection, 0);
         } catch (RuntimeException error) {
             showPlaybackError(error);
         }
@@ -862,17 +938,7 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
 
     private void retryPlayback() {
         errorPanel.setVisibility(View.GONE);
-        if (player == null) {
-            initializePlayer();
-            return;
-        }
-        player.stop();
-        player.clearMediaItems();
-        player.setMediaItem(MediaItem.fromUri(mediaUri));
-        if (startPositionMs > 0) player.seekTo(startPositionMs);
-        player.prepare();
-        player.play();
-        updateControls();
+        PlaybackService.restart();
     }
 
     private void updateControls() {
@@ -905,6 +971,11 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
     }
 
     private void closePlayer() {
+        if (closing) {
+            finish();
+            return;
+        }
+        closing = true;
         Intent result = new Intent();
         result.putExtra(EXTRA_URI, mediaUri == null ? "" : mediaUri.toString());
         if (player != null) {
@@ -916,7 +987,7 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
         }
         publishPosition();
         setResult(RESULT_OK, result);
-        MediaSessionHolder.release();
+        PlaybackService.stop(this);
         finish();
     }
 
@@ -939,12 +1010,23 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
     protected void onDestroy() {
         released = true;
         if (activeInstance == this) activeInstance = null;
-        MediaSessionHolder.release();
         handler.removeCallbacks(positionUpdater);
         artworkExecutor.shutdownNow();
+        if (boundToService) {
+            try {
+                unbindService(serviceConnection);
+            } catch (IllegalArgumentException ignored) {
+                // Service already disconnected.
+            }
+            boundToService = false;
+        }
         if (player != null) {
-            if (surfaceView != null) player.setVideoSurfaceView(null);
-            player.release();
+            try {
+                player.removeListener(uiListener);
+                if (surfaceView != null) player.setVideoSurfaceView(null);
+            } catch (RuntimeException ignored) {
+            }
+            // The player belongs to PlaybackService; it is released only when the service stops.
             player = null;
         }
         super.onDestroy();

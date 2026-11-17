@@ -16,6 +16,7 @@ import { MusicModule } from './music/MusicModule';
 import { SearchModule } from './search/SearchModule';
 import { SettingsModule } from './settings/SettingsModule';
 import { VaultModule } from './vault/VaultModule';
+import { VideoSurface } from '../components/player/VideoSurface';
 
 function PlaybackErrorNotice({ message, onDismiss }: { message: string; onDismiss: () => void }) {
   return (
@@ -28,7 +29,10 @@ function PlaybackErrorNotice({ message, onDismiss }: { message: string; onDismis
   );
 }
 
-export function ModuleView({ onOpenProfile }: { onOpenProfile?: () => void } = {}) {
+export function ModuleView({
+  onOpenProfile,
+  onOpenStickyNotes,
+}: { onOpenProfile?: () => void; onOpenStickyNotes?: () => void } = {}) {
   const currentModule = useOgStore((s) => s.currentModule);
   const setModule = useOgStore((s) => s.setModule);
   const items = useLibraryStore((s) => s.items);
@@ -39,12 +43,22 @@ export function ModuleView({ onOpenProfile }: { onOpenProfile?: () => void } = {
   const upsertItem = useLibraryStore((s) => s.upsertItem);
   const [notesDataSource] = useState(() => createLibraryNotesDataSource());
   const [playbackError, setPlaybackError] = useState<string | null>(null);
+  const [videoItem, setVideoItem] = useState<OgItem | null>(null);
   const isAndroid = getPlatform().kind === 'capacitor';
 
   const playMedia = useCallback(async (item: OgItem, queueItems?: OgItem[]) => {
     const uri = item.sourcePath;
     if (!uri) {
       setPlaybackError('This file can’t be opened. Rescan your device and try again.');
+      return;
+    }
+    if (item.kind === 'video' && !isAndroid) {
+      if (!uri) {
+        setPlaybackError('This video has no playable file path.');
+        return;
+      }
+      setPlaybackError(null);
+      setVideoItem(item);
       return;
     }
 
@@ -54,10 +68,9 @@ export function ModuleView({ onOpenProfile }: { onOpenProfile?: () => void } = {
       .map((candidate) => entryFrom(candidate));
     await attachPlaybackListeners().catch(() => undefined);
     usePlayerStore.getState().play(entryFrom(item), queue, (item.progress?.pos ?? 0) * 1000);
-  }, [items]);
+  }, [items, isAndroid]);
 
   useEffect(() => {
-    if (!isAndroid) return;
     let lastSavedAt = 0;
     let lastRecordedId: string | null = null;
     return usePlayerStore.subscribe((state) => {
@@ -86,7 +99,7 @@ export function ModuleView({ onOpenProfile }: { onOpenProfile?: () => void } = {
       }).catch(() => undefined);
 
     });
-  }, [isAndroid, upsertItem]);
+  }, [upsertItem]);
 
   useEffect(() => {
     if (currentModule === 'home' || currentModule === 'files' || currentModule === 'projects' || currentModule === 'music' || currentModule === 'movies' || currentModule === 'search' || currentModule === 'vault') {
@@ -136,7 +149,8 @@ export function ModuleView({ onOpenProfile }: { onOpenProfile?: () => void } = {
             error={error ?? undefined}
             onRetry={() => void initialize().catch(() => undefined)}
             onScanDevice={isAndroid ? scanDeviceLibrary : undefined}
-            onPlay={isAndroid ? (item) => void playMedia(item) : undefined}
+            onPlay={(item, queueItems) => void playMedia(item, queueItems)}
+            onUpdateItem={upsertItem}
           />
           {playbackError && <PlaybackErrorNotice message={playbackError} onDismiss={() => setPlaybackError(null)} />}
         </>
@@ -151,9 +165,18 @@ export function ModuleView({ onOpenProfile }: { onOpenProfile?: () => void } = {
             error={error ?? undefined}
             onRetry={() => void initialize().catch(() => undefined)}
             onScanDevice={isAndroid ? scanDeviceLibrary : undefined}
-            onPlay={isAndroid ? (item) => void playMedia(item) : undefined}
+            onPlay={(item) => void playMedia(item)}
           />
           {playbackError && <PlaybackErrorNotice message={playbackError} onDismiss={() => setPlaybackError(null)} />}
+          {videoItem && (
+            <VideoSurface
+              item={videoItem}
+              onClose={() => {
+                setVideoItem(null);
+                setPlaybackError(null);
+              }}
+            />
+          )}
         </>
       );
     }
@@ -161,7 +184,7 @@ export function ModuleView({ onOpenProfile }: { onOpenProfile?: () => void } = {
       return <VaultModule items={items} loading={loading} upsertItem={upsertItem} />;
     }
     return currentModule === 'home'
-      ? <HomeModule items={items} loading={loading} onNavigate={setModule} />
+      ? <HomeModule items={items} loading={loading} onNavigate={setModule} onOpenStickyNotes={onOpenStickyNotes} />
       : (
           <SearchModule
             items={items}

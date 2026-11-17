@@ -4,6 +4,10 @@ import { useLibraryStore } from '../store/useLibraryStore';
 import type { OgItem } from '../types/OgItem';
 
 const SAVE_CHUNK = 400;
+const AUTO_SCAN_KEY = 'og.autoScanAt';
+const AUTO_SCAN_INTERVAL_MS = 5 * 60_000;
+
+let autoScanPromise: Promise<number> | null = null;
 
 export interface ScanProgress {
   phase: string;
@@ -56,6 +60,33 @@ export async function scanDeviceLibrary(): Promise<number> {
   } finally {
     stopProgress();
   }
+}
+
+/**
+ * Refreshes media and previously granted document folders once per app session.
+ * Document folders still need one-time Android permission, but after that the
+ * user never has to press "scan" again.
+ */
+export function autoDiscoverLibrary(): Promise<number> {
+  if (getPlatform().kind !== 'capacitor') return Promise.resolve(0);
+  const now = Date.now();
+  let last = 0;
+  try {
+    last = Number(window.sessionStorage.getItem(AUTO_SCAN_KEY) ?? 0) || 0;
+  } catch {
+    /* private mode can block session storage */
+  }
+  if (now - last < AUTO_SCAN_INTERVAL_MS) return Promise.resolve(0);
+  try {
+    window.sessionStorage.setItem(AUTO_SCAN_KEY, String(now));
+  } catch {
+    /* the fixed in-memory promise still prevents duplicate scans */
+  }
+  if (autoScanPromise) return autoScanPromise;
+  autoScanPromise = scanDeviceLibrary().finally(() => {
+    autoScanPromise = null;
+  });
+  return autoScanPromise;
 }
 
 export async function addDocumentFolder(): Promise<number> {

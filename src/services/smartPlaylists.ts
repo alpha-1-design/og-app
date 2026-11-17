@@ -5,19 +5,21 @@ export type SmartPlaylistId = 'liked' | 'recent' | 'recently-played' | 'most-pla
 export interface SmartPlaylist {
   id: SmartPlaylistId;
   label: string;
+  description?: string;
   pick: (items: OgItem[]) => OgItem[];
 }
 
 const audio = (items: OgItem[]) => items.filter((item) => item.kind === 'audio' && !item.flags.hidden);
 
+/** Only real release metadata counts; import date is not a release year. */
 function metadataYear(item: OgItem): number {
-  const raw = item.metadata.year ?? item.metadata.date;
-  if (typeof raw === 'number') return Math.floor(raw);
+  const raw = item.metadata.year ?? item.metadata.releaseYear ?? item.metadata.releaseDate ?? item.metadata.date;
+  if (typeof raw === 'number' && Number.isFinite(raw)) return Math.floor(raw);
   if (typeof raw === 'string') {
-    const match = /(\d{4})/.exec(raw);
-    return match ? Number(match[1]) : 0;
+    const match = /(?:^|\D)(19|20)\d{2}(?:\D|$)/.exec(raw);
+    return match ? Number(match[0].replace(/\D/g, '')) : 0;
   }
-  return new Date(item.createdAt).getFullYear();
+  return 0;
 }
 
 export const SMART_PLAYLISTS: SmartPlaylist[] = [
@@ -57,11 +59,13 @@ export const SMART_PLAYLISTS: SmartPlaylist[] = [
   {
     id: 'decade-2020s',
     label: '2020s',
-    pick: (items) => audio(items).filter((item) => metadataYear(item) >= 2020),
+    description: 'Tracks with a release year from 2020 to 2029.',
+    pick: (items) => audio(items).filter((item) => metadataYear(item) >= 2020 && metadataYear(item) < 2030),
   },
   {
     id: 'decade-2010s',
     label: '2010s',
+    description: 'Tracks with a release year from 2010 to 2019.',
     pick: (items) => {
       const year = metadataYear;
       return audio(items).filter((item) => year(item) >= 2010 && year(item) < 2020);

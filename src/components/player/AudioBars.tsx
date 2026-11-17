@@ -19,7 +19,7 @@ export function AudioBars({ playing, className, size = 'sm' }: { playing: boolea
             'w-[3px] rounded-full bg-current',
             playing ? 'og-eq-bar' : 'h-1 opacity-60',
           )}
-          style={playing ? { animationDelay: `${bar * 140}ms`, height: '60%' } : undefined}
+          style={playing ? { animationDelay: `${bar * 180}ms`, height: '55%' } : undefined}
         />
       ))}
     </span>

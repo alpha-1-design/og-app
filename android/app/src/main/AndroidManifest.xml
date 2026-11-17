@@ -19,8 +19,9 @@
 
         <activity
             android:name=".NativeMediaPlayerActivity"
-            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize"
             android:exported="false"
+            android:supportsPictureInPicture="true"
             android:theme="@style/AppTheme.Player" />
 
         <activity
@@ -72,6 +73,11 @@
 
         <service
             android:name=".AlarmService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <service
+            android:name=".PlaybackService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 

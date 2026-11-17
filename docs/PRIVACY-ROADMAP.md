@@ -19,7 +19,7 @@ Goal: no data collection by ANY app, through any path — and visible proof insi
 ## P2 — audit & control surfaces
 
 - **Permission audit screen**: every declared Android permission with what OG uses it for, why, and a shortcut to revoke. Everything unused-by-design is already absent (no location/contacts/etc.).
-- **Network audit**: prove nothing leaves the device — enumerate which code paths touch the network (provider APIs only, opt-in enrichment off by default); a debug panel listing recent outbound requests, if any (local-only log).
+- **Network audit**: prove nothing leaves the device except explicit, opt-in actions — enumerate which code paths touch the network (the Settings update check reads the public GitHub release feed only after a tap; provider APIs and enrichment remain opt-in/off by default); a debug panel listing recent outbound requests, if any (local-only log).
 - **Data inventory/export**: list everything stored locally (IndexedDB stores, blobs, SharedPreferences, scheduled notifications), with full export/import.
 - **Exact-alarm & special-access transparency**: explain SCHEDULE_EXACT_ALARM / FULL_SCREEN_INTENT usage honestly in Settings.
 

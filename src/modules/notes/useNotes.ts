@@ -82,7 +82,10 @@ export function useNotes(dataSource: NotesDataSource): NotesApi {
 
   const saveNote = useCallback(
     (id: string, patch: NotePatch) => {
-      pending.current.set(id, patch);
+      // Merge with any not-yet-persisted patch for this note. Multiple fields
+      // (title, body, tags, pin) are often edited within one debounce window;
+      // replacing would silently drop earlier edits.
+      pending.current.set(id, { ...(pending.current.get(id) ?? {}), ...patch });
       applyLocal(id, patch);
       setSaving(true);
       const existing = timers.current.get(id);

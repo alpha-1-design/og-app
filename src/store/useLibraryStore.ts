@@ -15,6 +15,8 @@ interface LibraryState {
   loading: boolean;
   error: string | null;
   initialize: () => Promise<void>;
+  /** Re-reads storage after a background discovery scan; safe to call repeatedly. */
+  refresh: () => Promise<void>;
   upsertItem: (item: OgItem) => Promise<void>;
   /** Batch write + one state update; used by scanning so thousands of files land together. */
   upsertItems: (items: OgItem[]) => Promise<void>;
@@ -57,6 +59,16 @@ export function createLibraryStore(libraryStorage: LibraryStorage = storage) {
           set({ loading: false });
         });
       return initialization;
+    },
+    refresh: async () => {
+      set({ error: null });
+      try {
+        const items = await libraryStorage.load();
+        set({ items, initialized: true });
+      } catch (error) {
+        set({ error: errorMessage(error) });
+        throw error;
+      }
     },
     upsertItem: async (item) => {
       set({ error: null });

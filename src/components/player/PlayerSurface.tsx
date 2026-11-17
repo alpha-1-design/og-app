@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import {
   ChevronDown,
   ChevronUp,
   Gauge,
+  GripVertical,
   ListEnd,
   ListMusic,
   Mic2,
@@ -28,6 +29,10 @@ import { mediaPlayer, type MediaTrackInfo } from '../../platform/capacitor/media
 import { Sheet } from '../ui/Sheet';
 import { useBackClose } from '../../services/backNavigation';
 import { AudioBars } from './AudioBars';
+import { WaveformTimeline } from './WaveformTimeline';
+import { artworkForItem } from '../../services/coverArt';
+import { fallbackPalette, paletteForArtwork, type ArtworkPalette } from '../../services/artworkPalette';
+import { fallbackWaveform, loadWaveformResult } from '../../services/waveform';
 
 const SLEEP_OPTIONS = [15, 30, 45, 60];
 
@@ -38,6 +43,7 @@ function formatClock(ms: number): string {
 
 export function PlayerSurface() {
   const current = usePlayerStore((state) => state.current);
+  const hasCurrent = Boolean(current);
   const isPlaying = usePlayerStore((state) => state.isPlaying);
   const positionMs = usePlayerStore((state) => state.positionMs);
   const durationMs = usePlayerStore((state) => state.durationMs);
@@ -60,8 +66,40 @@ export function PlayerSurface() {
   const currentItem = useLibraryStore((state) =>
     state.items.find((item) => item.id === current?.id),
   );
+  const artworkUrl = useMemo(() => currentItem ? artworkForItem(currentItem) : null, [currentItem]);
+  const paletteSeed = current?.id || current?.title || 'og-player';
 
-  const [, forceTick] = useState(0);
+  const [palette, setPalette] = useState<ArtworkPalette>(() => fallbackPalette(paletteSeed));
+  const [bars, setBars] = useState<number[]>(() => fallbackWaveform(paletteSeed));
+  const [waveEstimated, setWaveEstimated] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    setPalette(fallbackPalette(paletteSeed));
+    if (artworkUrl) {
+      void paletteForArtwork(artworkUrl, paletteSeed).then((result) => {
+        if (!cancelled) setPalette(result);
+      });
+    }
+    return () => { cancelled = true; };
+  }, [artworkUrl, paletteSeed]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setBars(fallbackWaveform(paletteSeed));
+    setWaveEstimated(true);
+    if (current?.uri) {
+      void loadWaveformResult(current.uri, paletteSeed).then((result) => {
+        if (!cancelled) {
+          setBars(result.bars);
+          setWaveEstimated(result.estimated);
+        }
+      });
+    }
+    return () => { cancelled = true; };
+  }, [current?.uri, paletteSeed]);
+
+  const [tick, forceTick] = useState(0);
   const [lyrics, setLyrics] = useState<LyricLine[] | null>(null);
   const [lyricsOpen, setLyricsOpen] = useState(false);
   const [tracks, setTracks] = useState<MediaTrackInfo[]>([]);
@@ -70,6 +108,14 @@ export function PlayerSurface() {
   const [queueOpen, setQueueOpen] = useState(false);
   const [drag, setDrag] = useState<{ x: number; y: number; active: boolean }>({ x: 0, y: 0, active: false });
   const dragStart = useState(() => ({ x: 0, y: 0 }))[0];
+
+  // A paused mini-player that never leaves gets in the way of navigation.
+  // Give the user a short window to resume, then clear it entirely.
+  useEffect(() => {
+    if (!hasCurrent || isPlaying || expanded) return;
+    const timer = window.setTimeout(() => usePlayerStore.getState().close(), 6000);
+    return () => window.clearTimeout(timer);
+  }, [hasCurrent, isPlaying, expanded]);
 
   useEffect(() => {
     if (!sleepAt) return;
@@ -122,11 +168,10 @@ export function PlayerSurface() {
     setTracksOpen(true);
   };
 
-  const sleepLabel = useMemo(() => {
-    if (!sleepAt) return null;
-    const remaining = Math.max(0, Math.ceil((sleepAt - Date.now()) / 60_000));
-    return `${remaining}m`;
-  }, [sleepAt]);
+  // Recomputed on each `tick` interval so the countdown stays live.
+  const remainingMs = sleepAt ? Math.max(0, sleepAt - Date.now()) : 0;
+  const sleepLabel = sleepAt ? `${Math.ceil(remainingMs / 60_000)}m` : null;
+  void tick;
 
   const canSwipe = repeat !== 'one';
 
@@ -180,22 +225,39 @@ export function PlayerSurface() {
             type="button"
             aria-label={isPlaying ? 'Pause' : 'Play'}
             onClick={toggle}
-            className="mr-0.5 grid size-11 shrink-0 place-items-center rounded-full bg-[var(--accent-ink)] text-[var(--bg)] transition-transform active:scale-95"
+            className="grid size-11 shrink-0 place-items-center rounded-full bg-[var(--accent-ink)] text-[var(--bg)] transition-transform active:scale-95"
           >
             {isPlaying ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" />}
+          </button>
+          <button
+            type="button"
+            aria-label="Close player"
+            onClick={() => usePlayerStore.getState().close()}
+            className="grid size-11 shrink-0 place-items-center rounded-full text-[var(--muted)] hover:bg-[var(--hover)]"
+          >
+            <X size={16} aria-hidden="true" />
           </button>
         </div>
       </div>
 
       {expanded && (
-        <div className="fixed inset-0 z-50 flex flex-col overflow-hidden pl-[var(--safe-area-left)] pr-[var(--safe-area-right)] bg-[var(--bg)]">
-          <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[62%] overflow-hidden">
-            {currentItem && (
-              <div className="size-full scale-125 opacity-40 blur-3xl">
-                <MediaArtwork item={currentItem} />
-              </div>
+        <div className="fixed inset-0 z-50 flex flex-col overflow-hidden pl-[var(--safe-area-left)] pr-[var(--safe-area-right)] bg-[var(--bg)]"
+          style={{ '--player-primary': palette.primary, '--player-glow': palette.glow, '--player-soft': palette.soft } as CSSProperties}>
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
+            {artworkUrl && (
+              <img
+                src={artworkUrl}
+                alt=""
+                aria-hidden="true"
+                className="absolute object-cover"
+                style={{ inset: '-25%', width: '150%', height: '150%', opacity: 0.22, filter: 'blur(64px) saturate(1.15)' }}
+              />
             )}
-            <div className="absolute inset-0 bg-gradient-to-b from-[var(--bg)]/20 via-[var(--bg)]/70 to-[var(--bg)]" />
+            <div
+              className="absolute inset-x-0 top-0 h-[78%] transition-[background] duration-700"
+              style={{ background: `radial-gradient(circle at 50% 6%, ${palette.glow}, transparent 68%), linear-gradient(155deg, ${palette.soft}, transparent 72%)` }}
+            />
+            <div className="absolute inset-0 bg-gradient-to-b from-[var(--bg)]/35 via-[var(--bg)]/65 to-[var(--bg)]" />
           </div>
 
           <header className="flex flex-none items-center gap-2 px-3 pb-1 pt-[calc(var(--safe-area-top)+10px)]">
@@ -269,15 +331,25 @@ export function PlayerSurface() {
 
               <div className="flex w-full flex-col items-center gap-5 pb-1">
               <div className="w-full">
-                <input
-                  type="range"
-                  min={0}
-                  max={Math.max(1, durationMs)}
-                  value={Math.min(positionMs, durationMs)}
-                  onChange={(event) => void seekTo(Number(event.target.value))}
-                  aria-label="Seek"
-                  className="h-6 w-full accent-[var(--accent-ink)]"
-                />
+                <div className="relative">
+                  <WaveformTimeline
+                    bars={bars}
+                    positionMs={positionMs}
+                    durationMs={durationMs}
+                    color={palette.primary}
+                    onSeek={seekTo}
+                    estimated={waveEstimated}
+                  />
+                  <input
+                    type="range"
+                    min={0}
+                    max={Math.max(1, durationMs)}
+                    value={Math.min(positionMs, durationMs)}
+                    onChange={(event) => void seekTo(Number(event.target.value))}
+                    aria-label="Seek"
+                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                  />
+                </div>
                 <div className="flex justify-between font-mono text-[11px] tabular-nums text-[var(--muted)]">
                   <span>{formatClock(positionMs)}</span>
                   <span>−{formatClock(Math.max(0, durationMs - positionMs))}</span>
@@ -504,6 +576,9 @@ function QueueSheet({ onClose }: { onClose: () => void }) {
   const play = usePlayerStore((state) => state.play);
   const removeFromQueue = usePlayerStore((state) => state.removeFromQueue);
   const moveInQueue = usePlayerStore((state) => state.moveInQueue);
+  const moveToQueuePosition = usePlayerStore((state) => state.moveToQueuePosition);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
   const shuffle = usePlayerStore((state) => state.shuffle);
   const repeat = usePlayerStore((state) => state.repeat);
   const toggleShuffle = usePlayerStore((state) => state.toggleShuffle);
@@ -518,8 +593,36 @@ function QueueSheet({ onClose }: { onClose: () => void }) {
     return (
       <li
         key={`${entry.id}-${index}`}
-        className={clsx('flex items-center gap-3 rounded-xl px-2 py-2', active && 'bg-[var(--accent-soft)]')}
+        draggable
+        onDragStart={(event) => {
+          event.dataTransfer.effectAllowed = 'move';
+          event.dataTransfer.setData('text/plain', entry.id);
+          setDragId(entry.id);
+        }}
+        onDragOver={(event) => {
+          event.preventDefault();
+          event.dataTransfer.dropEffect = 'move';
+          setDragOverId(entry.id);
+        }}
+        onDrop={(event) => {
+          event.preventDefault();
+          if (dragId) moveToQueuePosition(dragId, entry.id);
+          setDragId(null);
+          setDragOverId(null);
+        }}
+        onDragEnd={() => {
+          setDragId(null);
+          setDragOverId(null);
+        }}
+        aria-label={`${entry.title}${active ? ', now playing' : ''}. Drag to reorder.`}
+        className={clsx(
+          'flex items-center gap-2 rounded-xl px-2 py-2 transition-opacity',
+          active && 'bg-[var(--accent-soft)]',
+          dragId === entry.id && 'opacity-50',
+          dragOverId === entry.id && dragId !== entry.id && 'ring-2 ring-[var(--accent-ink)]',
+        )}
       >
+        <GripVertical aria-hidden="true" size={16} className="shrink-0 cursor-grab text-[var(--muted)]" />
         <button type="button" onClick={() => play(entry)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
           <span className="size-12 shrink-0 overflow-hidden rounded-lg">
             {item ? (

@@ -19,6 +19,7 @@ import { MediaArtwork } from '../media/MediaArtwork';
 interface HomeModuleProps {
   items: OgItem[];
   onNavigate: (module: Module) => void;
+  onOpenStickyNotes?: () => void;
   loading?: boolean;
 }
 
@@ -82,8 +83,11 @@ const formatDate = (timestamp: number) =>
     ? new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(timestamp)
     : 'Date unavailable';
 
-export function HomeModule({ items, onNavigate, loading = false }: HomeModuleProps) {
+export function HomeModule({ items, onNavigate, onOpenStickyNotes, loading = false }: HomeModuleProps) {
   const visibleItems = items.filter((item) => !item.flags.hidden && !item.flags.vault);
+  const stickyNotes = visibleItems
+    .filter((item) => item.kind === 'note' && item.metadata.sticky === true)
+    .sort((a, b) => b.modifiedAt - a.modifiedAt);
   const pinnedNotes = visibleItems
     .filter((item) => item.kind === 'note' && item.flags.pinned)
     .sort((a, b) => b.modifiedAt - a.modifiedAt)
@@ -118,15 +122,64 @@ export function HomeModule({ items, onNavigate, loading = false }: HomeModulePro
         <h1 id="home-title" className="hidden text-[28px] font-semibold leading-none tracking-[-0.03em] md:block">
           Home
         </h1>
-        <button
-          type="button"
-          aria-label="Open Search"
-          onClick={() => onNavigate('search')}
-          className="grid size-11 shrink-0 place-items-center rounded-xl border border-[var(--border)] text-[var(--text-2)] transition-colors hover:bg-[var(--hover)]"
-        >
-          <Search aria-hidden="true" size={18} />
-        </button>
+        <div className="flex items-center gap-2">
+          {onOpenStickyNotes && (
+            <button
+              type="button"
+              aria-label="Open sticky notes"
+              onClick={onOpenStickyNotes}
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm font-medium text-[var(--text-2)] transition-colors hover:bg-[var(--hover)]"
+            >
+              <StickyNote aria-hidden="true" size={17} /> Sticky
+            </button>
+          )}
+          <button
+            type="button"
+            aria-label="Open Search"
+            onClick={() => onNavigate('search')}
+            className="grid size-11 shrink-0 place-items-center rounded-xl border border-[var(--border)] text-[var(--text-2)] transition-colors hover:bg-[var(--hover)]"
+          >
+            <Search aria-hidden="true" size={18} />
+          </button>
+        </div>
       </header>
+
+      {stickyNotes.length > 0 && (
+        <section aria-labelledby="sticky-board-title" className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <div>
+              <h2 id="sticky-board-title" className="text-sm font-semibold">Sticky board</h2>
+              <p className="text-xs text-[var(--muted)]">Pinned, filed and ready when you are.</p>
+            </div>
+            {onOpenStickyNotes && (
+              <button type="button" onClick={onOpenStickyNotes} className="min-h-11 rounded-xl px-3 text-sm font-medium text-[var(--accent-ink)] hover:bg-[var(--hover)]">
+                Open
+              </button>
+            )}
+          </div>
+          <div className="grid gap-2 sm:grid-cols-3">
+            {stickyNotes.slice(0, 3).map((note) => {
+              const color = typeof note.metadata.stickyColor === 'string' && /^#[0-9a-f]{6}$/i.test(note.metadata.stickyColor)
+                ? note.metadata.stickyColor
+                : '#f3df7f';
+              return (
+                <button
+                  key={note.id}
+                  type="button"
+                  onClick={onOpenStickyNotes}
+                  className="min-h-24 rounded-xl p-3 text-left shadow-[0_10px_24px_-18px_rgba(0,0,0,0.5)]"
+                  style={{ backgroundColor: color }}
+                >
+                  <span className="block truncate text-xs font-bold text-[#20211d]">{note.title}</span>
+                  <span className="mt-1 line-clamp-2 block text-[11px] leading-relaxed text-[#20211d]/75">
+                    {typeof note.metadata.body === 'string' ? note.metadata.body : ''}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {loading && isEmpty ? (
         <section role="status" aria-label="Opening your library" className="space-y-3">

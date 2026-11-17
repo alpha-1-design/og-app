@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { OgItem } from '../../types/OgItem';
-import { shareItem, shareTextFor } from '../share';
+import { shareBlockReason, shareDraftFor, shareItem, shareTextFor } from '../share';
 
 function note(): OgItem {
   return {
@@ -42,8 +42,21 @@ describe('shareItem', () => {
     await expect(shareItem(note())).resolves.toBe('unavailable');
   });
 
-  it('includes the body for notes and just the title otherwise', () => {
+  it('includes the body for notes and never leaks local paths for media', () => {
     expect(shareTextFor(note())).toBe('Today\n\nhello world');
-    expect(shareTextFor({ ...note(), kind: 'image' })).toBe('Today');
+    const media = { ...note(), kind: 'image' as const, sourcePath: '/Users/dell/secret/photo.jpg' };
+    expect(shareTextFor(media)).toBe('Today\n\nShared from OG. The original file stays on this device.');
+    expect(shareTextFor(media)).not.toContain('/Users/dell');
+  });
+
+  it('lets the sender exclude a note body from the preview', () => {
+    expect(shareDraftFor(note(), false).text).toBe('Today');
+    expect(shareDraftFor(note()).filename).toBe('Today.md');
+  });
+
+  it('blocks vault items from the share sheet', async () => {
+    expect(shareBlockReason(note())).toBeNull();
+    expect(shareBlockReason({ ...note(), flags: { ...note().flags, vault: true } })).toContain('private vault');
+    await expect(shareItem({ ...note(), flags: { ...note().flags, vault: true } })).resolves.toBe('unavailable');
   });
 });

@@ -12,6 +12,28 @@ interface VaultState {
 
 let vaultKey: CryptoKey | null = null;
 
+type VaultLockListener = (unlocked: boolean) => void;
+const lockListeners = new Set<VaultLockListener>();
+
+/**
+ * Lets the persistence layer refresh in-memory item contents when the vault key
+ * appears/disappears. Returns an unsubscribe function.
+ */
+export function onVaultLockChange(listener: VaultLockListener): () => void {
+  lockListeners.add(listener);
+  return () => lockListeners.delete(listener);
+}
+
+function notifyLockChange(unlocked: boolean): void {
+  for (const listener of lockListeners) {
+    try {
+      listener(unlocked);
+    } catch {
+      /* a failed refresh must not prevent locking/unlocking */
+    }
+  }
+}
+
 export const useVaultStore = create<VaultState>()((set) => ({
   enabled: Boolean(loadVaultRecord()),
   unlocked: false,
@@ -20,6 +42,7 @@ export const useVaultStore = create<VaultState>()((set) => ({
     saveVaultRecord(record);
     vaultKey = key;
     set({ enabled: true, unlocked: true });
+    notifyLockChange(true);
   },
   unlock: async (passphrase) => {
     const record = loadVaultRecord();
@@ -28,11 +51,13 @@ export const useVaultStore = create<VaultState>()((set) => ({
     if (!key) return false;
     vaultKey = key;
     set({ unlocked: true });
+    notifyLockChange(true);
     return true;
   },
   lock: () => {
-    vaultKey = null;
+    vaultKey = null; // never keep key material in memory while locked
     set({ unlocked: false });
+    notifyLockChange(false);
   },
 }));
 

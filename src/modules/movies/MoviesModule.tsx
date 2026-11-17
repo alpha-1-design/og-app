@@ -478,7 +478,7 @@ export function MoviesModule({
           item={selected}
           kind="video"
           onClose={() => setSelected(null)}
-          onPlay={onPlay}
+          onPlay={onPlay ? (item) => { setSelected(null); onPlay(item); } : undefined}
           organizations={organizations}
           organizationError={itemSaveError}
           onOrganizationChange={(item, id, assigned) => void assignOrganization(item, id, assigned)}

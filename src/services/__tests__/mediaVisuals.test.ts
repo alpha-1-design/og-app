@@ -1,0 +1,71 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { OgItem } from '../../types/OgItem';
+import { artworkForItem, generateCoverDataUrl, hasStoredArtwork } from '../coverArt';
+import { fallbackPalette } from '../artworkPalette';
+import { fallbackWaveform, loadWaveformResult, WAVEFORM_BARS } from '../waveform';
+
+const track = (overrides: Partial<OgItem> = {}): OgItem => ({
+  id: 'visual-track',
+  kind: 'audio',
+  title: 'Midnight Loop',
+  mime: 'audio/wav',
+  size: 1,
+  blobKey: null,
+  sourcePath: 'https://example.test/song.wav',
+  sourceDevice: 'test',
+  createdAt: 1,
+  modifiedAt: 1,
+  tags: [],
+  collections: [],
+  flags: { pinned: false, hidden: false, vault: false },
+  metadata: {},
+  ...overrides,
+});
+
+describe('generated cover art', () => {
+  it('creates a stable SVG data URL from item identity', () => {
+    const first = generateCoverDataUrl(track());
+    const second = generateCoverDataUrl(track());
+    expect(first).toBe(second);
+    expect(first.startsWith('data:image/svg+xml;charset=utf-8,')).toBe(true);
+    expect(decodeURIComponent(first)).toContain('Midnight Loop');
+  });
+
+  it('gives different tracks different artwork', () => {
+    expect(generateCoverDataUrl(track({ id: 'one' }))).not.toBe(generateCoverDataUrl(track({ id: 'two' })));
+  });
+
+  it('only marks stored artwork as saved artwork', () => {
+    expect(hasStoredArtwork(track())).toBe(false);
+    expect(hasStoredArtwork(track({ metadata: { artwork: 'data:image/png;base64,AAA' } }))).toBe(true);
+    expect(artworkForItem(track())).toContain('data:image/svg+xml');
+  });
+});
+
+describe('player visuals', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('produces a deterministic waveform with a usable number of bars', () => {
+    const first = fallbackWaveform('same-seed');
+    const second = fallbackWaveform('same-seed');
+    expect(first).toHaveLength(WAVEFORM_BARS);
+    expect(first).toEqual(second);
+    expect(first.every((value) => value >= 0.12 && value <= 1)).toBe(true);
+    expect(fallbackWaveform('other-seed')).not.toEqual(first);
+  });
+
+  it('labels an unmeasurable waveform as a preview instead of real peaks', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('unavailable')));
+    const result = await loadWaveformResult('https://example.test/unavailable.wav?v=2', 'seed', 8);
+    expect(result.estimated).toBe(true);
+    expect(result.bars).toHaveLength(8);
+  });
+
+  it('produces readable fallback palette colours', () => {
+    const palette = fallbackPalette('same-seed');
+    expect(palette.primary).toMatch(/^#[0-9a-f]{6}$/i);
+    expect(palette.secondary).toMatch(/^#[0-9a-f]{6}$/i);
+    expect(palette.glow).toContain('rgba(');
+    expect(fallbackPalette('same-seed')).toEqual(palette);
+  });
+});

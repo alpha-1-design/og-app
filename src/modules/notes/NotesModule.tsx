@@ -14,7 +14,7 @@ import { useMediaQuery } from '../../components/notes/useMediaQuery';
 import type { Stroke } from '../../services/whiteboardGeometry';
 import type { OgItem } from '../../types/OgItem';
 import { getPlatform } from '../../platform/runtime';
-import { shareItem } from '../../services/share';
+import { useShareStore } from '../../store/useShareStore';
 import { normalizeAlarmSound } from '../../services/alarmTone';
 import {
   cancelReminderForNote,
@@ -601,14 +601,7 @@ export function NotesModule({ dataSource, initialNoteId, className }: NotesModul
               }}
               onChangeAlarmSound={(uri) => saveNote(selectedItem.id, { metadata: { alarmSoundUri: uri } })}
               onShare={() => {
-                if (!selectedItem) return;
-                void shareItem(selectedItem).then((result) => {
-                  if (result === 'shared') return;
-                  setToast({
-                    id: Date.now(),
-                    text: result === 'copied' ? 'Note copied to clipboard' : 'Sharing is not available here',
-                  });
-                });
+                if (selectedItem) useShareStore.getState().open(selectedItem);
               }}
               onTogglePin={handleTogglePinSelected}
               onDelete={() => handleDelete(selectedItem)}

@@ -12,6 +12,7 @@ import { buildExposureWarnings, describePermission, NETWORK_PATHS } from '../../
 import { ProfileAvatar } from '../../components/profile/ProfileAvatar';
 import { Switch } from '../../components/ui/Switch';
 import { StorageSection } from '../../components/settings/StorageSection';
+import { AboutSection } from '../../components/settings/AboutSection';
 import type { Module } from '../../store/useOgStore';
 
 const THEME_OPTIONS: { id: Theme; label: string; icon: LucideIcon; preview: string }[] = [
@@ -246,6 +247,8 @@ export function SettingsModule({
           </button>
         </div>
       </section>
+
+      <AboutSection />
 
       <details className="group rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
         <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-4 text-sm font-medium">

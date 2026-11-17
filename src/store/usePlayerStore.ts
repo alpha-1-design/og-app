@@ -1,3 +1,5 @@
+import type { WebPlaybackPosition, WebPlaybackState } from '../platform/web/mediaPlayer';
+
 import { create } from 'zustand';
 import type { OgItem } from '../types/OgItem';
 import { getPlatform } from '../platform/runtime';
@@ -35,6 +37,7 @@ interface PlayerState {
   enqueue: (entry: PlayerEntry, position: 'next' | 'later') => void;
   removeFromQueue: (id: string) => void;
   moveInQueue: (id: string, direction: -1 | 1) => void;
+  moveToQueuePosition: (id: string, targetId: string) => void;
   setExpanded: (open: boolean) => void;
   close: () => void;
   syncPosition: (positionMs: number, durationMs: number, isPlaying: boolean) => void;
@@ -59,6 +62,7 @@ type Controls = {
     options: { title?: string; artist?: string; mime?: string; startPositionMs?: number },
   ) => Promise<unknown>;
   toggle: () => Promise<unknown>;
+  play: () => Promise<unknown>;
   pause: () => Promise<unknown>;
   seekTo: (positionMs: number) => Promise<unknown>;
   setSpeed: (speed: number) => Promise<unknown>;
@@ -68,33 +72,59 @@ let controlsPromise: Promise<Controls> | null = null;
 
 function loadControls(): Promise<Controls> {
   if (!controlsPromise) {
-    controlsPromise = import('../platform/capacitor/mediaPlayer').then(({ mediaPlayer }) => ({
-      open: (uri, options) => mediaPlayer.open(uri, options),
-      toggle: () => mediaPlayer.toggle(),
-      pause: () => mediaPlayer.pause(),
-      seekTo: (positionMs) => mediaPlayer.seekTo(positionMs),
-      setSpeed: (speed) => mediaPlayer.setSpeed(speed),
-    }));
+    controlsPromise = getPlatform().kind === 'capacitor'
+      ? import('../platform/capacitor/mediaPlayer').then(({ mediaPlayer }) => ({
+          open: (uri, options) => mediaPlayer.open(uri, options),
+          toggle: () => mediaPlayer.toggle(),
+          play: () => mediaPlayer.play(),
+          pause: () => mediaPlayer.pause(),
+          seekTo: (positionMs) => mediaPlayer.seekTo(positionMs),
+          setSpeed: (speed) => mediaPlayer.setSpeed(speed),
+        }))
+      : import('../platform/web/mediaPlayer').then(({ webMediaPlayer }) => ({
+          open: (uri, options) => webMediaPlayer.open(uri, options),
+          toggle: () => webMediaPlayer.toggle(),
+          play: () => webMediaPlayer.play(),
+          pause: () => Promise.resolve(webMediaPlayer.pause()),
+          seekTo: (positionMs) => Promise.resolve(webMediaPlayer.seekTo(positionMs)),
+          setSpeed: (speed) => Promise.resolve(webMediaPlayer.setSpeed(speed)),
+        }));
   }
   return controlsPromise;
 }
 
+/** Warms the chosen adapter before the first tap so autoplay stays in the gesture. */
+export function preloadPlaybackControls(): void {
+  void loadControls().catch(() => undefined);
+}
+
 let listenersWired = false;
 
-/** Wires native position/state events exactly once, matching uri back to entries. */
+/** Wires position/state events exactly once, matching uri back to entries. */
 export async function attachPlaybackListeners(): Promise<void> {
-  if (getPlatform().kind !== 'capacitor' || listenersWired) return;
+  if (listenersWired) return;
   listenersWired = true;
-  const { mediaPlayer } = await import('../platform/capacitor/mediaPlayer');
-  await mediaPlayer.addListener('position', (event) => {
+  if (getPlatform().kind === 'capacitor') {
+    const { mediaPlayer } = await import('../platform/capacitor/mediaPlayer');
+    await mediaPlayer.addListener('position', (event) => {
+      usePlayerStore.getState().syncPosition(event.positionMs, event.durationMs, event.isPlaying);
+    });
+    await mediaPlayer.addListener('state', (event) => {
+      if (event.action) {
+        usePlayerStore.getState().syncState('playing', undefined, event.action);
+      } else if (event.state) {
+        usePlayerStore.getState().syncState(event.state, event.uri);
+      }
+    });
+    return;
+  }
+
+  const { webMediaPlayer } = await import('../platform/web/mediaPlayer');
+  webMediaPlayer.addListener('position', (event: WebPlaybackPosition) => {
     usePlayerStore.getState().syncPosition(event.positionMs, event.durationMs, event.isPlaying);
   });
-  await mediaPlayer.addListener('state', (event) => {
-    if (event.action) {
-      usePlayerStore.getState().syncState('playing', undefined, event.action);
-    } else if (event.state) {
-      usePlayerStore.getState().syncState(event.state, event.uri);
-    }
+  webMediaPlayer.addListener('state', (event: WebPlaybackState) => {
+    usePlayerStore.getState().syncState(event.state, event.uri);
   });
 }
 
@@ -130,18 +160,19 @@ export const usePlayerStore = create<PlayerState>()((set, get) => {
     play: (entry, queue = [entry], startPositionMs = 0) => {
       set({ current: entry, queue, positionMs: startPositionMs, durationMs: 0, isPlaying: true });
       void controls()
-        .then((api) =>
-          api.open(entry.uri, { title: entry.title, artist: entry.artist, mime: entry.mime, startPositionMs }),
-        )
+        .then(async (api) => {
+          await api.open(entry.uri, { title: entry.title, artist: entry.artist, mime: entry.mime, startPositionMs });
+          await api.setSpeed(get().speed);
+        })
         .catch(() => set({ isPlaying: false }));
     },
 
     toggle: () => {
-      const { isPlaying } = get();
+      const wasPlaying = get().isPlaying;
+      set({ isPlaying: !wasPlaying });
       void controls()
-        .then((api) => api.toggle())
-        .catch(() => undefined);
-      set({ isPlaying: !isPlaying });
+        .then((api) => (wasPlaying ? api.pause() : api.play()))
+        .catch(() => set({ isPlaying: wasPlaying }));
     },
 
     next: () => {
@@ -205,6 +236,17 @@ export const usePlayerStore = create<PlayerState>()((set, get) => {
         [queue[index], queue[target]] = [queue[target], queue[index]];
         return { queue };
       }),
+
+    moveToQueuePosition: (id, targetId) => set((state) => {
+      if (id === targetId) return {};
+      const from = state.queue.findIndex((entry) => entry.id === id);
+      const target = state.queue.findIndex((entry) => entry.id === targetId);
+      if (from === -1 || target === -1) return {};
+      const queue = [...state.queue];
+      const [moved] = queue.splice(from, 1);
+      queue.splice(target, 0, moved);
+      return { queue };
+    }),
 
     setExpanded: (open) => set({ expanded: open }),
 

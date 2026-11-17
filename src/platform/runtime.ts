@@ -36,7 +36,12 @@ interface TauriGlobal {
 export function detectPlatform(): PlatformKind {
   const globals = window as Window & CapacitorGlobal & TauriGlobal;
   if (globals.Capacitor?.isNativePlatform?.()) return 'capacitor';
-  if (globals.__TAURI_INTERNALS__ || globals.__TAURI__) return 'tauri';
+  // NOTE: every Tauri adapter in src/platform/tauri/ is currently a throwing
+  // stub. Detecting 'tauri' here would crash the app at first DB/crypto call.
+  // Until those adapters are implemented, run Tauri WebViews on the web
+  // adapters (IndexedDB + WebCrypto), which work inside a Tauri WebView.
+  // if (globals.__TAURI_INTERNALS__ || globals.__TAURI__) return 'tauri';
+  void globals;
   return 'web';
 }
 

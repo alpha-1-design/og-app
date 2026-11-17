@@ -37,6 +37,7 @@ export function DocumentReader({
   const [status, setStatus] = useState<ReaderStatus>('loading');
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
   const [marks, setMarks] = useState<ReadingMark[]>(initialMarks);
   const [markDraft, setMarkDraft] = useState('');
   const [marksOpen, setMarksOpen] = useState(false);
@@ -203,7 +204,16 @@ export function DocumentReader({
     <div className="fixed inset-0 z-50 flex flex-col pt-[var(--safe-area-top)] pb-[var(--safe-area-bottom)] pl-[var(--safe-area-left)] pr-[var(--safe-area-right)] bg-[var(--bg)]">
       <header className="flex h-14 flex-none items-center gap-2 border-b border-[var(--border)] px-3">
         <h1 className="min-w-0 flex-1 truncate text-sm font-semibold">{item.title || 'Document'}</h1>
-        <label className="hidden items-center gap-1 sm:flex">
+        <button
+          type="button"
+          onClick={() => setSearchOpen((open) => !open)}
+          aria-label="Find in document"
+          aria-pressed={searchOpen}
+          className="flex h-11 w-11 flex-none items-center justify-center rounded-lg border border-[var(--border)] hover:bg-[var(--hover)] sm:hidden"
+        >
+          <Search size={15} />
+        </button>
+        <label className={`items-center gap-1 ${searchOpen ? 'flex' : 'hidden'} sm:flex`}>
           <Search size={14} className="text-[var(--muted)]" />
           <input
             value={query}
@@ -213,7 +223,7 @@ export function DocumentReader({
             }}
             placeholder="Find in document"
             aria-label="Find in document"
-            className="w-44 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-2 py-1.5 text-xs outline-none focus:border-[var(--accent)]"
+            className="w-32 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-2 py-1.5 text-xs outline-none focus:border-[var(--accent)] sm:w-44"
           />
         </label>
         <button

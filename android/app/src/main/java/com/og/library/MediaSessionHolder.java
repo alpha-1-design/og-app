@@ -8,62 +8,71 @@ import android.support.v4.media.session.MediaSessionCompat;
 import android.support.v4.media.session.PlaybackStateCompat;
 
 /**
- * Lock-screen and Bluetooth transport controls backed by MediaSessionCompat.
- * Mirrors whatever the active NativeMediaPlayerActivity session is doing.
+ * Lock-screen, Bluetooth and notification transport controls backed by a
+ * single MediaSessionCompat. The session is created by PlaybackService and its
+ * callbacks delegate back to that service so controls work even when no
+ * Activity is alive. Also caches the title used by the home-screen widget.
  */
 public final class MediaSessionHolder {
     private static MediaSessionCompat session;
     private static String currentTitle = "";
     private static String currentArtist = "";
-    private static android.content.Context appContext;
+    private static Context appContext;
 
     private MediaSessionHolder() {}
 
+    /** Returns the one session, creating it on first use. */
+    static synchronized MediaSessionCompat getOrCreate(Context context) {
+        if (session == null) {
+            appContext = context.getApplicationContext();
+            session = new MediaSessionCompat(appContext, "OG");
+            session.setFlags(MediaSessionCompat.FLAG_HANDLES_MEDIA_BUTTONS
+                | MediaSessionCompat.FLAG_HANDLES_TRANSPORT_CONTROLS);
+            session.setCallback(new MediaSessionCompat.Callback() {
+                @Override
+                public void onPlay() {
+                    PlaybackService.command("play", 0);
+                }
+
+                @Override
+                public void onPause() {
+                    PlaybackService.command("pause", 0);
+                }
+
+                @Override
+                public void onSeekTo(long pos) {
+                    PlaybackService.command("seekTo", pos);
+                }
+
+                @Override
+                public void onSkipToNext() {
+                    MediaPlaybackEventHub.publishAction("next");
+                }
+
+                @Override
+                public void onSkipToPrevious() {
+                    MediaPlaybackEventHub.publishAction("previous");
+                }
+
+                @Override
+                public void onStop() {
+                    PlaybackService.command("stop", 0);
+                }
+            });
+        }
+        session.setActive(true);
+        return session;
+    }
+
+    static MediaSessionCompat getSession() {
+        return session;
+    }
+
     static void attach(Context context, Uri uri, String title, String artist) {
-        appContext = context.getApplicationContext();
+        getOrCreate(context);
         currentTitle = title == null ? "" : title;
         currentArtist = artist == null ? "" : artist;
-        if (session != null && session.isActive()) return;
-        session = new MediaSessionCompat(context.getApplicationContext(), "OG");
-        session.setActive(true);
-        session.setCallback(new MediaSessionCompat.Callback() {
-            @Override
-            public void onPlay() {
-                NativeMediaPlayerActivity.command("play", 0);
-            }
-
-            @Override
-            public void onPause() {
-                NativeMediaPlayerActivity.command("pause", 0);
-            }
-
-            @Override
-            public void onSeekTo(long pos) {
-                NativeMediaPlayerActivity.command("seekTo", pos);
-            }
-
-            @Override
-            public void onSkipToNext() {
-                MediaPlaybackEventHub.publishAction("next");
-            }
-
-            @Override
-            public void onSkipToPrevious() {
-                MediaPlaybackEventHub.publishAction("previous");
-            }
-
-            @Override
-            public void onStop() {
-                NativeMediaPlayerActivity.command("pause", 0);
-            }
-        });
-        session.setFlags(MediaSessionCompat.FLAG_HANDLES_MEDIA_BUTTONS
-            | MediaSessionCompat.FLAG_HANDLES_TRANSPORT_CONTROLS);
-        session.setMetadata(new MediaMetadataCompat.Builder()
-            .putString(MediaMetadataCompat.METADATA_KEY_TITLE, title == null ? "" : title)
-            .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, currentArtist)
-            .putString(MediaMetadataCompat.METADATA_KEY_MEDIA_URI, uri == null ? "" : uri.toString())
-            .build());
+        setMetadata(uri, 0);
     }
 
     static void update(String title, long positionMs, long durationMs, boolean isPlaying) {
@@ -82,11 +91,17 @@ public final class MediaSessionHolder {
                 | PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS)
             .setState(state, positionMs, isPlaying ? 1f : 0f)
             .build());
-        session.setMetadata(new MediaMetadataCompat.Builder()
-            .putString(MediaMetadataCompat.METADATA_KEY_TITLE, title == null ? "" : title)
+        setMetadata(null, durationMs);
+    }
+
+    private static void setMetadata(Uri uri, long durationMs) {
+        if (session == null) return;
+        MediaMetadataCompat.Builder builder = new MediaMetadataCompat.Builder()
+            .putString(MediaMetadataCompat.METADATA_KEY_TITLE, currentTitle)
             .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, currentArtist)
-            .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, Math.max(0, durationMs))
-            .build());
+            .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, Math.max(0, durationMs));
+        if (uri != null) builder.putString(MediaMetadataCompat.METADATA_KEY_MEDIA_URI, uri.toString());
+        session.setMetadata(builder.build());
     }
 
     static String getCurrentTitle() {

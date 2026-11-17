@@ -2,6 +2,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Shell } from '../Shell';
+import { hasFullscreenOverlay } from '../../services/fullscreenOverlay';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useOgStore } from '../../store/useOgStore';
 
@@ -19,6 +20,7 @@ describe('Shell', () => {
   });
 
   afterEach(() => {
+    document.querySelectorAll('[data-test-fullscreen]').forEach((node) => node.remove());
     act(() => root.unmount());
     host.remove();
     vi.restoreAllMocks();
@@ -70,5 +72,65 @@ describe('Shell', () => {
     act(() => settingsButton?.click());
     expect(host.querySelector('[role="dialog"]')).toBeNull();
     expect(host.querySelector('header h1')?.textContent).toBe('Settings');
+  });
+
+  it('detects fullscreen overlays from their stable DOM signatures only', () => {
+    const probe = document.createElement('div');
+    const regularSheet = document.createElement('div');
+    regularSheet.setAttribute('role', 'dialog');
+    regularSheet.className = 'max-h-[92dvh]';
+    probe.append(regularSheet);
+    expect(hasFullscreenOverlay(probe)).toBe(false);
+
+    const screenSheet = document.createElement('div');
+    screenSheet.setAttribute('role', 'dialog');
+    screenSheet.className = 'h-[100dvh]';
+    probe.append(screenSheet);
+    expect(hasFullscreenOverlay(probe)).toBe(true);
+    screenSheet.remove();
+
+    const sketch = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    sketch.setAttribute('role', 'application');
+    sketch.setAttribute('aria-label', 'Whiteboard. Draw with one finger.');
+    probe.append(sketch);
+    expect(hasFullscreenOverlay(probe)).toBe(true);
+  });
+
+  it('collapses the bottom nav into a floating restore button while fullscreen is open', async () => {
+    act(() => root.render(<Shell />));
+    expect(host.querySelectorAll('nav')).toHaveLength(2);
+    expect(host.querySelector('button[aria-label="Show navigation"]')).toBeNull();
+
+    const dialog = document.createElement('div');
+    dialog.setAttribute('data-test-fullscreen', '');
+    dialog.setAttribute('role', 'dialog');
+    dialog.className = 'h-[100dvh]';
+
+    await act(async () => {
+      document.body.append(dialog);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    // Only the desktop rail remains; the mobile bar is replaced by the button.
+    expect(host.querySelectorAll('nav')).toHaveLength(1);
+    const restore = host.querySelector<HTMLButtonElement>('button[aria-label="Show navigation"]');
+    expect(restore).not.toBeNull();
+    expect(restore?.className).toContain('z-[60]');
+    expect(restore?.style.bottom).toContain('safe-area-bottom');
+
+    // Tapping the button restores the nav even while the overlay stays open.
+    await act(async () => {
+      restore?.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(host.querySelectorAll('nav')).toHaveLength(2);
+    expect(host.querySelector('button[aria-label="Show navigation"]')).toBeNull();
+
+    // Closing the overlay returns to the normal bar layout.
+    await act(async () => {
+      dialog.remove();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(host.querySelectorAll('nav')).toHaveLength(2);
   });
 });

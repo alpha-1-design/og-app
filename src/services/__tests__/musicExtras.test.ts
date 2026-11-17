@@ -78,5 +78,18 @@ describe('SMART_PLAYLISTS', () => {
 
   it('filters by decade from metadata year', () => {
     expect(SMART_PLAYLISTS.find((playlist) => playlist.id === 'decade-2010s')?.pick(items).map((item) => item.id)).toEqual(['b']);
+    expect(SMART_PLAYLISTS.find((playlist) => playlist.id === 'decade-2020s')?.pick(items).map((item) => item.id)).toEqual(['a']);
+  });
+
+  it('does not treat import time as a release decade', () => {
+    expect(SMART_PLAYLISTS.find((playlist) => playlist.id === 'decade-2020s')?.pick([
+      track({ id: 'fresh', createdAt: Date.now(), metadata: {} }),
+    ])).toEqual([]);
+  });
+
+  it('explains both decade smart playlists in the UI', () => {
+    const decades = SMART_PLAYLISTS.filter((playlist) => playlist.id.startsWith('decade-'));
+    expect(decades).toHaveLength(2);
+    expect(decades.every((playlist) => Boolean(playlist.description))).toBe(true);
   });
 });

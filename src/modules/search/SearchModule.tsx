@@ -36,7 +36,9 @@ export function SearchModule({ items, loading = false, onOpen, className }: Sear
   const [query, setQuery] = useState('');
   const index = useMemo(() => {
     const next = new LibraryIndex();
-    next.addAll(items);
+    // Vault items must never surface in global search — the vault promises
+    // its contents are hidden from every other surface, including this one.
+    next.addAll(items.filter((item) => !item.flags.vault));
     return next;
   }, [items]);
   const results = useMemo(() => (query.trim() ? index.search(query) : null), [index, query]);
