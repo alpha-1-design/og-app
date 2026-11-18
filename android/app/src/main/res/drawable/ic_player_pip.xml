@@ -4,7 +4,11 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
+    <!-- A closed screen frame with a small window inset in the bottom-right.
+         The inset keeps a clear gap from every edge, so at toolbar size this
+         reads as picture-in-picture instead of a battery with a level notch. -->
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M19,11h-8v6h8v-6zM20,5H4c-1.1,0 -2,0.9 -2,2v10c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V7c0,-1.1 -0.9,-2 -2,-2zM20,17H4V7h16v10z" />
+        android:fillType="evenOdd"
+        android:pathData="M4,3h16a2,2 0 0 1 2,2v14a2,2 0 0 1 -2,2H4a2,2 0 0 1 -2,-2V5a2,2 0 0 1 2,-2z M4,5v14h16V5H4z M10,9h8v7h-8z" />
 </vector>

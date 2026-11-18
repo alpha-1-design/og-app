@@ -79,8 +79,18 @@ with sync_playwright() as p:
     check("Private on this device" in body, "Files shows calm mobile copy")
     chips = pg.locator("[aria-label='Filter files']")
     chip_class = chips.get_attribute("class") or "" if chips.count() else ""
-    check("flex-nowrap" in chip_class and "overflow-x-auto" in chip_class,
-          "filter chips scroll instead of squeezing onto one line")
+    check("flex-wrap" in chip_class, "filter chips wrap so none are hidden off-screen")
+    chip_buttons = chips.locator("button").all()
+    chips_box = chips.bounding_box()
+    all_inside = bool(chips_box) and len(chip_buttons) == 7
+    if all_inside:
+        for chip in chip_buttons:
+            box = chip.bounding_box()
+            if (not box or box["x"] < chips_box["x"] - 1
+                    or box["x"] + box["width"] > chips_box["x"] + chips_box["width"] + 1):
+                all_inside = False
+                break
+    check(all_inside, "all seven filter chips are visible without clipping")
     grid = pg.locator("ul.grid").first
     if grid.count():
         columns = grid.evaluate("el => getComputedStyle(el).gridTemplateColumns").split()

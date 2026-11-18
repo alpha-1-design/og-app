@@ -544,12 +544,11 @@ export function FilesModule({
             </div>
           )}
 
-          {(scanning || scanError || scanCount !== null || removalMessage) && (
+          {!scanning && (scanError || (scanCount !== null && scanCount > 0) || removalMessage) && (
             <div aria-live="polite" className="text-sm">
-              {scanning && <p role="status" className="flex items-center gap-2 text-[var(--muted)]"><LoaderCircle aria-hidden size={15} className="animate-spin" /> Scanning device files…</p>}
-              {!scanning && scanError && <p role="alert" className="text-[var(--danger)]">{scanError}</p>}
-              {!scanning && !scanError && scanCount !== null && <p className="text-[var(--muted)]">Found {scanCount} device files.</p>}
-              {!scanning && !scanError && removalMessage && <p role="status" className="text-[var(--muted)]">{removalMessage}</p>}
+              {scanError && <p role="alert" className="text-[var(--danger)]">{scanError}</p>}
+              {!scanError && scanCount !== null && scanCount > 0 && <p className="text-[var(--muted)]">Found {scanCount} device files.</p>}
+              {!scanError && removalMessage && <p role="status" className="text-[var(--muted)]">{removalMessage}</p>}
             </div>
           )}
 
@@ -566,7 +565,7 @@ export function FilesModule({
               />
               {query && <button type="button" aria-label="Clear title filter" onClick={() => setQuery('')} className="flex h-11 w-11 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--hover)]"><X aria-hidden size={15} /></button>}
             </div>
-            <div role="group" aria-label="Filter files" className="no-scrollbar -mx-1 flex flex-nowrap gap-2 overflow-x-auto px-1 pb-1">
+            <div role="group" aria-label="Filter files" className="-mx-1 flex flex-wrap gap-2 px-1 pb-1">
               {FILTERS.map(({ id, label }) => (
                 <button
                   key={id}
@@ -593,10 +592,12 @@ export function FilesModule({
               </ul>
             </div>
           )}
-          <div className="mb-4 flex items-center justify-between text-xs text-[var(--muted)]">
-            <span>{visibleFiles.length} {visibleFiles.length === 1 ? 'file' : 'files'}</span>
-            {selectedItem && <button type="button" onClick={() => setSelectedId(null)} className="min-h-11 px-2 text-sm text-[var(--accent-ink)] lg:hidden">Close details</button>}
-          </div>
+          {visibleFiles.length > 0 && (
+            <div className="mb-4 flex items-center justify-between text-xs text-[var(--muted)]">
+              <span>{visibleFiles.length} {visibleFiles.length === 1 ? 'file' : 'files'}</span>
+              {selectedItem && <button type="button" onClick={() => setSelectedId(null)} className="min-h-11 px-2 text-sm text-[var(--accent-ink)] lg:hidden">Close details</button>}
+            </div>
+          )}
           {loading && visibleFiles.length === 0 ? (
             <div role="status" className="flex min-h-48 flex-col items-center justify-center gap-3 text-sm text-[var(--muted)]">
               <LoaderCircle aria-hidden size={22} className="animate-spin" />
@@ -760,8 +761,8 @@ export function FilesModule({
                       )}
                     >
                       {view === 'grid' && (item.kind === 'image' || item.kind === 'video' || item.mime === 'application/pdf') ? (
-                        <span className="mb-3 block aspect-square w-full overflow-hidden rounded-lg">
-                          <MediaArtwork item={item} />
+                        <span className="mb-3 block overflow-hidden rounded-lg">
+                          <MediaArtwork item={item} shape="tile" />
                         </span>
                       ) : (
                         <span className={clsx('flex shrink-0 items-center justify-center rounded-lg bg-[var(--accent-files-soft)] text-[var(--accent-files)]', view === 'grid' ? 'mb-3 aspect-[4/3] w-full' : 'h-11 w-11')}>

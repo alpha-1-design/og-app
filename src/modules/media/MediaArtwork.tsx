@@ -8,7 +8,7 @@ import { generateCoverDataUrl } from '../../services/coverArt';
 
 interface MediaArtworkProps {
   item: OgItem;
-  shape?: 'square' | 'poster';
+  shape?: 'square' | 'poster' | 'tile';
 }
 
 const artworkCache = new Map<string, string | null>();
@@ -55,6 +55,7 @@ function titleHue(title: string): number {
 
 export function MediaArtwork({ item, shape = 'square' }: MediaArtworkProps) {
   const declared = mediaArtwork(item);
+  const isTile = shape === 'tile';
   const [deviceArtwork, setDeviceArtwork] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const Icon = item.kind === 'video' ? Clapperboard : item.kind === 'image' ? ImageIcon : item.kind === 'document' ? FileText : Music2;
@@ -80,7 +81,7 @@ export function MediaArtwork({ item, shape = 'square' }: MediaArtworkProps) {
   return (
     <div
       className={`relative overflow-hidden rounded-lg bg-[var(--surface-2)] ${
-        shape === 'poster' ? 'aspect-[2/3]' : 'aspect-square'
+        isTile ? 'h-32 w-full' : shape === 'poster' ? 'aspect-[2/3]' : 'aspect-square'
       }`}
     >
       {artwork && !failed ? (
@@ -90,7 +91,7 @@ export function MediaArtwork({ item, shape = 'square' }: MediaArtworkProps) {
           aria-hidden="true"
           loading="lazy"
           onError={() => setFailed(true)}
-          className="h-full w-full object-cover"
+          className={`h-full w-full ${isTile && item.kind === 'document' ? 'object-contain' : 'object-cover'}`}
         />
       ) : (
         <div

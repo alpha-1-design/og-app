@@ -38,6 +38,9 @@ export function LockScreen() {
 
   const throttled = retryAfterMs > 0;
   const retrySeconds = Math.ceil(retryAfterMs / 1000);
+  // Busy/throttled must look inactive. An empty field stays unsubmittable, but
+  // should not drain the button's contrast — it reads as the primary action.
+  const inactive = busy || throttled;
 
   // Best-effort: load the saved display name so the returning-user greeting can
   // address them. The greeting falls back to no name if this is unavailable.
@@ -84,29 +87,26 @@ export function LockScreen() {
   };
 
   return (
-    <div className="flex h-full flex-col justify-center bg-[var(--bg)] px-6 pb-[calc(var(--safe-area-bottom)+24px)] pt-[calc(var(--safe-area-top)+24px)] text-[var(--text)]">
+    <div className="flex h-full flex-col justify-center bg-[var(--bg)] px-6 pb-[calc(var(--safe-area-bottom)+16px)] pt-[calc(var(--safe-area-top)+16px)] text-[var(--text)]">
       <div className="mx-auto w-full max-w-xs motion-safe:animate-[og-rise-in_350ms_ease-out]">
         <span className="mx-auto grid size-14 place-items-center rounded-[18px] bg-[var(--accent)] text-[18px] font-bold tracking-[-0.05em] text-[#f4f1e8] shadow-lg">
           OG
         </span>
-        <h1 className="mt-6 text-center text-xl font-semibold tracking-[-0.02em]">
-          {hasCredentials ? 'Welcome back' : 'Create your passphrase'}
+        <h1 className="mt-5 text-center text-xl font-semibold tracking-[-0.02em]">
+          {hasCredentials ? 'Your library is locked' : 'Create your passphrase'}
         </h1>
-        <p className="mt-2 text-center text-sm leading-relaxed text-[var(--muted)]">
-          {hasCredentials ? 'Your library is locked on this device.' : 'This passphrase opens OG. It never leaves your phone.'}
+        <p className="mt-1.5 text-center text-sm leading-relaxed text-[var(--muted)]">
+          {hasCredentials
+            ? 'Enter your passphrase to continue.'
+            : 'This passphrase opens OG. It never leaves your phone.'}
         </p>
 
-        {/* Returning users (credentials already exist from a prior launch) get a
-            brief greeting. The very first run shows onboarding, so never reaches
-            this screen with an unlaunched flag. */}
+        {/* The returning-launch greeting lives here as the single, time-aware
+            line. The heading above is a neutral lock status so we never stack
+            two greetings. The very first run shows onboarding, not this screen. */}
         {hasCredentials && <WelcomeBack displayName={displayName} />}
 
-        {/* TODO(throttle): Another agent is adding a persisted unlock-throttle API
-            in useAuthStore/authService. When it lands, show the remaining lockout
-            countdown / "try again in …" message here. Do not invent an API name
-            or wire a guessed function before that API exists. */}
-
-        <form onSubmit={submit} className="mt-8 space-y-3">
+        <form onSubmit={submit} className="mt-6 space-y-3">
           <div className="relative">
             <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[var(--muted-2)]">
               <Lock size={16} aria-hidden="true" />
@@ -133,8 +133,10 @@ export function LockScreen() {
 
           <button
             type="submit"
-            disabled={busy || throttled || password.length === 0}
-            className="min-h-[52px] w-full rounded-2xl bg-[var(--accent-ink)] text-[15px] font-semibold text-[var(--bg)] transition-transform active:scale-[0.99] disabled:opacity-50"
+            disabled={inactive || password.length === 0}
+            className={`min-h-[52px] w-full rounded-2xl bg-[var(--accent-ink)] text-[15px] font-semibold text-[var(--bg)] transition-transform active:scale-[0.99] ${
+              inactive ? 'cursor-not-allowed opacity-50' : ''
+            }`}
           >
             {busy ? 'Opening…' : throttled ? `Try again in ${retrySeconds}s` : hasCredentials ? 'Unlock' : 'Set passphrase'}
           </button>

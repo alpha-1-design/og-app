@@ -76,6 +76,7 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
     static final String EXTRA_POSITION_MS = "positionMs";
     static final String EXTRA_DURATION_MS = "durationMs";
     private static final long POSITION_INTERVAL_MS = 1000;
+    private static final long BARS_HIDE_DELAY_MS = 3500;
 
     private static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
     private static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
@@ -153,6 +154,13 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
         @Override
         public void onIsPlayingChanged(boolean isPlaying) {
             updateControls();
+            if (!isPlaying) {
+                handler.removeCallbacks(hideBarsRunnable);
+                barsVisible = true;
+                applyBarsVisibility();
+            } else {
+                scheduleBarHide();
+            }
             if (mediaUri != null) {
                 MediaPlaybackEventHub.publishState(mediaUri.toString(), isPlaying ? "playing" : "paused");
             }
@@ -181,6 +189,30 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
             handler.postDelayed(this, POSITION_INTERVAL_MS);
         }
     };
+
+    /** Fades the chrome away so subtitles and the picture are unobstructed while watching. */
+    private final Runnable hideBarsRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (released || audioOnly || !barsVisible || inPictureInPicture) return;
+            if (player == null || !player.isPlaying()) return;
+            barsVisible = false;
+            applyBarsVisibility();
+        }
+    };
+
+    private void scheduleBarHide() {
+        handler.removeCallbacks(hideBarsRunnable);
+        if (audioOnly || !barsVisible || player == null || !player.isPlaying()) return;
+        handler.postDelayed(hideBarsRunnable, BARS_HIDE_DELAY_MS);
+    }
+
+    private void revealBars() {
+        handler.removeCallbacks(hideBarsRunnable);
+        barsVisible = true;
+        applyBarsVisibility();
+        scheduleBarHide();
+    }
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
@@ -430,8 +462,12 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
     }
 
     private void toggleFullscreen() {
-        barsVisible = !barsVisible;
-        applyBarsVisibility();
+        if (barsVisible) {
+            barsVisible = false;
+            applyBarsVisibility();
+        } else {
+            revealBars();
+        }
     }
 
     /** Reads embedded cover art (then the system thumbnail) off the main thread. */
@@ -501,7 +537,9 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
         );
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(0, WRAP, 1f);
         titleParams.leftMargin = dp(12);
-        topBar.addView(buildTitleColumn(Gravity.START, 17, 1), titleParams);
+        // Two lines keeps long filenames readable instead of chopping them
+        // mid-word with a single "..." in the cramped top bar.
+        topBar.addView(buildTitleColumn(Gravity.START, 15, 2), titleParams);
 
         ImageButton pipButton = iconButton(
             R.drawable.ic_player_pip, 44, 22, 0x66000000, Color.WHITE, "Picture in picture", view -> enterPip()
@@ -521,24 +559,27 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
 
         final LinearLayout bottomBar = new LinearLayout(this);
         bottomBar.setOrientation(LinearLayout.VERTICAL);
+        // A three-stop scrim holds captions and controls apart: it stays clear
+        // over the picture, darkens behind the seek row, and is strongest at
+        // the very bottom where the transport buttons sit.
         bottomBar.setBackground(new GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
-            new int[]{0x00000000, 0xCC000000}
+            new int[]{0x00000000, 0x8C000000, 0xF2000000}
         ));
         bottomBar.addView(buildSeekBar(), new LinearLayout.LayoutParams(MATCH, WRAP));
         LinearLayout.LayoutParams timeParams = new LinearLayout.LayoutParams(MATCH, WRAP);
-        timeParams.setMargins(dp(8), 0, dp(8), 0);
+        timeParams.setMargins(dp(12), 0, dp(12), 0);
         bottomBar.addView(buildTimeRow(), timeParams);
         LinearLayout.LayoutParams transportParams = new LinearLayout.LayoutParams(MATCH, WRAP);
-        transportParams.topMargin = dp(8);
+        transportParams.topMargin = dp(14);
         bottomBar.addView(buildTransport(), transportParams);
         root.addView(bottomBar, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM));
 
         videoTopBar = topBar;
         videoBottomBar = bottomBar;
         insetsTarget = bars -> {
-            topBar.setPadding(bars.left + dp(12), bars.top + dp(8), bars.right + dp(12), dp(28));
-            bottomBar.setPadding(bars.left + dp(20), dp(28), bars.right + dp(20), bars.bottom + dp(16));
+            topBar.setPadding(bars.left + dp(12), bars.top + dp(8), bars.right + dp(12), dp(24));
+            bottomBar.setPadding(bars.left + dp(20), dp(40), bars.right + dp(20), bars.bottom + dp(20));
         };
     }
 
@@ -602,6 +643,7 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
                 seeking = false;
                 updateControls();
                 publishPosition();
+                scheduleBarHide();
             }
         });
         return seekBar;
@@ -764,6 +806,7 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
         else player.play();
         updateControls();
         publishPosition();
+        scheduleBarHide();
     }
 
     private void seekBy(long deltaMs) {
@@ -774,12 +817,25 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
         player.seekTo(Math.max(0, target));
         updateControls();
         publishPosition();
+        scheduleBarHide();
     }
 
     private void installGestureOverlay() {
         final AudioManager audio = getSystemService(AudioManager.class);
         final float[] verticalAcc = {0f};
         final GestureDetector gestures = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
+            @Override
+            public boolean onSingleTapConfirmed(MotionEvent event) {
+                if (audioOnly) return false;
+                if (barsVisible) {
+                    barsVisible = false;
+                    applyBarsVisibility();
+                } else {
+                    revealBars();
+                }
+                return true;
+            }
+
             @Override
             public boolean onDoubleTap(MotionEvent event) {
                 if (player == null) return true;
@@ -1010,6 +1066,7 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
         released = true;
         if (activeInstance == this) activeInstance = null;
         handler.removeCallbacks(positionUpdater);
+        handler.removeCallbacks(hideBarsRunnable);
         artworkExecutor.shutdownNow();
         if (boundToService) {
             try {

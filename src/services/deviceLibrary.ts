@@ -7,7 +7,8 @@ const SAVE_CHUNK = 400;
 const AUTO_SCAN_KEY = 'og.autoScanAt';
 const AUTO_SCAN_INTERVAL_MS = 5 * 60_000;
 
-let autoScanPromise: Promise<number> | null = null;
+/** One scan pass is shared by every caller so two screens never hash the library twice. */
+let scanInFlight: Promise<number> | null = null;
 
 export interface ScanProgress {
   phase: string;
@@ -48,18 +49,25 @@ function forwardProgress(): () => void {
   });
 }
 
-export async function scanDeviceLibrary(): Promise<number> {
-  requireAndroid();
-  const stopProgress = forwardProgress();
-  try {
-    const [{ items: media }, { items: documents }] = await Promise.all([
-      deviceScanner.scanMedia(),
-      deviceScanner.scanDocuments(),
-    ]);
-    return await saveItems([...media, ...documents]);
-  } finally {
-    stopProgress();
-  }
+export function scanDeviceLibrary(): Promise<number> {
+  if (scanInFlight) return scanInFlight;
+  const run = (async () => {
+    requireAndroid();
+    const stopProgress = forwardProgress();
+    try {
+      const [{ items: media }, { items: documents }] = await Promise.all([
+        deviceScanner.scanMedia(),
+        deviceScanner.scanDocuments(),
+      ]);
+      return await saveItems([...media, ...documents]);
+    } finally {
+      stopProgress();
+    }
+  })();
+  scanInFlight = run;
+  return run.finally(() => {
+    if (scanInFlight === run) scanInFlight = null;
+  });
 }
 
 /**
@@ -69,6 +77,8 @@ export async function scanDeviceLibrary(): Promise<number> {
  */
 export function autoDiscoverLibrary(): Promise<number> {
   if (getPlatform().kind !== 'capacitor') return Promise.resolve(0);
+  // A scan already running (e.g. the Files screen opening) is the refresh; join it.
+  if (scanInFlight) return scanInFlight;
   const now = Date.now();
   let last = 0;
   try {
@@ -80,13 +90,9 @@ export function autoDiscoverLibrary(): Promise<number> {
   try {
     window.sessionStorage.setItem(AUTO_SCAN_KEY, String(now));
   } catch {
-    /* the fixed in-memory promise still prevents duplicate scans */
+    /* the in-flight promise still prevents duplicate scans */
   }
-  if (autoScanPromise) return autoScanPromise;
-  autoScanPromise = scanDeviceLibrary().finally(() => {
-    autoScanPromise = null;
-  });
-  return autoScanPromise;
+  return scanDeviceLibrary();
 }
 
 export async function addDocumentFolder(): Promise<number> {
