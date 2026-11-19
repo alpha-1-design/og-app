@@ -2,7 +2,7 @@ import { useEffect, useMemo } from 'react';
 import { AlertTriangle, FolderKanban, Layers, ScrollText } from 'lucide-react';
 import { EmptyState } from '../../components/ui/EmptyState';
 import type { OgItem } from '../../types/OgItem';
-import { buildAttentionInbox } from '../../services/discovery/inbox';
+import type { AttentionEntry } from '../../services/discovery/inbox';
 import { groupDuplicates } from '../../services/discovery/duplicates';
 import { buildOrganizationPlan, DEFAULT_RULES } from '../../services/discovery/rules';
 import { useLibraryStore } from '../../store/useLibraryStore';
@@ -19,30 +19,48 @@ export function ProjectsModule({ items }: ProjectsModuleProps) {
     if (!initialized) void initialize().catch(() => undefined);
   }, [initialized, initialize]);
 
+  const visibleItems = useMemo(
+    () => items.filter((item) => !item.flags.vault && !item.flags.hidden && !(item.kind === 'note' && typeof item.metadata.deletedAt === 'number')),
+    [items],
+  );
+
   const collections = useMemo(() => {
     const byCollection = new Map<string, OgItem[]>();
-    for (const item of items) {
+    for (const item of visibleItems) {
       for (const name of item.collections) byCollection.set(name, [...(byCollection.get(name) ?? []), item]);
     }
     return [...byCollection.entries()].sort((a, b) => b[1].length - a[1].length);
-  }, [items]);
+  }, [visibleItems]);
 
   const plan = useMemo(() => {
-    const entries = buildOrganizationPlan(items, DEFAULT_RULES);
+    const entries = buildOrganizationPlan(visibleItems, DEFAULT_RULES);
     const byRule = new Map<string, number>();
     for (const entry of entries) byRule.set(entry.ruleName, (byRule.get(entry.ruleName) ?? 0) + 1);
     return [...byRule.entries()];
-  }, [items]);
+  }, [visibleItems]);
 
-  const attention = useMemo(
-    () =>
-      buildAttentionInbox(
-        groupDuplicates(items),
-        { hidden: [], inaccessible: [] },
-        items.filter((item) => item.kind === 'document' && item.collections.length === 0),
-      ).filter((entry) => entry.count > 0),
-    [items],
-  );
+  const attention = useMemo<AttentionEntry[]>(() => {
+    const duplicates = groupDuplicates(visibleItems).map((group) => ({
+      source: 'duplicates' as const,
+      reason: group.reason,
+      count: group.items.length,
+      detail: group.items.map((item) => item.title).join(', '),
+    }));
+    const orphans = visibleItems.filter(
+      (item) => item.kind === 'document' && item.collections.length === 0 && /(?:^|[\\/])downloads?(?:[\\/]|$)/i.test(item.sourcePath ?? ''),
+    );
+    return [
+      ...duplicates,
+      ...(orphans.length > 0
+        ? [{
+            source: 'orphan' as const,
+            reason: 'unreviewed-downloads',
+            count: orphans.length,
+            detail: orphans.map((item) => item.title).slice(0, 5).join(', '),
+          }]
+        : []),
+    ];
+  }, [visibleItems]);
 
   const isEmpty = attention.length === 0 && collections.length === 0 && plan.length === 0;
 

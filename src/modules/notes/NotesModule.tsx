@@ -57,7 +57,7 @@ function EditorEmpty({ onNew, onCapture }: { onNew: () => void; onCapture: () =>
   );
 }
 
-export function NotesModule({ dataSource, initialNoteId, className }: NotesModuleProps) {
+export function NotesModule({ dataSource, initialNoteId, onItemOpened, className }: NotesModuleProps) {
   const [defaultSource] = useState(() => createLibraryNotesDataSource());
   const source = dataSource ?? defaultSource;
   const notes = useNotes(source);
@@ -80,6 +80,7 @@ export function NotesModule({ dataSource, initialNoteId, className }: NotesModul
   } = notes;
 
   const [selectedId, setSelectedId] = useState<string | null>(initialNoteId ?? null);
+  const openedInitialNoteId = useRef<string | null>(null);
   const [sketchNoteId, setSketchNoteId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<NoteSort>('edited');
@@ -158,7 +159,9 @@ export function NotesModule({ dataSource, initialNoteId, className }: NotesModul
     [saveNote],
   );
 
-  useEffect(() => syncReminderNotifications(items), [items]);
+  useEffect(() => {
+    if (!loading) syncReminderNotifications(items);
+  }, [items, loading]);
 
   useEffect(() => () => {
     void flush();
@@ -205,6 +208,16 @@ export function NotesModule({ dataSource, initialNoteId, className }: NotesModul
     [items],
   );
   const selectedItem = items.find((item) => item.id === selectedId) ?? null;
+  useEffect(() => {
+    if (!initialNoteId || openedInitialNoteId.current === initialNoteId) return;
+    const note = items.find((item) => item.id === initialNoteId && item.kind === 'note' && !isTrashed(item));
+    if (!note) return;
+    openedInitialNoteId.current = initialNoteId;
+    setFilter('all');
+    setTagFilter(null);
+    setSelectedId(note.id);
+    onItemOpened?.();
+  }, [initialNoteId, items, onItemOpened]);
   const backlinks = useMemo(
     () => (selectedItem ? findBacklinks(items, selectedItem) : []),
     [items, selectedItem],
@@ -237,8 +250,9 @@ export function NotesModule({ dataSource, initialNoteId, className }: NotesModul
         return;
       }
       setSelectedId(item.id);
+      onItemOpened?.();
     },
-    [selection.size, toggleSelect],
+    [onItemOpened, selection.size, toggleSelect],
   );
 
   const handleNewNote = useCallback(async () => {

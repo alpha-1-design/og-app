@@ -22,6 +22,7 @@ const FACET_KEYS = [
   'size',
   'duration',
   'pinned',
+  'hidden',
   'vault',
   'duplicate',
 ] as const;

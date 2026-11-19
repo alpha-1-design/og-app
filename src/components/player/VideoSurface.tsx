@@ -7,6 +7,7 @@ import type { OgItem } from '../../types/OgItem';
 interface VideoSurfaceProps {
   item: OgItem;
   onClose: () => void;
+  startPositionSeconds?: number;
 }
 
 function clock(ms: number): string {
@@ -14,7 +15,7 @@ function clock(ms: number): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
-export function VideoSurface({ item, onClose }: VideoSurfaceProps) {
+export function VideoSurface({ item, onClose, startPositionSeconds = 0 }: VideoSurfaceProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const lastSaved = useRef(0);
   const counted = useRef(false);
@@ -53,7 +54,17 @@ export function VideoSurface({ item, onClose }: VideoSurfaceProps) {
         }).catch(() => undefined);
       }
     };
-    const onMeta = () => setDurationMs(Number.isFinite(video.duration) ? video.duration * 1000 : 0);
+    let restored = startPositionSeconds <= 0;
+    const onMeta = () => {
+      setDurationMs(Number.isFinite(video.duration) ? video.duration * 1000 : 0);
+      if (!restored && Number.isFinite(video.duration)) {
+        const duration = video.duration;
+        // Avoid reopening at EOF, where the browser may refuse to start playback.
+        video.currentTime = Math.min(startPositionSeconds, Math.max(0, duration - 1));
+        restored = true;
+        setPositionMs(video.currentTime * 1000);
+      }
+    };
     const onEnded = () => setPlaying(false);
     const onError = () => setError('This video could not be decoded on this device.');
     const onEnterPip = () => setPip(true);
@@ -83,7 +94,7 @@ export function VideoSurface({ item, onClose }: VideoSurfaceProps) {
       video.removeEventListener('enterpictureinpicture', onEnterPip);
       video.removeEventListener('leavepictureinpicture', onLeavePip);
     };
-  }, [item]);
+  }, [item, startPositionSeconds]);
 
   const togglePlay = () => {
     const video = videoRef.current;
@@ -150,7 +161,7 @@ export function VideoSurface({ item, onClose }: VideoSurfaceProps) {
           ref={videoRef}
           playsInline
           controls={false}
-          className="max-h-full max-w-full object-contain"
+          className="h-full w-full object-contain"
           onClick={togglePlay}
         />
         {error && (

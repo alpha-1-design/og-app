@@ -3,10 +3,36 @@ import type { OgItem } from '../types/OgItem';
 import { normalizeAlarmSound } from './alarmTone';
 
 const STORAGE_KEY = 'og.reminders.dismissed';
+const SCHEDULED_KEY = 'og.reminders.scheduled';
 const POLL_MS = 30_000;
 const SNOOZE_MS = 10 * 60_000;
 const fired = new Set<string>();
-const scheduled = new Map<string, number>();
+const scheduled = loadScheduled();
+const scheduleVersions = new Map<string, number>();
+const reminderQueues = new Map<string, Promise<void>>();
+let reminderSyncVersion = 0;
+
+function loadScheduled(): Map<string, number> {
+  try {
+    const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(SCHEDULED_KEY);
+    if (!raw) return new Map();
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return new Map();
+    return new Map(Object.entries(parsed).filter((entry): entry is [string, number] =>
+      typeof entry[1] === 'number' && Number.isFinite(entry[1]),
+    ));
+  } catch {
+    return new Map();
+  }
+}
+
+function saveScheduled(): void {
+  try {
+    localStorage.setItem(SCHEDULED_KEY, JSON.stringify(Object.fromEntries(scheduled)));
+  } catch {
+    // Native schedules still work; only restart-time cleanup loses this hint.
+  }
+}
 
 type Dismissals = Record<string, number>;
 
@@ -50,9 +76,14 @@ export function clearDismissal(id: string): void {
   writeDismissals(record);
 }
 
+function isTrash(item: OgItem): boolean {
+  return item.flags.hidden || typeof item.metadata.deletedAt === 'number';
+}
+
 export function dueReminders(items: OgItem[], now = Date.now()): OgItem[] {
   const dismissed = readDismissals();
   return items.filter((item) => {
+    if (item.kind !== 'note' || item.flags.vault || isTrash(item)) return false;
     const at = reminderTime(item);
     return at !== undefined && at <= now && typeof dismissed[item.id] !== 'number';
   });
@@ -62,6 +93,7 @@ export function upcomingReminders(items: OgItem[], now = Date.now(), limit = 1):
   const dismissed = readDismissals();
   return items
     .filter((item) => {
+      if (item.kind !== 'note' || item.flags.vault || isTrash(item)) return false;
       const at = reminderTime(item);
       return at !== undefined && at > now && typeof dismissed[item.id] !== 'number';
     })
@@ -94,42 +126,77 @@ function notificationBody(note: OgItem): string | undefined {
   return text ? text.slice(0, 160) : undefined;
 }
 
-export async function scheduleReminderForNote(note: OgItem): Promise<void> {
+function enqueueReminderOperation(id: string, operation: () => Promise<void>): void {
+  const previous = reminderQueues.get(id) ?? Promise.resolve();
+  const next = previous.catch(() => undefined).then(operation).catch(() => undefined).finally(() => {
+    if (reminderQueues.get(id) === next) reminderQueues.delete(id);
+  });
+  reminderQueues.set(id, next);
+}
+
+export function scheduleReminderForNote(note: OgItem): Promise<void> {
   const at = reminderTime(note);
-  if (at === undefined || at <= Date.now()) return;
+  if (at === undefined || at <= Date.now() || note.kind !== 'note' || note.flags.vault || isTrash(note)) return Promise.resolve();
+  const version = (scheduleVersions.get(note.id) ?? 0) + 1;
+  scheduleVersions.set(note.id, version);
+  scheduled.set(note.id, at);
+  saveScheduled();
   const title = note.title.trim() || 'Untitled note';
   const soundUri = normalizeAlarmSound(note.metadata.alarmSoundUri);
-  try {
-    await getPlatform().notifications.schedule({
-      id: note.id,
-      title,
-      body: notificationBody(note),
-      at: new Date(at),
-      soundUri,
-    });
-  } catch {
-    // Notifications are best-effort; the alarm trigger below still fires.
-  }
-  try {
-    await getPlatform().alarm.schedule({ id: note.id, at: new Date(at), uri: soundUri, title });
-  } catch {
-    // The notification still fires; only the loud alarm is skipped.
-  }
-  scheduled.set(note.id, at);
+  enqueueReminderOperation(note.id, async () => {
+    if (scheduleVersions.get(note.id) !== version) return;
+    try {
+      await getPlatform().notifications.schedule({
+        id: note.id,
+        title,
+        body: notificationBody(note),
+        at: new Date(at),
+        soundUri,
+      });
+    } catch {
+      // Notifications are best-effort; the alarm trigger below still fires.
+    }
+    try {
+      await getPlatform().alarm.schedule({ id: note.id, at: new Date(at), uri: soundUri, title });
+    } catch {
+      // The notification still fires; only the loud alarm is skipped.
+    }
+  });
+  return reminderQueues.get(note.id) ?? Promise.resolve();
 }
 
 export function cancelReminderForNote(id: string): void {
+  scheduleVersions.set(id, (scheduleVersions.get(id) ?? 0) + 1);
   scheduled.delete(id);
-  void getPlatform().notifications.cancel(id).catch(() => undefined);
-  void getPlatform().alarm.cancelSchedule(id).catch(() => undefined);
-  void getPlatform().alarm.stop().catch(() => undefined);
+  saveScheduled();
+  enqueueReminderOperation(id, async () => {
+    await Promise.all([
+      getPlatform().notifications.cancel(id).catch(() => undefined),
+      getPlatform().alarm.cancelSchedule(id).catch(() => undefined),
+    ]);
+  });
 }
 
 export function syncReminderNotifications(items: OgItem[], now = Date.now()): void {
+  const version = ++reminderSyncVersion;
+  const liveIds = new Set(items.map((item) => item.id));
+  for (const id of scheduled.keys()) {
+    if (!liveIds.has(id)) cancelReminderForNote(id);
+  }
+  void getPlatform().notifications.pending().then((pending) => {
+    if (version !== reminderSyncVersion) return;
+    for (const notification of pending) {
+      const item = items.find((entry) => entry.id === notification.id);
+      const at = item ? reminderTime(item) : undefined;
+      if (!item || item.kind !== 'note' || item.flags.vault || isTrash(item) || at === undefined || at <= now || isDismissed(item.id)) {
+        cancelReminderForNote(notification.id);
+      }
+    }
+  }).catch(() => undefined);
   for (const item of items) {
     const at = reminderTime(item);
-    if (at === undefined) {
-      scheduled.delete(item.id);
+    if (at === undefined || item.kind !== 'note' || item.flags.vault || isTrash(item)) {
+      if (scheduled.has(item.id)) cancelReminderForNote(item.id);
     } else if (at > now && !isDismissed(item.id)) {
       if (scheduled.get(item.id) !== at) void scheduleReminderForNote(item);
     } else {

@@ -4,6 +4,8 @@ import { Camera, Mic, Square, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import {
   addAttachment,
+  ATTACHMENT_TOO_LARGE,
+  MAX_ATTACHMENT_BYTES,
   makeAttachment,
   type Attachment,
 } from '../../modules/notes/attachments';
@@ -65,6 +67,10 @@ export function NoteAttachments({ attachments, onChange }: NoteAttachmentsProps)
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
+    if (file.size > MAX_ATTACHMENT_BYTES) {
+      setError(ATTACHMENT_TOO_LARGE);
+      return;
+    }
     try {
       add(makeAttachment('image', file.type || 'image/jpeg', await readDataUrl(file)));
     } catch (cause) {
@@ -90,8 +96,18 @@ export function NoteAttachments({ attachments, onChange }: NoteAttachmentsProps)
       });
       recorderRef.current = recorder;
       const chunks: Blob[] = [];
+      let recordedBytes = 0;
+      let tooLarge = false;
       recorder.ondataavailable = (event) => {
-        if (event.data.size > 0) chunks.push(event.data);
+        if (event.data.size <= 0 || tooLarge) return;
+        recordedBytes += event.data.size;
+        if (recordedBytes > MAX_ATTACHMENT_BYTES) {
+          tooLarge = true;
+          chunks.length = 0;
+          if (recorder.state !== 'inactive') recorder.stop();
+          return;
+        }
+        chunks.push(event.data);
       };
       recorder.onstop = () => {
         stream.getTracks().forEach((track) => track.stop());
@@ -99,13 +115,23 @@ export function NoteAttachments({ attachments, onChange }: NoteAttachmentsProps)
           recorderRef.current = null;
           streamRef.current = null;
         }
+        setRecording(false);
+        if (tooLarge) {
+          setError(ATTACHMENT_TOO_LARGE);
+          return;
+        }
         const mime = recorder.mimeType || 'audio/webm';
-        void readDataUrl(new Blob(chunks, { type: mime }))
+        const blob = new Blob(chunks, { type: mime });
+        if (blob.size > MAX_ATTACHMENT_BYTES) {
+          setError(ATTACHMENT_TOO_LARGE);
+          return;
+        }
+        void readDataUrl(blob)
           .then((dataUrl) => add(makeAttachment('audio', mime, dataUrl)))
           .catch(() => setError('Could not save that voice note'));
       };
       setSeconds(0);
-      recorder.start();
+      recorder.start(1000);
       setRecording(true);
     } catch (cause) {
       streamRef.current?.getTracks().forEach((track) => track.stop());

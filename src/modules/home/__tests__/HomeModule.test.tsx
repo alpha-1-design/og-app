@@ -10,7 +10,13 @@ let root: Root;
 function item(
   id: string,
   kind: OgItem['kind'] = 'note',
-  options: { size?: number; modifiedAt?: number; flags?: Partial<OgItem['flags']> } = {},
+  options: {
+    size?: number;
+    modifiedAt?: number;
+    flags?: Partial<OgItem['flags']>;
+    progress?: OgItem['progress'];
+    metadata?: OgItem['metadata'];
+  } = {},
 ): OgItem {
   return {
     id,
@@ -25,15 +31,16 @@ function item(
     tags: [],
     collections: [],
     flags: { pinned: false, hidden: false, vault: false, ...options.flags },
-    metadata: {},
+    ...(options.progress ? { progress: options.progress } : {}),
+    metadata: options.metadata ?? {},
   };
 }
 
-function mount(items: OgItem[], onNavigate = vi.fn()) {
+function mount(items: OgItem[], onNavigate = vi.fn(), onPlay?: (item: OgItem) => void) {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
-  act(() => root.render(<HomeModule items={items} onNavigate={onNavigate} />));
+  act(() => root.render(<HomeModule items={items} onNavigate={onNavigate} onPlay={onPlay} />));
   return onNavigate;
 }
 
@@ -57,8 +64,12 @@ describe('HomeModule', () => {
     expect(onNavigate).toHaveBeenCalledWith('files');
   });
 
-  it('treats a library containing only hidden items as empty', () => {
-    mount([item('Hidden', 'note', { flags: { hidden: true } }), item('Vault', 'video', { flags: { vault: true } })]);
+  it('treats a library containing only hidden, trashed, or vault items as empty', () => {
+    mount([
+      item('Hidden', 'note', { flags: { hidden: true } }),
+      item('Trashed note', 'note', { metadata: { deletedAt: 123 } }),
+      item('Vault', 'video', { flags: { vault: true } }),
+    ]);
 
     expect(container.textContent).toContain('Your library is empty');
   });
@@ -83,6 +94,36 @@ describe('HomeModule', () => {
 
     act(() => container.querySelector<HTMLButtonElement>('button[aria-label="Open Recent image in files"]')?.click());
     expect(onNavigate).toHaveBeenCalledWith('files');
+  });
+
+  it('shows sticky notes in a compact horizontal rail instead of stacking vertically', () => {
+    const notes = [
+      item('Sticky one', 'note', { metadata: { sticky: true, body: 'First' }, modifiedAt: 3 }),
+      item('Sticky two', 'note', { metadata: { sticky: true, body: 'Second' }, modifiedAt: 2 }),
+      item('Sticky three', 'note', { metadata: { sticky: true, body: 'Third' }, modifiedAt: 1 }),
+      item('Regular note', 'note'),
+    ];
+    mount(notes);
+
+    const rail = container.querySelector('[aria-labelledby="sticky-board-title"] > div:last-child');
+    expect(rail?.className).toContain('overflow-x-auto');
+    expect(rail?.className).toContain('snap-x');
+    expect(rail?.querySelectorAll('button')).toHaveLength(3);
+    expect(rail?.textContent).not.toContain('Regular note');
+    expect(rail?.querySelector('button')?.className).toContain('shrink-0');
+  });
+
+  it('resumes a continue-watching video directly from Home', () => {
+    const onPlay = vi.fn();
+    const video = item('Film', 'video', {
+      progress: { pos: 120, updatedAt: 1 },
+      metadata: { duration: 900 },
+    });
+    mount([video], vi.fn(), onPlay);
+
+    act(() => container.querySelector<HTMLButtonElement>('[aria-label="Continue watching Film"]')?.click());
+
+    expect(onPlay).toHaveBeenCalledWith(video);
   });
 
   it('shows each library kind on the home snapshot and opens its surface', () => {

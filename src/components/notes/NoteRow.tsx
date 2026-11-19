@@ -1,6 +1,6 @@
 import { clsx } from 'clsx';
 import { ListChecks, MoreVertical, Pin, RotateCcw, Trash2 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { OgItem } from '../../types/OgItem';
 import { bodyOf, highlightParts, openTaskCount, relativeDate, snippet } from '../../modules/notes/notesUtils';
 import { IconButton } from './IconButton';
@@ -35,6 +35,7 @@ export function NoteRow({
   onToggleSelect,
 }: NoteRowProps) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [confirmDestroy, setConfirmDestroy] = useState(false);
   const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressed = useRef(false);
 
@@ -48,6 +49,15 @@ export function NoteRow({
   const cancelPress = () => {
     if (pressTimer.current) clearTimeout(pressTimer.current);
   };
+
+  useEffect(() => {
+    if (!confirmDestroy) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setConfirmDestroy(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [confirmDestroy]);
 
   const tasks = openTaskCount(bodyOf(item));
   const snippetText = snippet(bodyOf(item));
@@ -168,7 +178,7 @@ export function NoteRow({
                     <button type="button" className="menu-item" onClick={() => { setMenuOpen(false); onRestore(); }}>
                       Restore
                     </button>
-                    <button type="button" className="menu-item text-[var(--og-danger)]" onClick={() => { setMenuOpen(false); onDestroy(); }}>
+                    <button type="button" className="menu-item text-[var(--og-danger)]" onClick={() => { setMenuOpen(false); setConfirmDestroy(true); }}>
                       <Trash2 size={13} /> Delete forever
                     </button>
                   </>
@@ -190,6 +200,35 @@ export function NoteRow({
           )}
         </div>
       </span>
+      {confirmDestroy && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/55 p-4" onClick={() => setConfirmDestroy(false)}>
+          <section
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby={`destroy-title-${item.id}`}
+            aria-describedby={`destroy-description-${item.id}`}
+            className="w-full max-w-sm rounded-2xl border border-[var(--og-border)] bg-[var(--og-surface)] p-5 shadow-[var(--og-shadow)]"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2 id={`destroy-title-${item.id}`} className="text-base font-semibold text-[var(--og-text)]">Delete this note forever?</h2>
+            <p id={`destroy-description-${item.id}`} className="mt-2 text-sm text-[var(--og-muted)]">
+              “{item.title || 'Untitled note'}” will be permanently deleted and cannot be restored.
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" autoFocus onClick={() => setConfirmDestroy(false)} className="min-h-11 rounded-lg border border-[var(--og-border)] px-4 text-sm hover:bg-[var(--og-hover)]">
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => { setConfirmDestroy(false); onDestroy(); }}
+                className="min-h-11 rounded-lg bg-[var(--og-danger)] px-4 text-sm font-medium text-white hover:opacity-90"
+              >
+                Delete permanently
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

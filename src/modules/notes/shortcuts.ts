@@ -21,8 +21,7 @@ export type BlockType =
   | 'code'
   | 'divider'
   | 'table'
-  | 'link'
-  | 'image';
+  | 'link';
 
 const LIST_RE = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
 const TASK_RE = /^\[([ xX])\]\s+(.*)$/;
@@ -235,10 +234,6 @@ export function applyBlockType(state: TextState, type: BlockType): TextEdit {
     case 'link': {
       const selected = text.slice(start, end) || 'link text';
       return replaceRange(text, start, end, `[${selected}](https://)`, start + selected.length + 3);
-    }
-    case 'image': {
-      const selected = text.slice(start, end) || 'image';
-      return replaceRange(text, start, end, `![${selected}](image.png)`, start + selected.length + 3);
     }
   }
 }

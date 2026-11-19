@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { MODULES } from '../config/appModules';
 import { useOgStore } from '../store/useOgStore';
 import { useLibraryStore } from '../store/useLibraryStore';
-import { addDocumentFolder, scanDeviceLibrary } from '../services/deviceLibrary';
+import { addDocumentFolder, onDiscoveredDownloads, scanDeviceLibrary } from '../services/deviceLibrary';
 import { getPlatform } from '../platform/runtime';
 import { attachPlaybackListeners, entryFrom, usePlayerStore } from '../store/usePlayerStore';
 import type { OgItem } from '../types/OgItem';
@@ -34,6 +34,8 @@ export function ModuleView({
   onOpenStickyNotes,
 }: { onOpenProfile?: () => void; onOpenStickyNotes?: () => void } = {}) {
   const currentModule = useOgStore((s) => s.currentModule);
+  const pendingItemId = useOgStore((s) => s.pendingItemId);
+  const clearPendingItem = useOgStore((s) => s.clearPendingItem);
   const setModule = useOgStore((s) => s.setModule);
   const items = useLibraryStore((s) => s.items);
   const loading = useLibraryStore((s) => s.loading);
@@ -44,7 +46,10 @@ export function ModuleView({
   const [notesDataSource] = useState(() => createLibraryNotesDataSource());
   const [playbackError, setPlaybackError] = useState<string | null>(null);
   const [videoItem, setVideoItem] = useState<OgItem | null>(null);
+  const [discoveredDownloads, setDiscoveredDownloads] = useState<OgItem[]>([]);
   const isAndroid = getPlatform().kind === 'capacitor';
+
+  useEffect(() => onDiscoveredDownloads((downloadItems) => setDiscoveredDownloads((current) => [...downloadItems, ...current])), []);
 
   const playMedia = useCallback(async (item: OgItem, queueItems?: OgItem[]) => {
     const uri = item.sourcePath;
@@ -66,6 +71,7 @@ export function ModuleView({
     const queue = (queueItems ?? items)
       .filter((candidate) => candidate.kind === item.kind && candidate.sourcePath)
       .map((candidate) => entryFrom(candidate));
+    if (!queue.some((entry) => entry.id === item.id)) queue.unshift(entryFrom(item));
     await attachPlaybackListeners().catch(() => undefined);
     usePlayerStore.getState().play(entryFrom(item), queue, (item.progress?.pos ?? 0) * 1000);
   }, [items, isAndroid]);
@@ -107,7 +113,13 @@ export function ModuleView({
     }
   }, [currentModule, initialize]);
 
-  if (currentModule === 'notes') return <NotesModule dataSource={notesDataSource} />;
+  if (currentModule === 'notes') return (
+    <NotesModule
+      dataSource={notesDataSource}
+      initialNoteId={pendingItemId ?? undefined}
+      onItemOpened={clearPendingItem}
+    />
+  );
   if (currentModule === 'settings')
     return (
       <SettingsModule
@@ -132,8 +144,12 @@ export function ModuleView({
         <FilesModule
           items={items}
           loading={loading}
+          initialItemId={pendingItemId}
+          onItemOpened={clearPendingItem}
           onScanDevice={getPlatform().kind === 'capacitor' ? scanDeviceLibrary : undefined}
           onAddDocumentFolder={getPlatform().kind === 'capacitor' ? addDocumentFolder : undefined}
+          discoveredDownloads={discoveredDownloads}
+          onDismissDownloads={() => setDiscoveredDownloads([])}
         />
       );
     }
@@ -146,6 +162,8 @@ export function ModuleView({
           <MusicModule
             items={items}
             loading={loading}
+            initialItemId={pendingItemId}
+            onItemOpened={clearPendingItem}
             error={error ?? undefined}
             onRetry={() => void initialize().catch(() => undefined)}
             onScanDevice={isAndroid ? scanDeviceLibrary : undefined}
@@ -162,6 +180,8 @@ export function ModuleView({
           <MoviesModule
             items={items}
             loading={loading}
+            initialItemId={pendingItemId}
+            onItemOpened={clearPendingItem}
             error={error ?? undefined}
             onRetry={() => void initialize().catch(() => undefined)}
             onScanDevice={isAndroid ? scanDeviceLibrary : undefined}
@@ -171,6 +191,7 @@ export function ModuleView({
           {videoItem && (
             <VideoSurface
               item={videoItem}
+              startPositionSeconds={videoItem.progress?.pos ?? 0}
               onClose={() => {
                 setVideoItem(null);
                 setPlaybackError(null);
@@ -184,14 +205,24 @@ export function ModuleView({
       return <VaultModule items={items} loading={loading} upsertItem={upsertItem} />;
     }
     return currentModule === 'home'
-      ? <HomeModule items={items} loading={loading} onNavigate={setModule} onOpenStickyNotes={onOpenStickyNotes} />
+      ? (
+          <HomeModule
+            items={items}
+            loading={loading}
+            onNavigate={setModule}
+            onOpenStickyNotes={onOpenStickyNotes}
+            onPlay={(item) => void playMedia(item)}
+            onOpenItem={(module, itemId) => useOgStore.getState().openItem(module, itemId)}
+          />
+        )
       : (
           <SearchModule
             items={items}
             loading={loading}
             onOpen={(item) =>
-              setModule(
+              useOgStore.getState().openItem(
                 item.kind === 'note' ? 'notes' : item.kind === 'audio' ? 'music' : item.kind === 'video' ? 'movies' : 'files',
+                item.id,
               )
             }
           />

@@ -59,6 +59,26 @@ describe('SearchModule', () => {
     expect(container.textContent).not.toContain('Blue note');
   });
 
+  it('keeps trashed notes out of recently added items', () => {
+    const active = item('Active note');
+    const trashed = { ...item('Trashed note'), metadata: { deletedAt: 10 } };
+    mount(<SearchModule items={[active, trashed]} />);
+
+    expect(container.textContent).toContain('Active note');
+    expect(container.textContent).not.toContain('Trashed note');
+  });
+
+  it('opens a selected search result through the provided item handler', () => {
+    const onOpen = vi.fn();
+    const note = item('Amber note');
+    mount(<SearchModule items={[note]} onOpen={onOpen} />);
+    search('Amber');
+
+    act(() => container.querySelector<HTMLButtonElement>('[aria-label="Open Amber note"]')?.click());
+
+    expect(onOpen).toHaveBeenCalledWith(note);
+  });
+
   it('clears the query and shows loading and no-result states', () => {
     mount(<SearchModule items={[item('Amber note')]} />);
     search('missing');

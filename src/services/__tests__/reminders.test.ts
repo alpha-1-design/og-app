@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getPlatform } from '../../platform/runtime';
 import type { OgItem } from '../../types/OgItem';
 import {
   clearDismissal,
@@ -7,6 +8,7 @@ import {
   isDismissed,
   startReminderWatcher,
   upcomingReminders,
+  syncReminderNotifications,
 } from '../reminders';
 
 const STORAGE_KEY = 'og.reminders.dismissed';
@@ -34,6 +36,7 @@ beforeEach(() => localStorage.clear());
 afterEach(() => {
   vi.useRealTimers();
   localStorage.clear();
+  vi.restoreAllMocks();
 });
 
 describe('dueReminders', () => {
@@ -51,12 +54,16 @@ describe('dueReminders', () => {
     expect(dueReminders(items, 1000).map((item) => item.id)).toEqual(['past', 'now']);
   });
 
-  it('skips dismissed notes', () => {
+  it('skips dismissed, trashed, hidden, and vault notes', () => {
     dismissNote('due-dismissed');
 
-    expect(dueReminders([note('due-dismissed', 500), note('due-open', 500)], 1000).map((item) => item.id)).toEqual([
-      'due-open',
-    ]);
+    expect(dueReminders([
+      note('due-dismissed', 500),
+      note('due-open', 500),
+      { ...note('due-trashed', 500), metadata: { reminderAt: 500, deletedAt: 1 } },
+      { ...note('due-hidden', 500), flags: { pinned: false, hidden: true, vault: false } },
+      { ...note('due-vault', 500), flags: { pinned: false, hidden: false, vault: true } },
+    ], 1000).map((item) => item.id)).toEqual(['due-open']);
   });
 });
 
@@ -109,6 +116,29 @@ describe('startReminderWatcher', () => {
     startReminderWatcher(() => items, onDue);
 
     expect(onDue).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('reminder scheduling', () => {
+  it('cancels a scheduled notification when its note is cleared or trashed without stopping an alarm', async () => {
+    const platform = getPlatform();
+    const notificationCancel = vi.spyOn(platform.notifications, 'cancel').mockResolvedValue(undefined);
+    const alarmCancel = vi.spyOn(platform.alarm, 'cancelSchedule').mockResolvedValue(undefined);
+    const alarmStop = vi.spyOn(platform.alarm, 'stop').mockResolvedValue(undefined);
+    const at = Date.now() + 60_000;
+    const scheduledNote = note('scheduled', at);
+
+    syncReminderNotifications([scheduledNote]);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(platform.notifications.schedule).toBeDefined();
+
+    syncReminderNotifications([{ ...scheduledNote, metadata: {} }]);
+    await vi.waitFor(() => {
+      expect(notificationCancel).toHaveBeenCalledWith('scheduled');
+      expect(alarmCancel).toHaveBeenCalledWith('scheduled');
+    });
+    expect(alarmStop).not.toHaveBeenCalled();
   });
 });
 

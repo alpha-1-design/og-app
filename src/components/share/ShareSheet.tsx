@@ -99,10 +99,10 @@ export function ShareSheet() {
             <div className="mt-5 grid gap-2">
               <button
                 type="button"
-                onClick={() => void run(shareDraft(draft), 'Sharing')}
+                onClick={() => void run(item.kind === 'note' || !item.sourcePath ? shareDraft(draft) : shareItemFile(item, draft), 'Sharing')}
                 className="flex min-h-14 items-center justify-center gap-2 rounded-xl bg-[var(--accent-ink)] text-sm font-semibold text-[var(--bg)]"
               >
-                <Share2 size={17} aria-hidden="true" /> Share with apps
+                <Share2 size={17} aria-hidden="true" /> {item.kind === 'note' ? 'Share with apps' : item.sourcePath ? 'Share file with apps' : 'Share text with apps'}
               </button>
               <button
                 type="button"

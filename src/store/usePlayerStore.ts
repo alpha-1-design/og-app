@@ -41,7 +41,7 @@ interface PlayerState {
   setExpanded: (open: boolean) => void;
   close: () => void;
   syncPosition: (positionMs: number, durationMs: number, isPlaying: boolean) => void;
-  syncState: (state: 'playing' | 'paused' | 'ended', uri?: string, action?: 'next' | 'previous') => void;
+  syncState: (state: 'playing' | 'paused' | 'ended', uri?: string, action?: 'next' | 'previous' | 'shuffle-on' | 'shuffle-off' | 'repeat-off' | 'repeat-one' | 'repeat-all') => void;
 }
 
 export function entryFrom(item: OgItem): PlayerEntry {
@@ -57,10 +57,22 @@ export function entryFrom(item: OgItem): PlayerEntry {
 const SPEEDS = [1, 1.25, 1.5, 2, 0.75];
 
 type Controls = {
-  open: (
-    uri: string,
-    options: { title?: string; artist?: string; mime?: string; startPositionMs?: number },
-  ) => Promise<unknown>;
+  open: (uri: string, options: {
+    title?: string;
+    artist?: string;
+    mime?: string;
+    startPositionMs?: number;
+    queue?: PlayerEntry[];
+    shuffle?: boolean;
+    repeat?: RepeatMode;
+    speed?: number;
+  }) => Promise<unknown>;
+  setShuffle: (enabled: boolean) => Promise<unknown>;
+  setRepeat: (mode: RepeatMode) => Promise<unknown>;
+  skipTo: (index: number) => Promise<unknown>;
+  setQueue: (queue: PlayerEntry[]) => Promise<unknown>;
+  next: () => Promise<unknown>;
+  previous: () => Promise<unknown>;
   toggle: () => Promise<unknown>;
   play: () => Promise<unknown>;
   pause: () => Promise<unknown>;
@@ -69,12 +81,23 @@ type Controls = {
 };
 
 let controlsPromise: Promise<Controls> | null = null;
+let controlsPlatform: ReturnType<typeof getPlatform>['kind'] | null = null;
+let pendingNativeShuffle: boolean | null = null;
+let pendingNativeRepeat: RepeatMode | null = null;
 
 function loadControls(): Promise<Controls> {
-  if (!controlsPromise) {
-    controlsPromise = getPlatform().kind === 'capacitor'
+  const platform = getPlatform().kind;
+  if (!controlsPromise || controlsPlatform !== platform) {
+    controlsPlatform = platform;
+    controlsPromise = platform === 'capacitor'
       ? import('../platform/capacitor/mediaPlayer').then(({ mediaPlayer }) => ({
           open: (uri, options) => mediaPlayer.open(uri, options),
+          setQueue: (queue) => mediaPlayer.setQueue(queue),
+          setShuffle: (enabled) => mediaPlayer.setShuffle(enabled),
+          setRepeat: (mode) => mediaPlayer.setRepeat(mode),
+          skipTo: (index) => mediaPlayer.skipTo(index),
+          next: () => mediaPlayer.next(),
+          previous: () => mediaPlayer.previous(),
           toggle: () => mediaPlayer.toggle(),
           play: () => mediaPlayer.play(),
           pause: () => mediaPlayer.pause(),
@@ -83,6 +106,12 @@ function loadControls(): Promise<Controls> {
         }))
       : import('../platform/web/mediaPlayer').then(({ webMediaPlayer }) => ({
           open: (uri, options) => webMediaPlayer.open(uri, options),
+          setShuffle: async () => undefined,
+          setRepeat: async () => undefined,
+          skipTo: async () => undefined,
+          setQueue: async () => undefined,
+          next: async () => undefined,
+          previous: async () => undefined,
           toggle: () => webMediaPlayer.toggle(),
           play: () => webMediaPlayer.play(),
           pause: () => Promise.resolve(webMediaPlayer.pause()),
@@ -110,11 +139,8 @@ export async function attachPlaybackListeners(): Promise<void> {
       usePlayerStore.getState().syncPosition(event.positionMs, event.durationMs, event.isPlaying);
     });
     await mediaPlayer.addListener('state', (event) => {
-      if (event.action) {
-        usePlayerStore.getState().syncState('playing', undefined, event.action);
-      } else if (event.state) {
-        usePlayerStore.getState().syncState(event.state, event.uri);
-      }
+      if (event.action) usePlayerStore.getState().syncState('playing', undefined, event.action);
+      else if (event.state) usePlayerStore.getState().syncState(event.state, event.uri);
     });
     return;
   }
@@ -135,7 +161,7 @@ export const usePlayerStore = create<PlayerState>()((set, get) => {
     const { queue, current, shuffle, repeat } = get();
     if (!current || queue.length === 0) return -1;
     const currentIndex = queue.findIndex((entry) => entry.id === current.id);
-    if (shuffle && queue.length > 1) {
+    if (shuffle && queue.length > 1 && getPlatform().kind !== 'capacitor') {
       let candidate = currentIndex;
       while (candidate === currentIndex) candidate = Math.floor(Math.random() * queue.length);
       return candidate;
@@ -143,6 +169,13 @@ export const usePlayerStore = create<PlayerState>()((set, get) => {
     const nextIndex = currentIndex + 1;
     if (nextIndex < queue.length) return nextIndex;
     return repeat === 'all' ? 0 : -1;
+  };
+
+  const syncNativeQueue = () => {
+    const queue = get().queue;
+    if (getPlatform().kind === 'capacitor' && queue.every((entry) => entry.uri.startsWith('content://'))) {
+      void controls().then((api) => api.setQueue(queue)).catch(() => undefined);
+    }
   };
 
   return {
@@ -159,29 +192,47 @@ export const usePlayerStore = create<PlayerState>()((set, get) => {
 
     play: (entry, queue = [entry], startPositionMs = 0) => {
       set({ current: entry, queue, positionMs: startPositionMs, durationMs: 0, isPlaying: true });
-      void controls()
-        .then(async (api) => {
-          await api.open(entry.uri, { title: entry.title, artist: entry.artist, mime: entry.mime, startPositionMs });
-          await api.setSpeed(get().speed);
-        })
-        .catch(() => set({ isPlaying: false }));
+      if (getPlatform().kind === 'capacitor' && queue.some((item) => !item.uri.startsWith('content://'))) {
+        void controls().then((api) => api.pause()).catch(() => undefined);
+        set({ isPlaying: false });
+        return;
+      }
+      void controls().then(async (api) => {
+        const state = get();
+        await api.open(entry.uri, {
+          title: entry.title,
+          artist: entry.artist,
+          mime: entry.mime,
+          startPositionMs,
+          queue: state.queue,
+          shuffle: pendingNativeShuffle ?? state.shuffle,
+          repeat: pendingNativeRepeat ?? state.repeat,
+          speed: state.speed,
+        });
+        pendingNativeShuffle = null;
+        pendingNativeRepeat = null;
+        await api.setSpeed(get().speed);
+      }).catch(() => set({ isPlaying: false }));
     },
 
     toggle: () => {
       const wasPlaying = get().isPlaying;
       set({ isPlaying: !wasPlaying });
-      void controls()
-        .then((api) => (wasPlaying ? api.pause() : api.play()))
-        .catch(() => set({ isPlaying: wasPlaying }));
+      void controls().then((api) => wasPlaying ? api.pause() : api.play()).catch(() => set({ isPlaying: wasPlaying }));
     },
 
     next: () => {
+      const { queue } = get();
+      const usesNativeQueue = getPlatform().kind === 'capacitor' && Boolean(get().current?.uri.startsWith('content://')) && queue.every((entry) => entry.uri.startsWith('content://'));
+      if (usesNativeQueue) {
+        void controls().then((api) => api.next()).catch(() => set({ isPlaying: false }));
+        return;
+      }
       const index = pickNextIndex();
       if (index === -1) {
         set({ isPlaying: false, positionMs: 0 });
         return;
       }
-      const { queue } = get();
       get().play(queue[index], queue);
     },
 
@@ -192,7 +243,22 @@ export const usePlayerStore = create<PlayerState>()((set, get) => {
         void get().seekTo(0);
         return;
       }
-      const index = Math.max(0, queue.findIndex((entry) => entry.id === current.id) - 1);
+      const usesNativeQueue = getPlatform().kind === 'capacitor' && current.uri.startsWith('content://') && queue.every((entry) => entry.uri.startsWith('content://'));
+      if (usesNativeQueue) {
+        const index = queue.findIndex((entry) => entry.id === current.id) - 1;
+        if (index < 0 && !get().shuffle) {
+          if (get().repeat === 'all') void controls().then((api) => api.previous()).catch(() => set({ isPlaying: false }));
+          else {
+            set({ positionMs: 0 });
+            void controls().then((api) => api.seekTo(0)).catch(() => undefined);
+          }
+          return;
+        }
+        void controls().then((api) => api.previous()).catch(() => set({ isPlaying: false }));
+        return;
+      }
+      let index = queue.findIndex((entry) => entry.id === current.id) - 1;
+      if (index < 0) index = get().repeat === 'all' ? Math.max(0, queue.length - 1) : 0;
       get().play(queue[index], queue);
     },
 
@@ -208,26 +274,39 @@ export const usePlayerStore = create<PlayerState>()((set, get) => {
       void controls().then((api) => api.setSpeed(speed)).catch(() => undefined);
     },
 
-    setRepeat: (mode) => set({ repeat: mode }),
-    toggleShuffle: () => set((state) => ({ shuffle: !state.shuffle })),
+    setRepeat: (mode) => {
+      set({ repeat: mode });
+      if (getPlatform().kind === 'capacitor' && !get().current) pendingNativeRepeat = mode;
+      void controls().then((api) => api.setRepeat(mode)).catch(() => undefined);
+    },
+
+    toggleShuffle: () => {
+      const shuffle = !get().shuffle;
+      set({ shuffle });
+      if (getPlatform().kind === 'capacitor' && !get().current) pendingNativeShuffle = shuffle;
+      void controls().then((api) => api.setShuffle(shuffle)).catch(() => undefined);
+    },
 
     setSleep: (minutes) => set({ sleepAt: minutes ? Date.now() + minutes * 60_000 : null }),
 
-    enqueue: (entry, position) =>
+    enqueue: (entry, position) => {
       set((state) => {
         const queue = state.queue.filter((existing) => existing.id !== entry.id);
         if (position === 'next') {
           const currentIndex = queue.findIndex((existing) => existing.id === state.current?.id);
           queue.splice(currentIndex + 1, 0, entry);
-        } else {
-          queue.push(entry);
-        }
+        } else queue.push(entry);
         return { queue };
-      }),
+      });
+      syncNativeQueue();
+    },
 
-    removeFromQueue: (id) => set((state) => ({ queue: state.queue.filter((entry) => entry.id !== id) })),
+    removeFromQueue: (id) => {
+      set((state) => state.current?.id === id ? {} : { queue: state.queue.filter((entry) => entry.id !== id) });
+      syncNativeQueue();
+    },
 
-    moveInQueue: (id, direction) =>
+    moveInQueue: (id, direction) => {
       set((state) => {
         const index = state.queue.findIndex((entry) => entry.id === id);
         const target = index + direction;
@@ -235,25 +314,28 @@ export const usePlayerStore = create<PlayerState>()((set, get) => {
         const queue = [...state.queue];
         [queue[index], queue[target]] = [queue[target], queue[index]];
         return { queue };
-      }),
+      });
+      syncNativeQueue();
+    },
 
-    moveToQueuePosition: (id, targetId) => set((state) => {
-      if (id === targetId) return {};
-      const from = state.queue.findIndex((entry) => entry.id === id);
-      const target = state.queue.findIndex((entry) => entry.id === targetId);
-      if (from === -1 || target === -1) return {};
-      const queue = [...state.queue];
-      const [moved] = queue.splice(from, 1);
-      queue.splice(target, 0, moved);
-      return { queue };
-    }),
+    moveToQueuePosition: (id, targetId) => {
+      set((state) => {
+        if (id === targetId) return {};
+        const from = state.queue.findIndex((entry) => entry.id === id);
+        const target = state.queue.findIndex((entry) => entry.id === targetId);
+        if (from === -1 || target === -1) return {};
+        const queue = [...state.queue];
+        const [moved] = queue.splice(from, 1);
+        queue.splice(target, 0, moved);
+        return { queue };
+      });
+      syncNativeQueue();
+    },
 
     setExpanded: (open) => set({ expanded: open }),
 
     close: () => {
-      void controls()
-        .then((api) => api.pause())
-        .catch(() => undefined);
+      void controls().then((api) => api.pause()).catch(() => undefined);
       set({ current: null, isPlaying: false, positionMs: 0, durationMs: 0, expanded: false });
     },
 
@@ -267,6 +349,19 @@ export const usePlayerStore = create<PlayerState>()((set, get) => {
     },
 
     syncState: (state, uri, action) => {
+      if (action === 'shuffle-on' || action === 'shuffle-off') {
+        set({ shuffle: action === 'shuffle-on' });
+        return;
+      }
+      const repeatAction = action?.match(/^repeat-(off|one|all)$/)?.[1] as RepeatMode | undefined;
+      if (repeatAction) {
+        set({ repeat: repeatAction });
+        return;
+      }
+      if (uri && uri !== get().current?.uri) {
+        const transitioned = get().queue.find((entry) => entry.uri === uri);
+        if (transitioned) set({ current: transitioned, positionMs: 0 });
+      }
       if (action === 'next') {
         get().next();
         return;
@@ -280,11 +375,8 @@ export const usePlayerStore = create<PlayerState>()((set, get) => {
       if (state === 'playing') set({ isPlaying: true });
       else if (state === 'paused') set({ isPlaying: false });
       else if (state === 'ended') {
-        if (repeat === 'one') {
-          void get().seekTo(0);
-        } else {
-          get().next();
-        }
+        if (repeat === 'one') void get().seekTo(0);
+        else get().next();
       }
     },
   };

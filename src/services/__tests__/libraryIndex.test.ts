@@ -29,6 +29,13 @@ describe('LibraryIndex', () => {
     expect(index.search('legal').total).toBe(1);
   });
 
+  it('finds notes by body text', () => {
+    const index = new LibraryIndex();
+    index.add(item('meeting notes', { kind: 'note', metadata: { body: 'Discuss the quarterly roadmap' } }));
+
+    expect(index.search('quarterly roadmap').hits.map(({ item: hit }) => hit.id)).toEqual(['meeting notes']);
+  });
+
   it('filters by facets: kind, pinned, duplicate, size', () => {
     const index = new LibraryIndex();
     index.addAll([
@@ -46,6 +53,34 @@ describe('LibraryIndex', () => {
     index.addAll([item('Chopin live'), item('Chopin studio'), item('Miles Davis')]);
     expect(index.search('chopin -live').total).toBe(1);
     expect(index.search('chopin OR miles').total).toBe(3);
+  });
+
+  it('hides hidden items from default search and requires an explicit hidden:true facet', () => {
+    const index = new LibraryIndex();
+    index.addAll([
+      item('visible secretsearchterm'),
+      item('hidden secretsearchterm', { flags: { pinned: false, hidden: true, vault: false } }),
+    ]);
+
+    expect(index.search('secretsearchterm').hits.map(({ item: hit }) => hit.id)).toEqual(['visible secretsearchterm']);
+    expect(index.search('hidden:true secretsearchterm').hits.map(({ item: hit }) => hit.id)).toEqual([
+      'hidden secretsearchterm',
+    ]);
+    expect(index.search('hidden:false secretsearchterm').hits.map(({ item: hit }) => hit.id)).toEqual([
+      'visible secretsearchterm',
+    ]);
+  });
+
+  it('never returns trashed notes through global search', () => {
+    const index = new LibraryIndex();
+    index.addAll([
+      item('active secret', { kind: 'note' }),
+      item('trashed secret', { kind: 'note', metadata: { deletedAt: 1 } }),
+      item('hidden secret', { kind: 'note', flags: { pinned: false, hidden: true, vault: false } }),
+    ]);
+
+    expect(index.search('secret').hits.map(({ item: hit }) => hit.id)).toEqual(['active secret']);
+    expect(index.search('hidden:true trashed secret').hits.map(({ item: hit }) => hit.id)).toEqual([]);
   });
 
   it('groups results by kind with counts', () => {

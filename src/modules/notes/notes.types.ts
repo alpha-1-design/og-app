@@ -46,5 +46,6 @@ export interface ToastMessage {
 export interface NotesModuleProps {
   dataSource?: NotesDataSource;
   initialNoteId?: string;
+  onItemOpened?: () => void;
   className?: string;
 }

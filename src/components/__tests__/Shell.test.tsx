@@ -48,7 +48,7 @@ describe('Shell', () => {
     act(() => moviesButton?.dispatchEvent(new MouseEvent('click', { bubbles: true })));
 
     expect(Array.from(host.querySelectorAll('[aria-current="page"]'), (button) => button.textContent?.trim()))
-      .toEqual(['Movies', 'Movies']);
+      .toEqual(['Movies']);
   });
 
   it('opens the profile menu with Settings and logout actions', () => {
@@ -94,6 +94,25 @@ describe('Shell', () => {
     sketch.setAttribute('aria-label', 'Whiteboard. Draw with one finger.');
     probe.append(sketch);
     expect(hasFullscreenOverlay(probe)).toBe(true);
+  });
+
+  it.each(['music', 'movies'] as const)('automatically collapses navigation in immersive %s and allows it to be restored', async (module) => {
+    useOgStore.setState({ currentModule: module });
+    act(() => root.render(<Shell />));
+
+    expect(host.querySelectorAll('nav')).toHaveLength(1);
+    const restore = host.querySelector<HTMLButtonElement>('button[aria-label="Show navigation"]');
+    expect(restore).not.toBeNull();
+    await act(async () => {
+      restore?.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(host.querySelectorAll('nav')).toHaveLength(2);
+
+    act(() => useOgStore.getState().setModule('home'));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(host.querySelectorAll('nav')).toHaveLength(2);
+    expect(host.querySelector('button[aria-label="Show navigation"]')).toBeNull();
   });
 
   it('collapses the bottom nav into a floating restore button while fullscreen is open', async () => {

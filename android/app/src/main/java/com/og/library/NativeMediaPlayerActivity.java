@@ -39,6 +39,7 @@ import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.PopupMenu;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
@@ -55,10 +56,12 @@ import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.media3.common.C;
 import androidx.media3.common.Format;
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.Tracks;
+import androidx.media3.common.VideoSize;
 import androidx.media3.exoplayer.ExoPlayer;
 
 import java.util.ArrayList;
@@ -73,6 +76,10 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
     static final String EXTRA_ARTIST = "mediaArtist";
     static final String EXTRA_MIME = "mediaMime";
     static final String EXTRA_START_POSITION_MS = "startPositionMs";
+    static final String EXTRA_QUEUE_TOKEN = PlaybackService.EXTRA_QUEUE_TOKEN;
+    static final String EXTRA_SHUFFLE = "shuffle";
+    static final String EXTRA_REPEAT = "repeat";
+    static final String EXTRA_SPEED = "speed";
     static final String EXTRA_POSITION_MS = "positionMs";
     static final String EXTRA_DURATION_MS = "durationMs";
     private static final long POSITION_INTERVAL_MS = 1000;
@@ -103,20 +110,28 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
     private boolean boundToService;
     private View rootView;
     private SurfaceView surfaceView;
+    private ImageButton qualityButton;
     private SeekBar seekBar;
     private TextView elapsedView;
     private TextView durationView;
     private TextView errorMessageView;
     private FrameLayout errorPanel;
     private ImageButton playPauseButton;
+    private TextView shuffleButton;
+    private TextView repeatButton;
+    private TextView speedButton;
+    private LinearLayout audioOptionsRow;
     private FrameLayout artworkFrame;
     private ImageView artworkImage;
     private ImageView artworkFallback;
+    private TextView audioTitleView;
+    private TextView audioArtistView;
     private InsetsTarget insetsTarget;
     private Uri mediaUri;
     private String mediaTitle;
     private String mediaArtist = "";
     private boolean audioOnly;
+    private boolean manualVideoSelection;
     private boolean iconInitialized;
     private boolean showingPause;
     private float titleHue;
@@ -138,6 +153,8 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
                 if (surfaceView != null) player.setVideoSurfaceView(surfaceView);
                 player.addListener(uiListener);
                 updateControls();
+                updateQualityLabel();
+                updateVideoSurfaceSize(player.getVideoSize());
                 publishPosition();
             }
         }
@@ -152,6 +169,36 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
     /** UI + JS-event listener; position/state events stay owned by the Activity as before. */
     private final Player.Listener uiListener = new Player.Listener() {
         @Override
+        public void onMediaItemTransition(@Nullable MediaItem mediaItem, int reason) {
+            if (mediaItem == null || mediaItem.localConfiguration == null) return;
+            mediaUri = mediaItem.localConfiguration.uri;
+            MediaMetadata metadata = mediaItem.mediaMetadata;
+            CharSequence title = metadata.title;
+            CharSequence artist = metadata.artist;
+            if (title != null && title.length() > 0) mediaTitle = title.toString();
+            if (artist != null) mediaArtist = artist.toString();
+            if (audioTitleView != null) audioTitleView.setText(mediaTitle);
+            if (audioArtistView != null) {
+                audioArtistView.setText(mediaArtist);
+                audioArtistView.setVisibility(mediaArtist.isEmpty() ? View.GONE : View.VISIBLE);
+            }
+            titleHue = Math.abs(mediaTitle.hashCode() % 360);
+            float[] top = {titleHue, 0.40f, 0.30f};
+            if (rootView != null) rootView.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.HSVToColor(top), 0xFF0C0F0B}
+            ));
+            if (artworkImage != null) {
+                artworkImage.setImageDrawable(null);
+                artworkImage.setVisibility(View.GONE);
+                if (artworkFallback != null) artworkFallback.setVisibility(View.VISIBLE);
+                loadArtwork();
+            }
+            MediaPlaybackEventHub.publishState(mediaUri.toString(), player != null && player.isPlaying() ? "playing" : "paused");
+            updateControls();
+        }
+
+        @Override
         public void onIsPlayingChanged(boolean isPlaying) {
             updateControls();
             if (!isPlaying) {
@@ -164,6 +211,17 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
             if (mediaUri != null) {
                 MediaPlaybackEventHub.publishState(mediaUri.toString(), isPlaying ? "playing" : "paused");
             }
+        }
+
+        @Override
+        public void onVideoSizeChanged(VideoSize videoSize) {
+            updateVideoSurfaceSize(videoSize);
+            updateQualityLabel();
+        }
+
+        @Override
+        public void onTracksChanged(Tracks tracks) {
+            updateQualityLabel();
         }
 
         @Override
@@ -317,6 +375,13 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
 
         setContentView(root);
         rootView = root;
+        if (!audioOnly) {
+            root.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+                if (right != oldRight || bottom != oldBottom || left != oldLeft || top != oldTop) {
+                    if (player != null) updateVideoSurfaceSize(player.getVideoSize());
+                }
+            });
+        }
         ViewCompat.requestApplyInsets(root);
         if (!audioOnly) installGestureOverlay();
     }
@@ -387,7 +452,10 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
 
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(MATCH, WRAP);
         titleParams.topMargin = dp(32);
-        content.addView(buildTitleColumn(Gravity.CENTER_HORIZONTAL, 22, 2), titleParams);
+        LinearLayout titleColumn = buildTitleColumn(Gravity.CENTER_HORIZONTAL, 22, 2);
+        audioTitleView = (TextView) titleColumn.getChildAt(0);
+        if (titleColumn.getChildCount() > 1) audioArtistView = (TextView) titleColumn.getChildAt(1);
+        content.addView(titleColumn, titleParams);
 
         content.addView(spacer(), new LinearLayout.LayoutParams(MATCH, 0, 1f));
 
@@ -398,9 +466,25 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
         LinearLayout.LayoutParams transportParams = new LinearLayout.LayoutParams(MATCH, WRAP);
         transportParams.topMargin = dp(12);
         content.addView(buildTransport(), transportParams);
+        LinearLayout.LayoutParams optionsParams = new LinearLayout.LayoutParams(MATCH, WRAP);
+        optionsParams.topMargin = dp(12);
+        audioOptionsRow = buildAudioOptions();
+        content.addView(audioOptionsRow, optionsParams);
 
         scroll.addView(content, new FrameLayout.LayoutParams(MATCH, WRAP));
         root.addView(scroll, new FrameLayout.LayoutParams(MATCH, MATCH));
+        scroll.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            int viewportHeight = bottom - top;
+            ViewGroup.LayoutParams artworkParams = artworkFrame.getLayoutParams();
+            if (artworkParams != null && viewportHeight > 0) {
+                int availableWidth = Math.max(0, right - left - dp(48));
+                int proposed = Math.min(Math.min(dp(320), (int) (viewportHeight * 0.36f)), availableWidth);
+                artworkParams.width = Math.max(dp(120), proposed);
+                artworkParams.height = artworkParams.width;
+                artworkFrame.setLayoutParams(artworkParams);
+            }
+            if (audioOptionsRow != null) audioOptionsRow.setVisibility(viewportHeight < dp(560) ? View.GONE : View.VISIBLE);
+        });
 
         insetsTarget = bars -> content.setPadding(
             bars.left + dp(24),
@@ -520,6 +604,36 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
 
     // ---------------------------------------------------------------- video
 
+    /** Fits the video surface to its real aspect ratio, including portrait and rotated clips. */
+    private void updateVideoSurfaceSize(VideoSize videoSize) {
+        if (surfaceView == null || rootView == null || videoSize == null
+            || videoSize.width <= 0 || videoSize.height <= 0) return;
+        int availableWidth = rootView.getWidth();
+        int availableHeight = rootView.getHeight();
+        if (availableWidth <= 0 || availableHeight <= 0) return;
+        double videoWidth = videoSize.width * Math.max(0.01f, videoSize.pixelWidthHeightRatio);
+        double rotation = videoSize.unappliedRotationDegrees;
+        if (rotation == 90 || rotation == 270) {
+            double swap = videoWidth;
+            videoWidth = videoSize.height;
+            double videoHeight = swap;
+            double scale = Math.min(availableWidth / videoWidth, availableHeight / videoHeight);
+            int width = Math.max(1, (int) Math.round(videoWidth * scale));
+            int height = Math.max(1, (int) Math.round(videoHeight * scale));
+            FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(width, height, Gravity.CENTER);
+            surfaceView.setLayoutParams(params);
+            return;
+        }
+        double aspectRatio = videoWidth / videoSize.height;
+        int width = availableWidth;
+        int height = (int) Math.round(width / aspectRatio);
+        if (height > availableHeight) {
+            height = availableHeight;
+            width = (int) Math.round(height * aspectRatio);
+        }
+        surfaceView.setLayoutParams(new FrameLayout.LayoutParams(Math.max(1, width), Math.max(1, height), Gravity.CENTER));
+    }
+
     private void buildVideoLayout(FrameLayout root) {
         surfaceView = new SurfaceView(this);
         root.addView(surfaceView, new FrameLayout.LayoutParams(MATCH, MATCH));
@@ -547,6 +661,13 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
         LinearLayout.LayoutParams pipParams = new LinearLayout.LayoutParams(dp(44), dp(44));
         pipParams.leftMargin = dp(6);
         topBar.addView(pipButton, pipParams);
+
+        qualityButton = iconButton(
+            R.drawable.ic_player_settings, 44, 22, 0x66000000, Color.WHITE, "Video quality", view -> showQualityMenu(view)
+        );
+        LinearLayout.LayoutParams qualityParams = new LinearLayout.LayoutParams(dp(44), dp(44));
+        qualityParams.leftMargin = dp(6);
+        topBar.addView(qualityButton, qualityParams);
 
         ImageButton fullscreenButton = iconButton(
             R.drawable.ic_player_fullscreen, 44, 22, 0x66000000, Color.WHITE, "Toggle fullscreen", view -> toggleFullscreen()
@@ -677,12 +798,82 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
             R.drawable.ic_player_play, 72, 32, ACCENT, ON_ACCENT, "Play", view -> togglePlayback()
         );
         LinearLayout.LayoutParams playParams = new LinearLayout.LayoutParams(dp(72), dp(72));
-        playParams.setMargins(dp(28), 0, dp(28), 0);
+        playParams.width = dp(64);
+        playParams.height = dp(64);
+        playParams.setMargins(dp(12), 0, dp(12), 0);
 
-        row.addView(skipButton("-10", "Back 10 seconds", -10_000), new LinearLayout.LayoutParams(dp(52), dp(52)));
+        row.addView(iconButton(R.drawable.ic_player_skip_previous, 44, 22, SURFACE_TINT, TEXT_PRIMARY, "Previous track", view -> requestTrackChange(false)), new LinearLayout.LayoutParams(dp(44), dp(44)));
+        row.addView(skipButton("−10", "Back 10 seconds", -10_000), new LinearLayout.LayoutParams(dp(40), dp(40)));
         row.addView(playPauseButton, playParams);
-        row.addView(skipButton("+10", "Forward 10 seconds", 10_000), new LinearLayout.LayoutParams(dp(52), dp(52)));
+        row.addView(skipButton("+10", "Forward 10 seconds", 10_000), new LinearLayout.LayoutParams(dp(40), dp(40)));
+        row.addView(iconButton(R.drawable.ic_player_skip_next, 44, 22, SURFACE_TINT, TEXT_PRIMARY, "Next track", view -> requestTrackChange(true)), new LinearLayout.LayoutParams(dp(44), dp(44)));
         return row;
+    }
+
+    private LinearLayout buildAudioOptions() {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        shuffleButton = optionButton("Shuffle", "Toggle shuffle", view -> {
+            boolean next = !getIntent().getBooleanExtra(EXTRA_SHUFFLE, false);
+            getIntent().putExtra(EXTRA_SHUFFLE, next);
+            PlaybackService.command("setShuffle", next ? 1 : 0);
+            updateAudioOptions();
+        });
+        repeatButton = optionButton("Repeat off", "Cycle repeat mode", view -> {
+            int mode = (repeatModeFromIntent() + 1) % 3;
+            getIntent().putExtra(EXTRA_REPEAT, mode == 1 ? "one" : mode == 2 ? "all" : "off");
+            PlaybackService.command("setRepeat", mode);
+            updateAudioOptions();
+        });
+        speedButton = optionButton("1×", "Change playback speed", view -> {
+            float[] speeds = {1f, 1.25f, 1.5f, 2f, 0.75f};
+            float current = getIntent().getFloatExtra(EXTRA_SPEED, 1f);
+            int index = 0;
+            for (int i = 0; i < speeds.length; i++) if (Math.abs(speeds[i] - current) < 0.01f) index = i;
+            float next = speeds[(index + 1) % speeds.length];
+            getIntent().putExtra(EXTRA_SPEED, next);
+            PlaybackService.command("setSpeed", next);
+            updateAudioOptions();
+        });
+        row.addView(shuffleButton, new LinearLayout.LayoutParams(0, dp(48), 1f));
+        row.addView(repeatButton, new LinearLayout.LayoutParams(0, dp(48), 1f));
+        row.addView(speedButton, new LinearLayout.LayoutParams(0, dp(48), 1f));
+        updateAudioOptions();
+        return row;
+    }
+
+    private TextView optionButton(String text, String description, View.OnClickListener listener) {
+        TextView button = new TextView(this);
+        button.setText(text);
+        button.setTextColor(TEXT_SECONDARY);
+        button.setTextSize(12);
+        button.setGravity(Gravity.CENTER);
+        button.setContentDescription(description);
+        button.setBackground(pressable(pill(SURFACE_TINT), pill(Color.WHITE)));
+        button.setOnClickListener(listener);
+        return button;
+    }
+
+    private int repeatModeFromIntent() {
+        String mode = getIntent().getStringExtra(EXTRA_REPEAT);
+        return "one".equals(mode) ? 1 : "all".equals(mode) ? 2 : 0;
+    }
+
+    private void updateAudioOptions() {
+        if (shuffleButton == null) return;
+        boolean shuffled = getIntent().getBooleanExtra(EXTRA_SHUFFLE, false);
+        int repeatMode = repeatModeFromIntent();
+        float speed = getIntent().getFloatExtra(EXTRA_SPEED, 1f);
+        shuffleButton.setText(shuffled ? "Shuffle on" : "Shuffle off");
+        shuffleButton.setTextColor(shuffled ? ACCENT : TEXT_SECONDARY);
+        repeatButton.setText(repeatMode == 1 ? "Repeat one" : repeatMode == 2 ? "Repeat all" : "Repeat off");
+        repeatButton.setTextColor(repeatMode == 0 ? TEXT_SECONDARY : ACCENT);
+        speedButton.setText((speed == (int) speed ? Integer.toString((int) speed) : Float.toString(speed)) + "×");
+    }
+
+    private void requestTrackChange(boolean next) {
+        MediaPlaybackEventHub.publishAction(next ? "next" : "previous");
     }
 
     private ImageButton iconButton(
@@ -910,8 +1101,10 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
                 String type = group.getType() == C.TRACK_TYPE_TEXT
                     || (format.sampleMimeType != null && format.sampleMimeType.startsWith("text/"))
                     ? "text"
-                    : "audio";
+                    : group.getType() == C.TRACK_TYPE_VIDEO ? "video" : "audio";
                 String label = format.language == null ? type : type + " · " + format.language;
+                if (format.width > 0 && format.height > 0) label += " · " + format.width + "×" + format.height;
+                if (format.bitrate > 0) label += " · " + (format.bitrate / 1000) + " kbps";
                 tracks.add(new String[]{
                     type,
                     String.valueOf(group.getMediaTrackGroup()),
@@ -922,6 +1115,19 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
             }
         }
         return tracks;
+    }
+
+    boolean clearTrackOverride(String expectedType) {
+        if (player == null || !("video".equals(expectedType) || "audio".equals(expectedType) || "text".equals(expectedType))) return false;
+        int trackType = "video".equals(expectedType)
+            ? C.TRACK_TYPE_VIDEO
+            : "audio".equals(expectedType) ? C.TRACK_TYPE_AUDIO : C.TRACK_TYPE_TEXT;
+        player.setTrackSelectionParameters(
+            player.getTrackSelectionParameters().buildUpon()
+                .clearOverridesOfType(trackType)
+                .build()
+        );
+        return true;
     }
 
     boolean selectTrack(String expectedType, String mediaTrackGroupId, int trackIndex) {
@@ -935,7 +1141,7 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
                 String type = group.getType() == C.TRACK_TYPE_TEXT
                     || (format.sampleMimeType != null && format.sampleMimeType.startsWith("text/"))
                     ? "text"
-                    : "audio";
+                    : group.getType() == C.TRACK_TYPE_VIDEO ? "video" : "audio";
                 if (!type.equals(expectedType)) return false;
                 player.setTrackSelectionParameters(
                     player.getTrackSelectionParameters().buildUpon()
@@ -953,7 +1159,23 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
     }
 
     static boolean selectActiveTrack(String expectedType, String mediaTrackGroupId, int trackIndex) {
-        return PlaybackService.selectTrack(expectedType, mediaTrackGroupId, trackIndex);
+        boolean selected = PlaybackService.selectTrack(expectedType, mediaTrackGroupId, trackIndex);
+        NativeMediaPlayerActivity instance = activeInstance;
+        if (selected && "video".equals(expectedType) && instance != null) {
+            instance.manualVideoSelection = true;
+            instance.runOnUiThread(instance::updateQualityLabel);
+        }
+        return selected;
+    }
+
+    static boolean clearActiveTrackOverride(String expectedType) {
+        boolean cleared = PlaybackService.clearTrackOverride(expectedType);
+        NativeMediaPlayerActivity instance = activeInstance;
+        if (cleared && "video".equals(expectedType) && instance != null) {
+            instance.manualVideoSelection = false;
+            instance.runOnUiThread(instance::updateQualityLabel);
+        }
+        return cleared;
     }
 
     /** Starts the foreground playback service, then binds to obtain its player. */
@@ -965,7 +1187,11 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
                 mediaTitle,
                 mediaArtist,
                 getIntent().getStringExtra(EXTRA_MIME),
-                startPositionMs
+                startPositionMs,
+                getIntent().getStringExtra(EXTRA_QUEUE_TOKEN),
+                getIntent().getBooleanExtra(EXTRA_SHUFFLE, false),
+                getIntent().getStringExtra(EXTRA_REPEAT),
+                getIntent().getFloatExtra(EXTRA_SPEED, 1f)
             );
             bindService(new Intent(this, PlaybackService.class), serviceConnection, 0);
         } catch (RuntimeException error) {
@@ -996,6 +1222,78 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
         PlaybackService.restart();
     }
 
+    private void updateQualityLabel() {
+        if (qualityButton == null || player == null) return;
+        boolean hasVideo = false;
+        int width = 0;
+        int height = 0;
+        for (Tracks.Group group : player.getCurrentTracks().getGroups()) {
+            if (group.getType() != C.TRACK_TYPE_VIDEO) continue;
+            hasVideo = true;
+            for (int index = 0; index < group.length; index++) {
+                if (!group.isTrackSelected(index)) continue;
+                Format format = group.getTrackFormat(index);
+                width = format.width;
+                height = format.height;
+                break;
+            }
+        }
+        qualityButton.setVisibility(hasVideo ? View.VISIBLE : View.GONE);
+        if (manualVideoSelection && width > 0 && height > 0) {
+            qualityButton.setContentDescription("Video quality, selected " + width + " by " + height);
+        } else {
+            qualityButton.setContentDescription("Video quality, automatic highest available");
+        }
+    }
+
+    private void showQualityMenu(View anchor) {
+        if (player == null) return;
+        List<Format> formats = new ArrayList<>();
+        List<Tracks.Group> groups = new ArrayList<>();
+        List<Integer> indices = new ArrayList<>();
+        for (Tracks.Group group : player.getCurrentTracks().getGroups()) {
+            if (group.getType() != C.TRACK_TYPE_VIDEO) continue;
+            for (int index = 0; index < group.length; index++) {
+                Format format = group.getTrackFormat(index);
+                if (format.width <= 0 || format.height <= 0) continue;
+                formats.add(format);
+                groups.add(group);
+                indices.add(index);
+            }
+        }
+        if (formats.isEmpty()) return;
+        PopupMenu menu = new PopupMenu(this, anchor);
+        menu.getMenu().add(0, -1, 0, "Auto · highest available").setCheckable(true).setChecked(!manualVideoSelection);
+        for (int choice = 0; choice < formats.size(); choice++) {
+            Format format = formats.get(choice);
+            int id = choice;
+            String label = format.width + "×" + format.height
+                + (format.bitrate > 0 ? " · " + (format.bitrate / 1000) + " kbps" : "");
+            menu.getMenu().add(0, id, choice + 1, label).setCheckable(true)
+                .setChecked(groups.get(choice).isTrackSelected(indices.get(choice)));
+        }
+        menu.setOnMenuItemClickListener(item -> {
+            if (item.getItemId() == -1) {
+                clearActiveTrackOverride("video");
+            } else {
+                int choice = item.getItemId();
+                if (choice < 0 || choice >= groups.size()) return false;
+                Tracks.Group group = groups.get(choice);
+                int trackIndex = indices.get(choice);
+                TrackSelectionOverride override = new TrackSelectionOverride(group.getMediaTrackGroup(), trackIndex);
+                player.setTrackSelectionParameters(
+                    player.getTrackSelectionParameters().buildUpon()
+                        .setOverrideForType(override)
+                        .build()
+                );
+                manualVideoSelection = true;
+            }
+            updateQualityLabel();
+            return true;
+        });
+        menu.show();
+    }
+
     private void updateControls() {
         if (player == null || elapsedView == null || durationView == null || seekBar == null || playPauseButton == null) {
             return;
@@ -1018,6 +1316,10 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
 
     private void publishPosition() {
         if (player == null || mediaUri == null) return;
+        MediaItem currentMediaItem = player.getCurrentMediaItem();
+        if (currentMediaItem != null && currentMediaItem.localConfiguration != null) {
+            mediaUri = currentMediaItem.localConfiguration.uri;
+        }
         long positionMs = Math.max(0, player.getCurrentPosition());
         long durationMs = Math.max(0, player.getDuration());
         boolean isPlaying = player.isPlaying();

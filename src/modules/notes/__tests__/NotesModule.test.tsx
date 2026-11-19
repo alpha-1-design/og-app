@@ -60,6 +60,38 @@ describe('NotesModule', () => {
     expect(container.textContent).toContain('Note moved to Trash');
   });
 
+  it('requires confirmation before permanently deleting a trashed note', async () => {
+    const storage = new MemoryNotesStorage();
+    const note = { ...makeNote({ body: 'Permanent delete safety' }), flags: { pinned: false, hidden: true, vault: false } };
+    await storage.persist([note]);
+    const source = createNotesDataSource({ storage, seedWelcome: false });
+
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+
+    await act(async () => root.render(<NotesModule dataSource={source} />));
+    await act(async () => {
+      Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
+        .find((button) => button.textContent?.includes('Trash'))
+        ?.click();
+    });
+    await act(async () => container.querySelectorAll<HTMLButtonElement>('[aria-label="More actions"]')[0]?.click());
+    await act(async () => {
+      Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
+        .find((button) => button.textContent?.includes('Delete forever'))
+        ?.click();
+    });
+
+    expect(container.querySelector('[role="alertdialog"]')?.textContent).toContain('cannot be restored');
+    expect(await source.list()).toHaveLength(1);
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[role="alertdialog"] button:last-child')?.click();
+    });
+    expect(await source.list()).toHaveLength(0);
+  });
+
   it('returns to the list immediately when deleting the open note', async () => {
     const storage = new MemoryNotesStorage();
     const note = makeNote({ body: 'Delete this open note' });

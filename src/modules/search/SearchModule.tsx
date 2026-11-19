@@ -49,7 +49,9 @@ export function SearchModule({ items, loading = false, onOpen, className }: Sear
   const recent = useMemo(
     () =>
       [...items]
-        .filter((item) => !item.flags.hidden && !item.flags.vault)
+        .filter((item) =>
+          !item.flags.hidden && !item.flags.vault && !item.collections.includes('OG Trash') && !(item.kind === 'note' && typeof item.metadata.deletedAt === 'number'),
+        )
         .sort((a, b) => b.modifiedAt - a.modifiedAt)
         .slice(0, 6),
     [items],

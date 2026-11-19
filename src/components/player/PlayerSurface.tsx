@@ -104,6 +104,7 @@ export function PlayerSurface() {
   const [lyricsOpen, setLyricsOpen] = useState(false);
   const [tracks, setTracks] = useState<MediaTrackInfo[]>([]);
   const [tracksOpen, setTracksOpen] = useState(false);
+  const [selectedVideoTrackKey, setSelectedVideoTrackKey] = useState<string | null>(null);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
   const [drag, setDrag] = useState<{ x: number; y: number; active: boolean }>({ x: 0, y: 0, active: false });
@@ -127,15 +128,20 @@ export function PlayerSurface() {
     setLyrics(null);
     setLyricsOpen(false);
     setTracks([]);
+    setSelectedVideoTrackKey(null);
     setTracksOpen(false);
   }, [current?.uri]);
 
   const refreshTracks = async () => {
     if (getPlatform().kind !== 'capacitor') return;
     try {
-      setTracks(await mediaPlayer.listTracks());
+      const nextTracks = await mediaPlayer.listTracks();
+      setTracks(nextTracks);
+      const selectedVideo = nextTracks.find((track) => track.type === 'video' && track.selected);
+      setSelectedVideoTrackKey(selectedVideo ? `${selectedVideo.groupId}-${selectedVideo.trackIndex}` : null);
     } catch {
       setTracks([]);
+      setSelectedVideoTrackKey(null);
     }
   };
 
@@ -458,27 +464,52 @@ export function PlayerSurface() {
               {tracksOpen && (
                 <div className="w-full rounded-2xl border border-[var(--border)] bg-[var(--surface)]/80 p-4 backdrop-blur">
                   <div className="mb-2 flex items-center justify-between">
-                    <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--muted)]">Audio &amp; subtitles</span>
+                    <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--muted)]">Video quality, audio &amp; subtitles</span>
                     <button type="button" aria-label="Hide tracks" onClick={() => setTracksOpen(false)} className="grid size-11 place-items-center rounded-full text-[var(--muted)]">
                       <X size={14} />
                     </button>
                   </div>
                   {tracks.length === 0 ? (
-                    <p className="text-sm text-[var(--muted)]">No selectable audio or subtitle tracks in this file.</p>
+                    <p className="text-sm text-[var(--muted)]">No alternate video quality, audio or subtitle tracks are available.</p>
                   ) : (
-                    tracks.map((track) => (
-                      <button
-                        key={`${track.groupId}-${track.trackIndex}`}
+                    <>
+                      {tracks.some((track) => track.type === 'video') && (
+                        <button
                         type="button"
-                        onClick={() => void mediaPlayer.selectTrack(track.type, track.groupId, track.trackIndex).then(refreshTracks)}
-                        className={clsx(
-                          'block w-full truncate py-1.5 text-left text-sm',
-                          track.selected ? 'font-semibold text-[var(--accent-ink)]' : 'text-[var(--muted)]',
-                        )}
-                      >
-                        {track.selected ? '●' : '○'} {track.label}
-                      </button>
-                    ))
+                          aria-pressed={selectedVideoTrackKey === null}
+                          onClick={() => {
+                            void mediaPlayer.clearTrackOverride('video').then(() => {
+                              setSelectedVideoTrackKey(null);
+                              return refreshTracks();
+                            });
+                          }}
+                          className={clsx('block w-full truncate py-1.5 text-left text-sm', selectedVideoTrackKey === null ? 'font-semibold text-[var(--accent-ink)]' : 'text-[var(--muted)]')}
+                        >
+                          {selectedVideoTrackKey === null ? '●' : '○'} Auto · highest available quality
+                        </button>
+                      )}
+                      {tracks.map((track) => {
+                      const trackKey = `${track.groupId}-${track.trackIndex}`;
+                      const selected = track.type === 'video' ? selectedVideoTrackKey === trackKey : track.selected;
+                        return (
+                          <button
+                            key={trackKey}
+                            type="button"
+                            aria-pressed={selected}
+                            onClick={() => {
+                              if (track.type === 'video') setSelectedVideoTrackKey(trackKey);
+                              void mediaPlayer.selectTrack(track.type, track.groupId, track.trackIndex).then(refreshTracks);
+                            }}
+                            className={clsx(
+                              'block w-full truncate py-1.5 text-left text-sm',
+                              selected ? 'font-semibold text-[var(--accent-ink)]' : 'text-[var(--muted)]',
+                            )}
+                          >
+                            {selected ? '●' : '○'} {track.type === 'video' ? 'Quality · ' : track.type === 'text' ? 'Subtitle · ' : 'Audio · '}{track.label}
+                          </button>
+                        );
+                      })}
+                    </>
                   )}
                 </div>
               )}
@@ -515,7 +546,7 @@ export function PlayerSurface() {
               </li>
               <li>
                 <button type="button" className="flex min-h-14 w-full items-center gap-4 px-2 text-left text-[15px]" onClick={openTracks}>
-                  <ListEnd size={20} className="shrink-0 text-[var(--muted)]" /> Audio &amp; subtitle tracks
+                  <ListEnd size={20} className="shrink-0 text-[var(--muted)]" /> Video quality, audio &amp; subtitles
                 </button>
               </li>
               <li>

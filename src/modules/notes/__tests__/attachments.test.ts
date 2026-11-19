@@ -3,8 +3,9 @@ import {
   ATTACHMENT_LIMIT_REACHED,
   ATTACHMENT_TOO_LARGE,
   MAX_ATTACHMENTS,
-  MAX_ATTACHMENT_CHARS,
+  MAX_ATTACHMENT_BYTES,
   addAttachment,
+  attachmentDataBytes,
   makeAttachment,
   normalizeAttachments,
   type Attachment,
@@ -51,16 +52,25 @@ describe('addAttachment', () => {
     expect(result.attachments).toEqual([first, image('two')]);
   });
 
+  it('counts decoded bytes for base64 and percent-encoded data URLs', () => {
+    expect(attachmentDataBytes('data:image/png;base64,YWJj')).toBe(3);
+    expect(attachmentDataBytes('data:text/plain,a%20b')).toBe(3);
+    expect(attachmentDataBytes('data:text/plain,%E0%A4%A')).toBe(Number.POSITIVE_INFINITY);
+  });
+
   it('rejects an oversized data URL without changing the note', () => {
     const current = [image('one')];
-    const huge = { ...image('huge'), dataUrl: 'x'.repeat(MAX_ATTACHMENT_CHARS + 1) };
+    const huge = { ...image('huge'), dataUrl: `data:image/png;base64,${'A'.repeat(Math.ceil((MAX_ATTACHMENT_BYTES + 1) * 4 / 3))}` };
     const result = addAttachment(current, huge);
     expect(result.error).toBe(ATTACHMENT_TOO_LARGE);
     expect(result.attachments).toBe(current);
   });
 
-  it('accepts a data URL exactly at the limit', () => {
-    const atLimit = { ...image('limit'), dataUrl: 'x'.repeat(MAX_ATTACHMENT_CHARS) };
+  it('accepts a data URL exactly at the byte limit', () => {
+    const bytes = new Uint8Array(MAX_ATTACHMENT_BYTES);
+    const binary = Array.from(bytes, (byte) => String.fromCharCode(byte)).join('');
+    const atLimit = { ...image('limit'), dataUrl: `data:image/png;base64,${btoa(binary)}` };
+    expect(attachmentDataBytes(atLimit.dataUrl)).toBe(MAX_ATTACHMENT_BYTES);
     expect(addAttachment([], atLimit).error).toBeNull();
   });
 

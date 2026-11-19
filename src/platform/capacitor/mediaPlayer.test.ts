@@ -1,11 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { nativeOpen, nativeAddListener, nativeToggle, nativeSeekTo, nativeSetSpeed } = vi.hoisted(() => ({
+const { nativeOpen, nativeAddListener, nativeToggle, nativeSeekTo, nativeSetSpeed, nativeSetShuffle, nativeSetRepeat, nativeSkipTo, nativeSetQueue, nativeNext, nativePrevious } = vi.hoisted(() => ({
   nativeOpen: vi.fn(),
   nativeAddListener: vi.fn(),
   nativeToggle: vi.fn(),
   nativeSeekTo: vi.fn(),
   nativeSetSpeed: vi.fn(),
+  nativeSetShuffle: vi.fn(),
+  nativeSetRepeat: vi.fn(),
+  nativeSkipTo: vi.fn(),
+  nativeSetQueue: vi.fn(),
+  nativeNext: vi.fn(),
+  nativePrevious: vi.fn(),
 }));
 
 vi.mock('@capacitor/core', () => ({
@@ -16,6 +22,13 @@ vi.mock('@capacitor/core', () => ({
     pause: vi.fn(),
     seekTo: nativeSeekTo,
     setSpeed: nativeSetSpeed,
+    setShuffle: nativeSetShuffle,
+    setRepeat: nativeSetRepeat,
+    skipTo: nativeSkipTo,
+    setQueue: nativeSetQueue,
+    next: nativeNext,
+    previous: nativePrevious,
+    clearTrackOverride: vi.fn(async () => undefined),
     listTracks: vi.fn(async () => ({ tracks: [{ type: 'text', groupId: 'g1', label: 'text · en', selected: false, trackIndex: 0 }] })),
     selectTrack: vi.fn(async () => undefined),
     addListener: nativeAddListener,
@@ -31,6 +44,12 @@ describe('mediaPlayer', () => {
     nativeToggle.mockReset();
     nativeSeekTo.mockReset();
     nativeSetSpeed.mockReset();
+    nativeSetShuffle.mockReset();
+    nativeSetRepeat.mockReset();
+    nativeSkipTo.mockReset();
+    nativeSetQueue.mockReset();
+    nativeNext.mockReset();
+    nativePrevious.mockReset();
   });
 
   it('passes a library content URI to the native player', async () => {
@@ -38,7 +57,15 @@ describe('mediaPlayer', () => {
     nativeOpen.mockResolvedValue(result);
 
     await expect(mediaPlayer.open(result.uri)).resolves.toEqual(result);
-    expect(nativeOpen).toHaveBeenCalledWith({ uri: result.uri, title: 'Now playing', startPositionMs: 0 });
+    expect(nativeOpen).toHaveBeenCalledWith({
+      uri: result.uri,
+      title: 'Now playing',
+      startPositionMs: 0,
+      queue: JSON.stringify([{ id: result.uri, uri: result.uri, title: 'Now playing' }]),
+      shuffle: false,
+      repeat: 'off',
+      speed: 1,
+    });
   });
 
   it('passes the media title and resume position to the native player', async () => {
@@ -50,6 +77,10 @@ describe('mediaPlayer', () => {
       uri: 'content://media/external/video/42',
       title: 'Arrival',
       startPositionMs: 5000,
+      queue: JSON.stringify([{ id: 'content://media/external/video/42', uri: 'content://media/external/video/42', title: 'Arrival' }]),
+      shuffle: false,
+      repeat: 'off',
+      speed: 1,
     });
   });
 
@@ -68,6 +99,10 @@ describe('mediaPlayer', () => {
       artist: 'Miles Davis',
       mime: 'audio/mpeg',
       startPositionMs: 0,
+      queue: JSON.stringify([{ id: 'content://media/external/audio/7', uri: 'content://media/external/audio/7', title: 'Blue in Green', artist: 'Miles Davis', mime: 'audio/mpeg' }]),
+      shuffle: false,
+      repeat: 'off',
+      speed: 1,
     });
   });
 
@@ -122,6 +157,42 @@ describe('mediaPlayer', () => {
     nativeToggle.mockResolvedValue(undefined);
     await expect(mediaPlayer.toggle()).resolves.toBeUndefined();
     expect(nativeToggle).toHaveBeenCalledTimes(1);
+  });
+
+  it('forwards playlist state and validates queue navigation controls', async () => {
+    const queue = [
+      { id: 'a', uri: 'content://media/a', title: 'A', artist: 'One', mime: 'audio/mpeg' },
+      { id: 'b', uri: 'content://media/b', title: 'B', artist: 'Two', mime: 'audio/flac' },
+    ];
+    nativeOpen.mockResolvedValue({ uri: queue[1].uri, positionMs: 0, durationMs: 1000 });
+    nativeSetShuffle.mockResolvedValue(undefined);
+    nativeSetRepeat.mockResolvedValue(undefined);
+    nativeSkipTo.mockResolvedValue(undefined);
+
+    await mediaPlayer.open(queue[1].uri, { title: 'B', queue, shuffle: true, repeat: 'all', speed: 1.5 });
+    await mediaPlayer.setShuffle(false);
+    await mediaPlayer.setRepeat('one');
+    await mediaPlayer.skipTo(0);
+
+    expect(nativeOpen).toHaveBeenCalledWith(expect.objectContaining({
+      queue: JSON.stringify(queue),
+      shuffle: true,
+      repeat: 'all',
+      speed: 1.5,
+    }));
+    expect(nativeSetShuffle).toHaveBeenCalledWith({ enabled: false });
+    expect(nativeSetRepeat).toHaveBeenCalledWith({ mode: 'one' });
+    expect(nativeSkipTo).toHaveBeenCalledWith({ index: 0 });
+    await expect(mediaPlayer.skipTo(-1)).rejects.toThrow('Queue index must be a non-negative integer.');
+    expect(nativeSkipTo).toHaveBeenCalledTimes(1);
+
+    await mediaPlayer.next();
+    await mediaPlayer.previous();
+    expect(nativeNext).toHaveBeenCalledOnce();
+    expect(nativePrevious).toHaveBeenCalledOnce();
+
+    await mediaPlayer.setQueue(queue.slice(0, 1));
+    expect(nativeSetQueue).toHaveBeenCalledWith({ queue: JSON.stringify([queue[0]]) });
   });
 
   it('lists available audio/text tracks', async () => {

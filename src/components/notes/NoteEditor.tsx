@@ -85,7 +85,6 @@ const SLASH_BLOCK: Record<string, BlockType> = {
   divider: 'divider',
   table: 'table',
   link: 'link',
-  image: 'image',
 };
 
 const ALT_BLOCKS: Record<string, BlockType> = {
@@ -243,7 +242,7 @@ export function NoteEditor({
   const audioItems = useMemo(
     () =>
       libraryItems.flatMap((entry) =>
-        entry.kind === 'audio' && entry.sourcePath
+        entry.kind === 'audio' && !entry.flags.vault && !entry.flags.hidden && entry.sourcePath
           ? [{ id: entry.id, title: entry.title, uri: entry.sourcePath }]
           : [],
       ),
@@ -252,14 +251,19 @@ export function NoteEditor({
   const corpus = useMemo(
     () =>
       libraryItems
-        .filter((entry) => entry.kind === 'note')
+        .filter((entry) =>
+          entry.kind === 'note' && !entry.flags.vault && !entry.flags.hidden && typeof entry.metadata.deletedAt !== 'number',
+        )
         .map((entry) => `${entry.title}\n${bodyOf(entry)}`)
         .join('\n'),
     [libraryItems],
   );
   const alarmSound = normalizeAlarmSound(item.metadata.alarmSoundUri);
+  const privateSound = libraryItems.some(
+    (entry) => entry.kind === 'audio' && (entry.flags.vault || entry.flags.hidden) && entry.sourcePath === alarmSound,
+  );
   const unknownSound =
-    alarmSound && alarmSound !== ALARM_SOUND_NONE && !audioItems.some((audio) => audio.uri === alarmSound)
+    alarmSound && alarmSound !== ALARM_SOUND_NONE && !privateSound && !audioItems.some((audio) => audio.uri === alarmSound)
       ? alarmSound
       : undefined;
 

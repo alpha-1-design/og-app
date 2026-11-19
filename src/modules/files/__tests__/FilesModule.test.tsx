@@ -21,6 +21,7 @@ import { FilesModule } from '../FilesModule';
 
 let container: HTMLDivElement;
 let root: Root;
+const originalUpsertItem = useLibraryStore.getState().upsertItem;
 
 function item(id: string, kind: OgItem['kind'] = 'document', options: Partial<OgItem> = {}): OgItem {
   return {
@@ -54,6 +55,7 @@ function mount(items: OgItem[], props: {
 
 afterEach(() => {
   act(() => root.unmount());
+  useLibraryStore.setState({ upsertItem: originalUpsertItem, items: [] });
   container.remove();
   mocks.platform = 'web';
   mocks.requestMediaDelete.mockClear();
@@ -95,6 +97,48 @@ describe('FilesModule', () => {
     act(() => container.querySelector<HTMLButtonElement>('button[aria-label="Holiday photo, Photo"]')?.click());
     expect(container.querySelector('[aria-label="File details"]')?.textContent).toContain('image/jpeg');
     expect(container.querySelector('[role="dialog"]')?.textContent).toContain('summer');
+  });
+
+  it('filters by indexed device folder and external media volume and sorts photos by name', () => {
+    mount([
+      item('z-photo.jpg', 'image', { metadata: { relativePath: 'DCIM/Camera', volume: 'external_primary' } }),
+      item('a-photo.jpg', 'image', { metadata: { relativePath: 'Pictures/Trips', volume: 'ABCD-1234' } }),
+    ]);
+
+    expect(container.querySelector('[aria-label="Filter by device folder"]')).not.toBeNull();
+    expect(container.querySelector('[aria-label="Filter by storage location"]')).not.toBeNull();
+    act(() => [...container.querySelectorAll('button')].find((button) => button.textContent === 'Photos')?.click());
+    const sort = container.querySelector<HTMLSelectElement>('select[aria-label="Sort files"]')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set?.call(sort, 'name');
+      sort.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const photos = [...container.querySelectorAll<HTMLButtonElement>('button[aria-label$=", Photo"]')];
+    expect(photos.map((button) => button.getAttribute('aria-label'))).toEqual(['a-photo.jpg, Photo', 'z-photo.jpg, Photo']);
+    const volume = container.querySelector<HTMLSelectElement>('select[aria-label="Filter by storage location"]')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set?.call(volume, 'ABCD-1234');
+      volume.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(container.textContent).toContain('a-photo.jpg');
+    expect(container.textContent).not.toContain('z-photo.jpg');
+  });
+
+  it('moves files to reversible OG Trash without deleting originals', async () => {
+    const report = item('report.pdf');
+    const upsert = vi.fn(async (stored: OgItem) => useLibraryStore.setState({ items: [stored] }));
+    useLibraryStore.setState({ upsertItem: upsert });
+    mount([report]);
+    act(() => container.querySelector<HTMLButtonElement>('button[aria-label="report.pdf, Document"]')?.click());
+    act(() => [...container.querySelectorAll('button')].find((button) => button.textContent?.includes('Move to OG Trash'))?.click());
+    expect(upsert).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'report.pdf', collections: ['OG Trash'] }));
+    const trashed = useLibraryStore.getState().items[0];
+    const restored = await import('../../../services/trash').then(({ restoreFromOgTrash }) => restoreFromOgTrash(trashed));
+    expect(restored.collections).toEqual([]);
+    await act(async () => root.render(<FilesModule items={[trashed]} />));
+    act(() => [...container.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'OG Trash')?.click());
+    expect(container.textContent).toContain('OG Trash (original files unchanged)');
+    expect(container.textContent).toContain('report.pdf');
   });
 
   it('automatically scans device media and reports permission errors', async () => {

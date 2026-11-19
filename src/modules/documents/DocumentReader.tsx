@@ -17,6 +17,7 @@ interface DocumentReaderProps {
   initialPage?: number;
   initialMarks?: ReadingMark[];
   initialCitations?: CitationEntry[];
+  onProgress?: (page: number, marks: ReadingMark[], citations: CitationEntry[]) => void;
   onClose: (page: number, marks: ReadingMark[], citations: CitationEntry[]) => void;
 }
 
@@ -28,6 +29,7 @@ export function DocumentReader({
   initialPage = 1,
   initialMarks = [],
   initialCitations = [],
+  onProgress,
   onClose,
 }: DocumentReaderProps) {
   const [pdf, setPdf] = useState<LoadedPdf | null>(null);
@@ -38,6 +40,10 @@ export function DocumentReader({
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
+  const [searchMessage, setSearchMessage] = useState('');
+  const [searchDirection, setSearchDirection] = useState<1 | -1>(1);
+  const searchRequest = useRef(0);
+  const lastSearch = useRef<{ query: string; direction: 1 | -1; page: number } | null>(null);
   const [marks, setMarks] = useState<ReadingMark[]>(initialMarks);
   const [markDraft, setMarkDraft] = useState('');
   const [marksOpen, setMarksOpen] = useState(false);
@@ -50,10 +56,15 @@ export function DocumentReader({
   const pageRef = useRef(initialPage);
   const marksRef = useRef(initialMarks);
   const citationsRef = useRef(initialCitations);
+  const onProgressRef = useRef(onProgress);
 
   useEffect(() => {
     pageRef.current = page;
   }, [page]);
+
+  useEffect(() => {
+    onProgressRef.current = onProgress;
+  }, [onProgress]);
 
   useEffect(() => {
     marksRef.current = marks;
@@ -62,6 +73,18 @@ export function DocumentReader({
   useEffect(() => {
     citationsRef.current = citations;
   }, [citations]);
+
+  useEffect(() => {
+    if (!pdf) return;
+    const timer = window.setTimeout(() => {
+      onProgressRef.current?.(pageRef.current, marksRef.current, citationsRef.current);
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [pdf, page, marks, citations]);
+
+  useEffect(() => () => {
+    onProgressRef.current?.(pageRef.current, marksRef.current, citationsRef.current);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -143,7 +166,9 @@ export function DocumentReader({
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') close();
-      if (!pdf) return;
+      if (!pdf || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select, [role="textbox"]'))) return;
       if (event.key === 'ArrowRight') setPage((current) => Math.min(pdf.numPages, current + 1));
       if (event.key === 'ArrowLeft') setPage((current) => Math.max(1, current - 1));
     };
@@ -151,12 +176,32 @@ export function DocumentReader({
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  const search = async () => {
-    if (!pdf || !query.trim()) return;
-    setStatus('loading');
-    const found = await findInPdf(pdf, query).catch(() => undefined);
-    if (found) setPage(found);
-    setStatus('ready');
+  const search = async (direction: 1 | -1 = searchDirection) => {
+    setSearchDirection(direction);
+    const needle = query.trim();
+    if (!pdf || !needle) {
+      setSearchMessage('Enter text to find.');
+      return;
+    }
+    const request = ++searchRequest.current;
+    setSearchMessage('Searching…');
+    try {
+      const previous = lastSearch.current;
+      const fromPage = previous?.query === needle && previous.page === page
+        ? page + direction
+        : direction === -1 ? page - 1 : page;
+      const found = await findInPdf(pdf, needle, fromPage, direction);
+      if (request !== searchRequest.current) return;
+      if (found) {
+        lastSearch.current = { query: needle, direction, page: found };
+        setPage(found);
+        setSearchMessage(`Match on page ${found} of ${pdf.numPages}.`);
+      } else {
+        setSearchMessage(`No matches for “${needle}”.`);
+      }
+    } catch {
+      if (request === searchRequest.current) setSearchMessage('Could not search this document.');
+    }
   };
 
   const copyQuote = async () => {
@@ -217,15 +262,43 @@ export function DocumentReader({
           <Search size={14} className="text-[var(--muted)]" />
           <input
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => {
+              searchRequest.current += 1;
+              setQuery(event.target.value);
+              setSearchMessage('');
+              lastSearch.current = null;
+            }}
             onKeyDown={(event) => {
-              if (event.key === 'Enter') void search();
+              if (event.key === 'Enter') {
+                setSearchDirection(event.shiftKey ? -1 : 1);
+                void search(event.shiftKey ? -1 : 1);
+              }
             }}
             placeholder="Find in document"
             aria-label="Find in document"
             className="w-32 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-2 py-1.5 text-xs outline-none focus:border-[var(--accent)] sm:w-44"
           />
         </label>
+        <button
+          type="button"
+          aria-label="Previous match"
+          title="Previous match"
+          disabled={!query.trim() || !pdf}
+          onClick={() => void search(-1)}
+          className="flex h-11 w-9 flex-none items-center justify-center rounded-lg border border-[var(--border)] hover:bg-[var(--hover)] disabled:opacity-40"
+        >
+          <ChevronLeft size={15} />
+        </button>
+        <button
+          type="button"
+          aria-label="Next match"
+          title="Next match"
+          disabled={!query.trim() || !pdf}
+          onClick={() => void search(1)}
+          className="flex h-11 w-9 flex-none items-center justify-center rounded-lg border border-[var(--border)] hover:bg-[var(--hover)] disabled:opacity-40"
+        >
+          <ChevronRight size={15} />
+        </button>
         <button
           type="button"
           onClick={() => setMarksOpen((open) => !open)}
@@ -269,6 +342,11 @@ export function DocumentReader({
         </button>
       </header>
 
+      {searchMessage && (
+        <p role="status" aria-live="polite" className="flex-none border-b border-[var(--border)] px-4 py-2 text-xs text-[var(--muted)]">
+          {searchMessage}
+        </p>
+      )}
       <div className="flex min-h-0 flex-1">
         {citeOpen && (
           <aside className="flex w-72 flex-none flex-col border-r border-[var(--border)] p-3">

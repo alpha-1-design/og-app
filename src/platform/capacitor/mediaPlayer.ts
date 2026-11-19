@@ -12,7 +12,7 @@ export interface MediaPlaybackState {
   uri?: string;
   state?: 'playing' | 'paused' | 'ended';
   /** Transport actions forwarded from the lock screen / Bluetooth controls. */
-  action?: 'next' | 'previous';
+  action?: 'next' | 'previous' | 'shuffle-on' | 'shuffle-off' | 'repeat-off' | 'repeat-one' | 'repeat-all';
 }
 
 export interface MediaPlaybackResult {
@@ -22,7 +22,7 @@ export interface MediaPlaybackResult {
 }
 
 export interface MediaTrackInfo {
-  type: 'audio' | 'text';
+  type: 'audio' | 'text' | 'video';
   groupId: string;
   label: string;
   selected: boolean;
@@ -36,14 +36,25 @@ interface NativeMediaPlayerPlugin {
     artist?: string;
     mime?: string;
     startPositionMs: number;
+    queue?: string;
+    shuffle?: boolean;
+    repeat?: 'off' | 'all' | 'one';
+    speed?: number;
   }): Promise<MediaPlaybackResult>;
   toggle(): Promise<void>;
   play(): Promise<void>;
   pause(): Promise<void>;
   seekTo(options: { positionMs: number }): Promise<void>;
   setSpeed(options: { speed: number }): Promise<void>;
+  setShuffle(options: { enabled: boolean }): Promise<void>;
+  setRepeat(options: { mode: 'off' | 'all' | 'one' }): Promise<void>;
+  skipTo(options: { index: number }): Promise<void>;
+  next(): Promise<void>;
+  previous(): Promise<void>;
+  setQueue(options: { queue: string }): Promise<void>;
   listTracks(): Promise<{ tracks: MediaTrackInfo[] }>;
   selectTrack(options: { type: string; groupId: string; trackIndex: number }): Promise<void>;
+  clearTrackOverride(options: { type: string }): Promise<void>;
   addListener(
     eventName: 'position' | 'state',
     listener: (event: MediaPlaybackPosition | MediaPlaybackState) => void,
@@ -65,7 +76,16 @@ function requireContentUri(uri: string): void {
 export const mediaPlayer = {
   open(
     uri: string,
-    options: { title?: string; artist?: string; mime?: string; startPositionMs?: number } = {},
+    options: {
+      title?: string;
+      artist?: string;
+      mime?: string;
+      startPositionMs?: number;
+      queue?: Array<{ id: string; uri: string; title: string; artist?: string; mime?: string }>;
+      shuffle?: boolean;
+      repeat?: 'off' | 'all' | 'one';
+      speed?: number;
+    } = {},
   ): Promise<MediaPlaybackResult> {
     try {
       requireContentUri(uri);
@@ -81,6 +101,10 @@ export const mediaPlayer = {
       startPositionMs: Math.max(0, options.startPositionMs ?? 0),
       ...(artist ? { artist } : {}),
       ...(mime ? { mime } : {}),
+      queue: JSON.stringify((options.queue?.length ? options.queue : [{ id: uri, uri, title: options.title?.trim() || 'Now playing', artist, mime }]).map(({ id, uri: itemUri, title, artist: itemArtist, mime: itemMime }) => ({ id, uri: itemUri, title, ...(itemArtist ? { artist: itemArtist } : {}), ...(itemMime ? { mime: itemMime } : {}) }))),
+      shuffle: options.shuffle ?? false,
+      repeat: options.repeat ?? 'off',
+      speed: options.speed ?? 1,
     });
   },
 
@@ -105,12 +129,42 @@ export const mediaPlayer = {
     return nativeMediaPlayer.setSpeed({ speed: Math.min(4, Math.max(0.25, speed)) });
   },
 
+  setShuffle(enabled: boolean): Promise<void> {
+    return nativeMediaPlayer.setShuffle({ enabled });
+  },
+
+  setRepeat(mode: 'off' | 'all' | 'one'): Promise<void> {
+    return nativeMediaPlayer.setRepeat({ mode });
+  },
+
+  skipTo(index: number): Promise<void> {
+    if (!Number.isInteger(index) || index < 0) return Promise.reject(new Error('Queue index must be a non-negative integer.'));
+    return nativeMediaPlayer.skipTo({ index });
+  },
+
+  next(): Promise<void> {
+    return nativeMediaPlayer.next();
+  },
+
+  previous(): Promise<void> {
+    return nativeMediaPlayer.previous();
+  },
+
+  setQueue(queue: Array<{ id: string; uri: string; title: string; artist?: string; mime?: string }>): Promise<void> {
+    const serialized = JSON.stringify(queue.map(({ id, uri, title, artist, mime }) => ({ id, uri, title, ...(artist ? { artist } : {}), ...(mime ? { mime } : {}) })));
+    return nativeMediaPlayer.setQueue({ queue: serialized });
+  },
+
   listTracks(): Promise<MediaTrackInfo[]> {
     return nativeMediaPlayer.listTracks().then((result) => result.tracks);
   },
 
-  async selectTrack(type: 'audio' | 'text', groupId: string, trackIndex: number): Promise<void> {
+  async selectTrack(type: 'audio' | 'text' | 'video', groupId: string, trackIndex: number): Promise<void> {
     await nativeMediaPlayer.selectTrack({ type, groupId, trackIndex });
+  },
+
+  async clearTrackOverride(type: 'audio' | 'text' | 'video'): Promise<void> {
+    await nativeMediaPlayer.clearTrackOverride({ type });
   },
 
   addListener(

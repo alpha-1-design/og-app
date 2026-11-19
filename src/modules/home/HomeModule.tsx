@@ -20,6 +20,8 @@ interface HomeModuleProps {
   items: OgItem[];
   onNavigate: (module: Module) => void;
   onOpenStickyNotes?: () => void;
+  onPlay?: (item: OgItem) => void;
+  onOpenItem?: (module: Module, itemId: string) => void;
   loading?: boolean;
 }
 
@@ -83,8 +85,10 @@ const formatDate = (timestamp: number) =>
     ? new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(timestamp)
     : 'Date unavailable';
 
-export function HomeModule({ items, onNavigate, onOpenStickyNotes, loading = false }: HomeModuleProps) {
-  const visibleItems = items.filter((item) => !item.flags.hidden && !item.flags.vault);
+export function HomeModule({ items, onNavigate, onOpenStickyNotes, onPlay, onOpenItem, loading = false }: HomeModuleProps) {
+  const visibleItems = items.filter((item) =>
+    !item.flags.hidden && !item.flags.vault && !item.collections.includes('OG Trash') && !(item.kind === 'note' && typeof item.metadata.deletedAt === 'number'),
+  );
   const stickyNotes = visibleItems
     .filter((item) => item.kind === 'note' && item.metadata.sticky === true)
     .sort((a, b) => b.modifiedAt - a.modifiedAt);
@@ -157,8 +161,8 @@ export function HomeModule({ items, onNavigate, onOpenStickyNotes, loading = fal
               </button>
             )}
           </div>
-          <div className="grid gap-2 sm:grid-cols-3">
-            {stickyNotes.slice(0, 3).map((note) => {
+          <div className="no-scrollbar -mx-1 flex snap-x snap-mandatory gap-3 overflow-x-auto px-1 pb-2">
+            {stickyNotes.map((note) => {
               const color = typeof note.metadata.stickyColor === 'string' && /^#[0-9a-f]{6}$/i.test(note.metadata.stickyColor)
                 ? note.metadata.stickyColor
                 : '#f3df7f';
@@ -167,7 +171,7 @@ export function HomeModule({ items, onNavigate, onOpenStickyNotes, loading = fal
                   key={note.id}
                   type="button"
                   onClick={onOpenStickyNotes}
-                  className="min-h-24 rounded-xl p-3 text-left shadow-[0_10px_24px_-18px_rgba(0,0,0,0.5)]"
+                  className="min-h-24 w-64 shrink-0 snap-start rounded-xl p-3 text-left shadow-[0_10px_24px_-18px_rgba(0,0,0,0.5)] sm:w-72"
                   style={{ backgroundColor: color }}
                 >
                   <span className="block truncate text-xs font-bold text-[#20211d]">{note.title}</span>
@@ -244,7 +248,8 @@ export function HomeModule({ items, onNavigate, onOpenStickyNotes, loading = fal
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => onNavigate('movies')}
+                  onClick={() => (onPlay ? onPlay(item) : onNavigate('movies'))}
+                  aria-label={`Continue watching ${item.title || 'untitled video'}`}
                   className="w-40 shrink-0 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 text-left transition-colors hover:bg-[var(--hover)]"
                 >
                   <span className="block truncate text-sm font-medium">{item.title}</span>
@@ -350,7 +355,7 @@ export function HomeModule({ items, onNavigate, onOpenStickyNotes, loading = fal
                 <li key={item.id}>
                   <button
                     type="button"
-                    onClick={() => onNavigate('notes')}
+                    onClick={() => onOpenItem ? onOpenItem('notes', item.id) : onNavigate('notes')}
                     aria-label={`Open ${item.title || 'untitled note'} in Notes`}
                     className="flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--hover)] focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--focus-ring-color)] focus-visible:outline-offset-[-2px]"
                   >
@@ -385,7 +390,7 @@ export function HomeModule({ items, onNavigate, onOpenStickyNotes, loading = fal
                 <li key={item.id}>
                   <button
                     type="button"
-                    onClick={() => onNavigate(ITEM_MODULE[item.kind])}
+                    onClick={() => onOpenItem ? onOpenItem(ITEM_MODULE[item.kind], item.id) : onNavigate(ITEM_MODULE[item.kind])}
                     aria-label={`Open ${item.title || `untitled ${ITEM_LABEL[item.kind].toLowerCase()}`} in ${ITEM_MODULE[item.kind]}`}
                     className="flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--hover)] focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--focus-ring-color)] focus-visible:outline-offset-[-2px]"
                   >

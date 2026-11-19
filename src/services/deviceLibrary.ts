@@ -6,6 +6,7 @@ import type { OgItem } from '../types/OgItem';
 const SAVE_CHUNK = 400;
 const AUTO_SCAN_KEY = 'og.autoScanAt';
 const AUTO_SCAN_INTERVAL_MS = 5 * 60_000;
+const PENDING_DOWNLOADS_KEY = 'og.pendingDownloads';
 
 /** One scan pass is shared by every caller so two screens never hash the library twice. */
 let scanInFlight: Promise<number> | null = null;
@@ -16,6 +17,22 @@ export interface ScanProgress {
 }
 
 const progressListeners = new Set<(progress: ScanProgress) => void>();
+const downloadListeners = new Set<(items: OgItem[]) => void>();
+
+export function onDiscoveredDownloads(listener: (items: OgItem[]) => void): () => void {
+  downloadListeners.add(listener);
+  try {
+    const pending: unknown = JSON.parse(window.localStorage.getItem(PENDING_DOWNLOADS_KEY) ?? '[]');
+    const items = Array.isArray(pending) ? pending as OgItem[] : [];
+    if (items.length > 0) {
+      window.localStorage.removeItem(PENDING_DOWNLOADS_KEY);
+      listener(items);
+    }
+  } catch {
+    /* pending notification state is optional */
+  }
+  return () => downloadListeners.delete(listener);
+}
 
 /** Subscribes to live scan counts; returns an unsubscribe function. */
 export function onScanProgress(listener: (progress: ScanProgress) => void): () => void {
@@ -45,7 +62,9 @@ function forwardProgress(): () => void {
   let peak = 0;
   return deviceScanner.onScanProgress(({ phase, count }) => {
     peak = Math.max(peak, count);
-    for (const listener of progressListeners) listener({ phase, count: peak });
+    for (const listener of progressListeners) {
+      try { listener({ phase, count: peak }); } catch { /* scan progress observers are best-effort */ }
+    }
   });
 }
 
@@ -59,7 +78,40 @@ export function scanDeviceLibrary(): Promise<number> {
         deviceScanner.scanMedia(),
         deviceScanner.scanDocuments(),
       ]);
-      return await saveItems([...media, ...documents]);
+      const newItems = [...media, ...documents];
+      const existingIds = new Set(useLibraryStore.getState().items.map((item) => item.id));
+      const count = await saveItems(newItems);
+      if (newItems.length > 0) {
+        const downloadDocs = newItems.filter((item) =>
+          !item.flags.hidden
+          && !item.flags.vault
+          && !existingIds.has(item.id)
+          && /(?:^|[\\/])downloads?(?:[\\/]|$)/i.test(String(item.metadata.relativePath ?? '')),
+        );
+        if (downloadDocs.length > 0) {
+          const prior = (() => {
+            try {
+              const parsed: unknown = JSON.parse(window.localStorage.getItem('og.downloadsPrompted') ?? '[]');
+              return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+            } catch { return []; }
+          })();
+          const prompted = new Set(prior);
+          const fresh = downloadDocs.filter((item) => !prompted.has(item.id));
+          if (fresh.length > 0) {
+            fresh.forEach((item) => prompted.add(item.id));
+            try { window.localStorage.setItem('og.downloadsPrompted', JSON.stringify([...prompted])); } catch { /* optional prompt state */ }
+            if (downloadListeners.size === 0) {
+              try { window.localStorage.setItem(PENDING_DOWNLOADS_KEY, JSON.stringify(fresh)); } catch { /* optional pending notification */ }
+            } else {
+              try { window.localStorage.removeItem(PENDING_DOWNLOADS_KEY); } catch { /* optional pending notification */ }
+              for (const listener of downloadListeners) {
+                try { listener(fresh); } catch { /* a screen notification must not fail the library scan */ }
+              }
+            }
+          }
+        }
+      }
+      return count;
     } finally {
       stopProgress();
     }

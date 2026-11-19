@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.PendingIntent;
 import android.content.ContentUris;
 import android.content.ContentResolver;
+import android.content.ClipData;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.database.Cursor;
@@ -309,6 +310,57 @@ public class DeviceScannerPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void openFile(PluginCall call) {
+        String uriValue = call.getString("uri");
+        Uri uri = uriValue == null ? null : Uri.parse(uriValue);
+        if (uri == null || !"content".equals(uri.getScheme()) || uri.getAuthority() == null) {
+            call.reject("Opening requires a readable content:// device file.");
+            return;
+        }
+        String mime = call.getString("mime", "application/octet-stream");
+        if ("application/pdf".equalsIgnoreCase(mime) || uri.toString().toLowerCase(Locale.ROOT).endsWith(".pdf")) {
+            call.reject("PDF files should be opened in OG's document reader.");
+            return;
+        }
+        try {
+            Intent view = new Intent(Intent.ACTION_VIEW);
+            view.setDataAndType(uri, mime == null || mime.trim().isEmpty() ? "application/octet-stream" : mime);
+            view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            view.setClipData(ClipData.newRawUri("Open file", uri));
+            getActivity().startActivity(Intent.createChooser(view, "Open with"));
+            call.resolve();
+        } catch (Exception exception) {
+            call.reject("No installed app could open this file.", exception);
+        }
+    }
+
+    @PluginMethod
+    public void shareFile(PluginCall call) {
+        String uriValue = call.getString("uri");
+        Uri uri = uriValue == null ? null : Uri.parse(uriValue);
+        if (uri == null || !"content".equals(uri.getScheme()) || uri.getAuthority() == null) {
+            call.reject("Sharing requires a readable content:// device file.");
+            return;
+        }
+        String title = call.getString("title", "Share file");
+        String mime = call.getString("mime", "application/octet-stream");
+        try {
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType(mime == null || mime.trim().isEmpty() ? "application/octet-stream" : mime);
+            send.putExtra(Intent.EXTRA_STREAM, uri);
+            send.putExtra(Intent.EXTRA_TITLE, title);
+            send.setClipData(ClipData.newRawUri(title == null || title.trim().isEmpty() ? "Shared file" : title, uri));
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            Intent chooser = Intent.createChooser(send, title == null || title.trim().isEmpty() ? "Share file" : title);
+            chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            getActivity().startActivity(chooser);
+            call.resolve();
+        } catch (Exception exception) {
+            call.reject("Android could not open the file share chooser.", exception);
+        }
+    }
+
+    @PluginMethod
     public void requestMediaDelete(PluginCall call) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             call.reject("Android system-confirmed photo removal requires Android 11 or later.");
@@ -326,9 +378,10 @@ public class DeviceScannerPlugin extends Plugin {
             for (int index = 0; index < sourceUris.length(); index++) {
                 Uri uri = Uri.parse(sourceUris.getString(index));
                 List<String> segments = uri.getPathSegments();
+                boolean supportedMedia = segments.contains("images") || segments.contains("video") || segments.contains("audio");
                 if (!"content".equals(uri.getScheme()) || !"media".equals(uri.getAuthority())
-                    || !segments.contains("images") || !segments.contains("media")) {
-                    call.reject("Only photos in Android MediaStore can be sent for system-confirmed removal.");
+                    || !segments.contains("media") || !supportedMedia) {
+                    call.reject("Only Android MediaStore photos, videos and audio can be sent for system-confirmed removal.");
                     return;
                 }
                 uris.add(uri);
@@ -594,7 +647,9 @@ public class DeviceScannerPlugin extends Plugin {
                     JSObject metadata = new JSObject();
                     metadata.put("source", "mediaStore");
                     metadata.put("createdAtSource", createdAtSource);
-                    metadata.put("volume", collection.getLastPathSegment());
+                    String volumeName = collection.getLastPathSegment();
+                    metadata.put("volume", volumeName);
+                    if (!relativePath.isEmpty()) metadata.put("relativePath", relativePath);
                     if (!title.equals(displayName)) metadata.put("fileName", displayName);
                     if (!artist.isEmpty() && !artist.equalsIgnoreCase("<unknown>")) metadata.put("artist", artist);
                     if (!album.isEmpty() && !album.equalsIgnoreCase("<unknown>")) metadata.put("album", album);
@@ -651,7 +706,9 @@ public class DeviceScannerPlugin extends Plugin {
             String rootDocumentId;
             try {
                 rootDocumentId = DocumentsContract.getTreeDocumentId(treeUri);
-                indexDocumentFolder(treeUri, rootDocumentId, items, warnings);
+                int storageSeparator = rootDocumentId.indexOf(':');
+                String rootPath = storageSeparator >= 0 ? rootDocumentId.substring(storageSeparator + 1).replace('\\', '/') : "";
+                indexDocumentFolder(treeUri, rootDocumentId, rootPath, items, warnings);
             } catch (Exception exception) {
                 warnings.add("Document folder " + folder + " could not be read: " + exception.getMessage());
             }
@@ -661,11 +718,11 @@ public class DeviceScannerPlugin extends Plugin {
         return items;
     }
 
-    private void indexDocumentFolder(Uri treeUri, String rootDocumentId, List<JSObject> items, List<String> warnings) {
+    private void indexDocumentFolder(Uri treeUri, String rootDocumentId, String rootPath, List<JSObject> items, List<String> warnings) {
         ContentResolver resolver = getContext().getContentResolver();
         ArrayDeque<DocumentNode> pending = new ArrayDeque<>();
         Set<String> visited = new HashSet<>();
-        pending.add(new DocumentNode(rootDocumentId, "", null));
+        pending.add(new DocumentNode(rootDocumentId, rootPath, null));
         while (!pending.isEmpty()) {
             DocumentNode parent = pending.removeFirst();
             if (!visited.add(parent.id)) continue;
@@ -734,6 +791,7 @@ public class DeviceScannerPlugin extends Plugin {
                 }
 
                 JSObject metadata = documentMetadata(treeUri, child.id, child.flags, hiddenReason);
+                metadata.put("relativePath", parent.path);
                 String kind = kindForFile(child.mime, child.title);
                 if (kindWasInferred(child.mime, child.title)) metadata.put("kindInferredFromExtension", true);
                 if (kind.equals("image")) {

@@ -172,6 +172,7 @@ export function NotesList({
             )}
           </div>
           <IconButton label="New note" icon={<Plus size={18} />} onClick={onNewNote} active />
+          <IconButton label="Import Markdown" icon={<Import size={17} />} onClick={() => fileRef.current?.click()} />
           {onNewSketch && <IconButton label="New sketch" icon={<PenLine size={17} />} onClick={onNewSketch} />}
           <div className="relative">
             <IconButton
@@ -283,7 +284,7 @@ export function NotesList({
               compact
               icon={<Trash2 size={22} />}
               title="Trash is empty"
-              body="Notes stay here for 30 days before they are gone."
+              body="Notes stay here until you delete them forever."
             />
           ) : (
             items.map(renderRow)
@@ -319,9 +320,6 @@ export function NotesList({
           >
             <button type="button" className="btn-primary" onClick={onNewNote}>
               New note
-            </button>
-            <button type="button" className="btn-secondary" onClick={() => fileRef.current?.click()}>
-              <Import size={14} /> Import Markdown
             </button>
           </EmptyState>
         ) : (

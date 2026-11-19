@@ -29,7 +29,8 @@ function tokenize(text: string): string[] {
 }
 
 function haystack(item: OgItem): string {
-  return [item.title, ...item.tags, item.sourcePath ?? '', String(item.metadata.artist ?? ''), String(item.metadata.album ?? '')].join(
+  const noteBody = item.kind === 'note' && typeof item.metadata.body === 'string' ? item.metadata.body : '';
+  return [item.title, ...item.tags, item.sourcePath ?? '', String(item.metadata.artist ?? ''), String(item.metadata.album ?? ''), noteBody].join(
     ' ',
   );
 }
@@ -55,6 +56,8 @@ function facetValue(item: OgItem, key: string): string | number | boolean | unde
       return Number(item.metadata.duration ?? 0);
     case 'pinned':
       return item.flags.pinned;
+    case 'hidden':
+      return item.flags.hidden;
     case 'vault':
       return item.flags.vault;
     case 'duplicate':
@@ -150,6 +153,13 @@ export class LibraryIndex {
     for (const alternative of raw.trim().split(/\s+OR\s+/i).filter(Boolean)) {
       const query = parseQuery(alternative);
       for (const item of this.candidates(query)) {
+        // Trash is a Notes-only surface: deleted or hidden notes must never
+        // leak into global search, even when hidden device files are opted in.
+        if (item.kind === 'note' && (item.flags.hidden || typeof item.metadata.deletedAt === 'number')) continue;
+        const explicitlyIncludesHidden = query.facets.some(
+          (facet) => facet.key === 'hidden' && !facet.negated && compareFacet(item.flags.hidden, facet.value),
+        );
+        if (item.flags.hidden && !explicitlyIncludesHidden) continue;
         if (!matchesText(item, query) || !matchesFacets(item, query.facets)) continue;
         const hit: SearchHit = {
           item,

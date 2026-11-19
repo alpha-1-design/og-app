@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowUpDown, Bookmark, Check, Clapperboard, Play, Search } from 'lucide-react';
 import { clsx } from 'clsx';
 import { EmptyState } from '../../components/ui/EmptyState';
@@ -23,6 +23,8 @@ export interface MoviesModuleProps {
   error?: string;
   onRetry?: () => void;
   onSelect?: (item: OgItem) => void;
+  initialItemId?: string | null;
+  onItemOpened?: () => void;
   onPlay?: (item: OgItem) => void;
   onScanDevice?: () => Promise<number>;
   organizationStore?: StoreApi<MediaOrganizationState>;
@@ -30,7 +32,7 @@ export interface MoviesModuleProps {
 }
 
 function visibleMovies(items: OgItem[]): OgItem[] {
-  return items.filter((item) => item.kind === 'video' && !item.flags.hidden && !item.flags.vault);
+  return items.filter((item) => item.kind === 'video' && !item.flags.hidden && !item.flags.vault && !item.collections.includes('OG Trash'));
 }
 
 function isWatched(item: OgItem): boolean {
@@ -141,6 +143,8 @@ export function MoviesModule({
   error,
   onRetry,
   onSelect,
+  initialItemId,
+  onItemOpened,
   onPlay,
   onScanDevice,
   organizationStore = useMediaOrganizationStore,
@@ -185,6 +189,14 @@ export function MoviesModule({
     onSelect?.(item);
     setSelected(item);
   };
+  useEffect(() => {
+    if (!initialItemId) return;
+    const item = movies.find((candidate) => candidate.id === initialItemId);
+    if (!item) return;
+    onSelect?.(item);
+    setSelected(item);
+    onItemOpened?.();
+  }, [initialItemId, movies, onItemOpened, onSelect]);
   const clearFilters = () => {
     setQuery('');
     setGenre('');

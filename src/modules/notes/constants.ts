@@ -3,7 +3,6 @@ import {
   Heading1,
   Heading2,
   Heading3,
-  Image,
   Link as LinkIcon,
   List,
   ListChecks,
@@ -34,7 +33,6 @@ export const SLASH_ITEMS: SlashItem[] = [
   { id: 'divider', label: 'Divider', hint: 'Horizontal rule', icon: Minus, keywords: ['divider', 'hr', 'rule', 'separator'] },
   { id: 'table', label: 'Table', hint: 'Two-column table', icon: Table, keywords: ['table', 'grid', 'columns'] },
   { id: 'link', label: 'Link', hint: 'Inline link', icon: LinkIcon, keywords: ['link', 'url', 'href'] },
-  { id: 'image', label: 'Image', hint: 'Embed a local image', icon: Image, keywords: ['image', 'img', 'picture', 'photo'] },
 ];
 
 export function filterSlashItems(items: SlashItem[], query: string): SlashItem[] {

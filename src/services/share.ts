@@ -91,7 +91,17 @@ export async function shareItem(item: OgItem): Promise<ShareResult> {
 
 /** Shares the actual media file when the platform and target app allow it. */
 export async function shareItemFile(item: OgItem, draft: ShareDraft): Promise<ShareResult> {
-  if (!item.sourcePath || typeof navigator === 'undefined' || !('share' in navigator)) return 'unavailable';
+  if (!item.sourcePath) return 'unavailable';
+  if (getPlatform().kind === 'capacitor' && item.sourcePath.startsWith('content://')) {
+    try {
+      const { deviceScanner } = await import('../platform/capacitor/deviceScanner');
+      await deviceScanner.shareFile(item.sourcePath, draft.title || draft.filename, item.mime || 'application/octet-stream');
+      return 'shared';
+    } catch {
+      return 'unavailable';
+    }
+  }
+  if (typeof navigator === 'undefined' || !('share' in navigator)) return 'unavailable';
   try {
     const bytes = await getPlatform().filesystem.readUriBytes(item.sourcePath);
     const file = new File([new Uint8Array(bytes)], draft.filename, { type: item.mime || 'application/octet-stream' });
@@ -103,7 +113,7 @@ export async function shareItemFile(item: OgItem, draft: ShareDraft): Promise<Sh
   } catch {
     /* fall back to text below */
   }
-  return shareDraft(draft);
+  return 'unavailable';
 }
 
 export function downloadDraft(draft: ShareDraft): ShareResult {

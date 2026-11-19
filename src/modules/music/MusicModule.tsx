@@ -27,6 +27,8 @@ export interface MusicModuleProps {
   error?: string;
   onRetry?: () => void;
   onSelect?: (item: OgItem) => void;
+  initialItemId?: string | null;
+  onItemOpened?: () => void;
   onPlay?: (item: OgItem, queue?: OgItem[]) => void;
   onScanDevice?: () => Promise<number>;
   organizationStore?: StoreApi<MediaOrganizationState>;
@@ -34,7 +36,7 @@ export interface MusicModuleProps {
 }
 
 function visibleAudio(items: OgItem[]): OgItem[] {
-  return items.filter((item) => item.kind === 'audio' && !item.flags.hidden && !item.flags.vault);
+  return items.filter((item) => item.kind === 'audio' && !item.flags.hidden && !item.flags.vault && !item.collections.includes('OG Trash'));
 }
 
 function compareTracks(a: OgItem, b: OgItem, sort: MusicSort): number {
@@ -55,6 +57,8 @@ export function MusicModule({
   error,
   onRetry,
   onSelect,
+  initialItemId,
+  onItemOpened,
   onPlay,
   onScanDevice,
   organizationStore = useMediaOrganizationStore,
@@ -118,6 +122,14 @@ export function MusicModule({
     onSelect?.(item);
     setSelected(item);
   };
+  useEffect(() => {
+    if (!initialItemId) return;
+    const item = audio.find((candidate) => candidate.id === initialItemId);
+    if (!item) return;
+    onSelect?.(item);
+    setSelected(item);
+    onItemOpened?.();
+  }, [audio, initialItemId, onItemOpened, onSelect]);
   const clearFilters = () => {
     setQuery('');
     setGenre('');

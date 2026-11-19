@@ -2,6 +2,8 @@ import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import type { OgItem } from '../../types/OgItem';
 
 interface NativeDeviceScannerPlugin {
+  shareFile(options: { uri: string; title: string; mime: string }): Promise<void>;
+  openFile(options: { uri: string; mime: string }): Promise<void>;
   scanMedia(): Promise<{ items: OgItem[] }>;
   chooseDocumentFolder(): Promise<{ added: boolean }>;
   scanDocuments(): Promise<{ items: OgItem[] }>;
@@ -15,6 +17,8 @@ interface NativeDeviceScannerPlugin {
 }
 
 interface DeviceScannerPlugin {
+  shareFile(uri: string, title: string, mime: string): Promise<void>;
+  openFile(uri: string, mime: string): Promise<void>;
   scanMedia(): Promise<{ items: OgItem[] }>;
   chooseDocumentFolder(): Promise<{ added: boolean }>;
   scanDocuments(): Promise<{ items: OgItem[] }>;
@@ -72,6 +76,14 @@ export const deviceScanner: DeviceScannerPlugin = {
   },
   async requestMediaDelete(options) {
     return nativeDeviceScanner.requestMediaDelete(options);
+  },
+  async shareFile(uri: string, title: string, mime: string): Promise<void> {
+    if (!uri.startsWith('content://')) throw new Error('Android sharing requires a readable device file URI.');
+    await nativeDeviceScanner.shareFile({ uri, title, mime });
+  },
+  async openFile(uri: string, mime: string): Promise<void> {
+    if (!uri.startsWith('content://')) throw new Error('Opening a device file requires a readable content:// URI.');
+    await nativeDeviceScanner.openFile({ uri, mime });
   },
   onScanProgress(listener: (progress: { phase: string; count: number }) => void): () => void {
     let handle: PluginListenerHandle | null = null;

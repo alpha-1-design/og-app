@@ -7,6 +7,8 @@ import android.support.v4.media.MediaMetadataCompat;
 import android.support.v4.media.session.MediaSessionCompat;
 import android.support.v4.media.session.PlaybackStateCompat;
 
+import androidx.media3.common.Player;
+
 /**
  * Lock-screen, Bluetooth and notification transport controls backed by a
  * single MediaSessionCompat. The session is created by PlaybackService and its
@@ -17,6 +19,8 @@ public final class MediaSessionHolder {
     private static MediaSessionCompat session;
     private static String currentTitle = "";
     private static String currentArtist = "";
+    private static boolean shuffleEnabled;
+    private static int repeatMode = PlaybackStateCompat.REPEAT_MODE_NONE;
     private static Context appContext;
 
     private MediaSessionHolder() {}
@@ -46,12 +50,22 @@ public final class MediaSessionHolder {
 
                 @Override
                 public void onSkipToNext() {
-                    MediaPlaybackEventHub.publishAction("next");
+                    PlaybackService.command("next", 0);
                 }
 
                 @Override
                 public void onSkipToPrevious() {
-                    MediaPlaybackEventHub.publishAction("previous");
+                    PlaybackService.command("previous", 0);
+                }
+
+                @Override
+                public void onSetShuffleMode(int shuffleMode) {
+                    PlaybackService.command("setShuffle", shuffleMode == PlaybackStateCompat.SHUFFLE_MODE_NONE ? 0 : 1);
+                }
+
+                @Override
+                public void onSetRepeatMode(int repeatMode) {
+                    PlaybackService.command("setRepeat", repeatMode == PlaybackStateCompat.REPEAT_MODE_ONE ? 1 : repeatMode == PlaybackStateCompat.REPEAT_MODE_ALL || repeatMode == PlaybackStateCompat.REPEAT_MODE_GROUP ? 2 : 0);
                 }
 
                 @Override
@@ -75,6 +89,21 @@ public final class MediaSessionHolder {
         setMetadata(uri, 0);
     }
 
+    static void updateModes(boolean shuffle, int repeat) {
+        shuffleEnabled = shuffle;
+        repeatMode = repeat == Player.REPEAT_MODE_ONE ? PlaybackStateCompat.REPEAT_MODE_ONE
+            : repeat == Player.REPEAT_MODE_ALL ? PlaybackStateCompat.REPEAT_MODE_ALL : PlaybackStateCompat.REPEAT_MODE_NONE;
+        if (session == null || !session.isActive()) return;
+        PlaybackStateCompat state = session.getController().getPlaybackState();
+        if (state == null) return;
+        session.setPlaybackState(new PlaybackStateCompat.Builder()
+            .setState(state.getState(), state.getPosition(), state.getPlaybackSpeed())
+            .setActions(state.getActions())
+            .setShuffleMode(shuffleEnabled ? PlaybackStateCompat.SHUFFLE_MODE_ALL : PlaybackStateCompat.SHUFFLE_MODE_NONE)
+            .setRepeatMode(repeatMode)
+            .build());
+    }
+
     static void update(String title, long positionMs, long durationMs, boolean isPlaying) {
         if (title != null) currentTitle = title;
         if (appContext != null) NowPlayingWidgetProvider.refresh(appContext);
@@ -88,8 +117,12 @@ public final class MediaSessionHolder {
                 | PlaybackStateCompat.ACTION_PLAY_PAUSE
                 | PlaybackStateCompat.ACTION_SEEK_TO
                 | PlaybackStateCompat.ACTION_SKIP_TO_NEXT
-                | PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS)
+                | PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS
+                | PlaybackStateCompat.ACTION_SET_SHUFFLE_MODE
+                | PlaybackStateCompat.ACTION_SET_REPEAT_MODE)
             .setState(state, positionMs, isPlaying ? 1f : 0f)
+            .setShuffleMode(shuffleEnabled ? PlaybackStateCompat.SHUFFLE_MODE_ALL : PlaybackStateCompat.SHUFFLE_MODE_NONE)
+            .setRepeatMode(repeatMode)
             .build());
         setMetadata(null, durationMs);
     }

@@ -33,7 +33,7 @@ function fieldValue(item: OgItem, field: RuleCondition['field']): string {
     case 'name':
       return item.title;
     case 'path':
-      return item.sourcePath ?? '';
+      return [item.sourcePath ?? '', String(item.metadata.relativePath ?? ''), String(item.metadata.folderUri ?? '')].join(' ');
     case 'tag':
       return item.tags.join(' ');
     case 'extension':
@@ -99,7 +99,7 @@ export const DEFAULT_RULES: OrganizationRule[] = [
   {
     id: 'downloads-review',
     name: 'Downloads go to review, never auto-deleted',
-    when: [[{ field: 'path', op: 'contains', value: '/download' }]],
+    when: [[{ field: 'path', op: 'contains', value: 'download' }]],
     then: [{ type: 'review' }],
   },
 ];

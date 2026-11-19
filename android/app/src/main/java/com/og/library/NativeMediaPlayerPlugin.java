@@ -41,9 +41,15 @@ public class NativeMediaPlayerPlugin extends Plugin implements MediaPlaybackEven
         intent.putExtra(NativeMediaPlayerActivity.EXTRA_ARTIST, call.getData().optString("artist", ""));
         intent.putExtra(NativeMediaPlayerActivity.EXTRA_MIME, call.getData().optString("mime", ""));
         intent.putExtra(NativeMediaPlayerActivity.EXTRA_START_POSITION_MS, Math.max(0, call.getData().optLong("startPositionMs", 0)));
+        String queueToken = PlaybackService.stageQueue(call.getData().optString("queue", "[]"));
+        intent.putExtra(NativeMediaPlayerActivity.EXTRA_QUEUE_TOKEN, queueToken);
+        intent.putExtra(NativeMediaPlayerActivity.EXTRA_SHUFFLE, call.getData().optBoolean("shuffle", false));
+        intent.putExtra(NativeMediaPlayerActivity.EXTRA_REPEAT, call.getData().optString("repeat", "off"));
+        intent.putExtra(NativeMediaPlayerActivity.EXTRA_SPEED, (float) call.getData().optDouble("speed", 1));
         try {
             startActivityForResult(call, intent, "playerResult");
         } catch (RuntimeException exception) {
+            PlaybackService.discardStagedQueue(queueToken);
             playerActive = false;
             activeUri = null;
             MediaPlaybackEventHub.clearListener(this);
@@ -131,6 +137,47 @@ public class NativeMediaPlayerPlugin extends Plugin implements MediaPlaybackEven
     }
 
     @PluginMethod
+    public void setShuffle(PluginCall call) {
+        dispatch(call, "setShuffle", call.getBoolean("enabled", false) ? 1 : 0);
+    }
+
+    @PluginMethod
+    public void setRepeat(PluginCall call) {
+        String mode = call.getString("mode", "off");
+        double value = "one".equals(mode) ? 1 : "all".equals(mode) ? 2 : 0;
+        dispatch(call, "setRepeat", value);
+    }
+
+    @PluginMethod
+    public void setQueue(PluginCall call) {
+        if (!PlaybackService.updateQueue(call.getString("queue", "[]"))) {
+            call.reject("No active playback session.");
+            return;
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void next(PluginCall call) {
+        dispatch(call, "next", 0);
+    }
+
+    @PluginMethod
+    public void previous(PluginCall call) {
+        dispatch(call, "previous", 0);
+    }
+
+    @PluginMethod
+    public void skipTo(PluginCall call) {
+        Integer index = call.getInt("index");
+        if (index == null || index < 0) {
+            call.reject("A non-negative queue index is required.");
+            return;
+        }
+        dispatch(call, "skipTo", index);
+    }
+
+    @PluginMethod
     public void enterPictureInPicture(PluginCall call) {
         if (NativeMediaPlayerActivity.enterPictureInPicture()) {
             call.resolve();
@@ -154,6 +201,16 @@ public class NativeMediaPlayerPlugin extends Plugin implements MediaPlaybackEven
         JSObject result = new JSObject();
         result.put("tracks", tracks);
         call.resolve(result);
+    }
+
+    @PluginMethod
+    public void clearTrackOverride(PluginCall call) {
+        String type = call.getString("type");
+        if (type == null || !NativeMediaPlayerActivity.clearActiveTrackOverride(type)) {
+            call.reject("The selected track override could not be cleared.");
+            return;
+        }
+        call.resolve();
     }
 
     @PluginMethod

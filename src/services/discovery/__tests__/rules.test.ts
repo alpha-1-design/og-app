@@ -44,6 +44,12 @@ describe('matchesRule with document fields', () => {
     expect(matchesRule(item({ createdAt: Date.now() - 1000 }), recent)).toBe(true);
   });
 
+  it('matches Downloads using indexed relative-folder metadata without relying on opaque content URIs', () => {
+    const download = item({ sourcePath: 'content://provider/document/123', metadata: { relativePath: 'Download/Invoices' } });
+    expect(matchesRule(download, rule({ field: 'path', op: 'contains', value: 'download' }))).toBe(true);
+    expect(matchesRule(item(), rule({ field: 'path', op: 'contains', value: 'download' }))).toBe(false);
+  });
+
   it('ignores non-numeric values for threshold operators', () => {
     expect(matchesRule(item(), rule({ field: 'size', op: 'gt', value: 'lots' }))).toBe(false);
   });

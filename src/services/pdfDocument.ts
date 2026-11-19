@@ -60,12 +60,20 @@ export async function extractPageText(pdf: LoadedPdf, pageNumber: number): Promi
   return content.items.map((item) => ('str' in item ? item.str : '')).join(' ');
 }
 
-/** First page (1-based) whose text contains the query, or undefined. */
-export async function findInPdf(pdf: LoadedPdf, query: string): Promise<number | undefined> {
-  const needle = query.trim().toLowerCase();
-  if (!needle) return undefined;
-  for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
-    if ((await extractPageText(pdf, pageNumber)).toLowerCase().includes(needle)) return pageNumber;
+/** Finds a matching page from `fromPage`, wrapping once; page numbers are 1-based. */
+export async function findInPdf(
+  pdf: LoadedPdf,
+  query: string,
+  fromPage = 1,
+  direction: 1 | -1 = 1,
+): Promise<number | undefined> {
+  const needle = query.trim().toLocaleLowerCase();
+  if (!needle || !Number.isFinite(fromPage) || pdf.numPages < 1) return undefined;
+  const start = ((Math.trunc(fromPage) - 1) % pdf.numPages + pdf.numPages) % pdf.numPages;
+  for (let offset = 0; offset < pdf.numPages; offset += 1) {
+    const pageIndex = (start + direction * offset + pdf.numPages) % pdf.numPages;
+    const pageNumber = pageIndex + 1;
+    if ((await extractPageText(pdf, pageNumber)).toLocaleLowerCase().includes(needle)) return pageNumber;
   }
   return undefined;
 }

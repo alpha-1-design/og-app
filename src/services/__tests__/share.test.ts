@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { OgItem } from '../../types/OgItem';
-import { shareBlockReason, shareDraftFor, shareItem, shareTextFor } from '../share';
+import { shareBlockReason, shareDraftFor, shareItem, shareItemFile, shareTextFor } from '../share';
 
 function note(): OgItem {
   return {
@@ -52,6 +52,14 @@ describe('shareItem', () => {
   it('lets the sender exclude a note body from the preview', () => {
     expect(shareDraftFor(note(), false).text).toBe('Today');
     expect(shareDraftFor(note()).filename).toBe('Today.md');
+  });
+
+  it('does not silently downgrade failed actual-file sharing to sharing a path-free text draft', async () => {
+    vi.stubGlobal('navigator', { share: vi.fn().mockResolvedValue(undefined), canShare: vi.fn(() => false) });
+    const media = { ...note(), kind: 'image' as const, sourcePath: 'https://files.example/photo.jpg' };
+
+    await expect(shareItemFile(media, shareDraftFor(media))).resolves.toBe('unavailable');
+    expect(navigator.share).not.toHaveBeenCalled();
   });
 
   it('blocks vault items from the share sheet', async () => {

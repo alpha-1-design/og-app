@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronUp, Delete, Settings2 } from 'lucide-react';
 import { LETTER_ROWS, NUMBER_ROW, SYMBOL_ROWS, type KeyDef } from '../../modules/notes/keyboardLayout';
 import { WordPredictor, contextAt } from '../../modules/notes/prediction';
@@ -38,6 +38,8 @@ export function OnScreenKeyboard({
   const [shift, setShift] = useState<ShiftMode>('off');
   const [alternate, setAlternate] = useState<KeyDef | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const alternateTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const longPressed = useRef(false);
 
   const predictor = useMemo(() => {
     const trained = new WordPredictor();
@@ -77,12 +79,30 @@ export function OnScreenKeyboard({
         key={definition.label}
         type="button"
         aria-label={definition.label}
-        onClick={() => press(definition)}
-        onPointerDown={() => {
-          if (!definition.alternates) return;
-          window.setTimeout(() => setAlternate(definition), 320);
+        onClick={() => {
+          if (longPressed.current) {
+            longPressed.current = false;
+            return;
+          }
+          press(definition);
         }}
-        onPointerLeave={() => setAlternate(null)}
+        onPointerDown={() => {
+          longPressed.current = false;
+          if (!definition.alternates) return;
+          alternateTimer.current = window.setTimeout(() => {
+            longPressed.current = true;
+            setAlternate(definition);
+          }, 320);
+        }}
+        onPointerUp={() => {
+          if (alternateTimer.current) window.clearTimeout(alternateTimer.current);
+          alternateTimer.current = null;
+        }}
+        onPointerLeave={() => {
+          if (alternateTimer.current) window.clearTimeout(alternateTimer.current);
+          alternateTimer.current = null;
+          if (!longPressed.current) setAlternate(null);
+        }}
         className={`${widthClass} ${letterSize[keyboard.keySize]} m-0.5 flex items-center justify-center rounded-lg border border-[var(--og-border)] bg-[var(--og-surface)] font-medium text-[var(--og-text)] shadow-sm transition-transform active:scale-95`}
       >
         {definition.label === ' ' ? '' : definition.label}
@@ -125,6 +145,7 @@ export function OnScreenKeyboard({
               onClick={() => {
                 buzz();
                 onInsert(variant);
+                longPressed.current = false;
                 setAlternate(null);
               }}
               className="rounded-lg border border-[var(--og-accent)] bg-[var(--og-accent-soft)] px-3 py-1 text-sm text-[var(--accent-ink)]"

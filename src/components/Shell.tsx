@@ -99,7 +99,8 @@ export function Shell() {
   // while the overlay is open.
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
   const [navExpanded, setNavExpanded] = useState(false);
-  const navCollapsed = fullscreenOpen && !navExpanded;
+  const immersiveSection = currentModule === 'music' || currentModule === 'movies';
+  const navCollapsed = (fullscreenOpen || immersiveSection) && !navExpanded;
 
   useEffect(() => {
     const update = () => setFullscreenOpen(hasFullscreenOverlay(document));
@@ -115,8 +116,8 @@ export function Shell() {
   }, []);
 
   useEffect(() => {
-    if (!fullscreenOpen) setNavExpanded(false);
-  }, [fullscreenOpen]);
+    if (!fullscreenOpen && !immersiveSection) setNavExpanded(false);
+  }, [fullscreenOpen, immersiveSection]);
 
   const openProfile = useCallback(() => setProfileOpen(true), []);
   const openSettings = useCallback(() => {

@@ -18,6 +18,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.util.Log;
 import android.support.v4.media.session.MediaSessionCompat;
 
 import androidx.core.app.NotificationCompat;
@@ -26,6 +27,7 @@ import androidx.media.app.NotificationCompat.MediaStyle;
 import androidx.media3.common.C;
 import androidx.media3.common.Format;
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.Player;
 import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.Tracks;
@@ -33,6 +35,10 @@ import androidx.media3.exoplayer.ExoPlayer;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 /**
  * Owns the single ExoPlayer and MediaSession for OG playback. Keeping the
@@ -47,18 +53,27 @@ public class PlaybackService extends Service {
     static final String EXTRA_ARTIST = "og.playback.artist";
     static final String EXTRA_MIME = "og.playback.mime";
     static final String EXTRA_START_POSITION_MS = "og.playback.startPositionMs";
+    static final String EXTRA_QUEUE = "og.playback.queue";
+    static final String EXTRA_QUEUE_TOKEN = "og.playback.queueToken";
+    static final String EXTRA_ACTION_ARGUMENT = "og.playback.argument";
+    static final String EXTRA_SHUFFLE = "og.playback.shuffle";
+    static final String EXTRA_REPEAT = "og.playback.repeat";
+    static final String EXTRA_SPEED = "og.playback.speed";
 
     private static final String ACTION_PLAY = "play";
     private static final String ACTION_PAUSE = "pause";
     private static final String ACTION_NEXT = "next";
     private static final String ACTION_PREVIOUS = "previous";
     private static final String ACTION_STOP = "stop";
+    private static final String ACTION_SET_SHUFFLE = "setShuffle";
+    private static final String ACTION_SET_REPEAT = "setRepeat";
 
     private static final String CHANNEL_ID = "og-playback";
     private static final int NOTIFICATION_ID = 0x504C;
     private static final long END_STOP_DELAY_MS = 1500L;
 
     private static PlaybackService instance;
+    private static final ConcurrentHashMap<String, String> stagedQueues = new ConcurrentHashMap<>();
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final IBinder binder = new LocalBinder();
@@ -78,6 +93,10 @@ public class PlaybackService extends Service {
     private String currentMime = "";
     private long startPositionMs;
     private boolean ended;
+    private boolean pendingShuffle;
+    private int pendingRepeat = Player.REPEAT_MODE_OFF;
+    private String currentQueueJson = "[]";
+    private float currentSpeed = 1f;
 
     public final class LocalBinder extends Binder {
         PlaybackService getService() {
@@ -102,6 +121,16 @@ public class PlaybackService extends Service {
         player = new ExoPlayer.Builder(getApplicationContext()).build();
         playerListener = new Player.Listener() {
             @Override
+            public void onMediaMetadataChanged(MediaMetadata mediaMetadata) {
+                if (mediaMetadata.title != null) currentTitle = mediaMetadata.title.toString();
+                if (mediaMetadata.artist != null) currentArtist = mediaMetadata.artist.toString();
+                Uri uri = player.getCurrentMediaItem() != null && player.getCurrentMediaItem().localConfiguration != null
+                    ? player.getCurrentMediaItem().localConfiguration.uri : null;
+                if (uri != null) MediaSessionHolder.attach(getApplicationContext(), uri, currentTitle, currentArtist);
+                refreshSessionAndNotification();
+            }
+
+            @Override
             public void onPlaybackStateChanged(int playbackState) {
                 refreshSessionAndNotification();
                 if (playbackState == Player.STATE_ENDED) {
@@ -110,6 +139,22 @@ public class PlaybackService extends Service {
                 } else {
                     cancelStopIdle();
                 }
+            }
+
+            @Override
+            public void onMediaItemTransition(MediaItem mediaItem, int reason) {
+                if (mediaItem != null && mediaItem.localConfiguration != null) {
+                    currentUri = mediaItem.localConfiguration.uri.toString();
+                    MediaMetadata metadata = mediaItem.mediaMetadata;
+                    if (metadata.title != null) currentTitle = metadata.title.toString();
+                    if (metadata.artist != null) currentArtist = metadata.artist.toString();
+                    if (mediaItem.localConfiguration.mimeType != null) currentMime = mediaItem.localConfiguration.mimeType;
+                    startPositionMs = 0;
+                    MediaSessionHolder.attach(getApplicationContext(), mediaItem.localConfiguration.uri, currentTitle, currentArtist);
+                    MediaPlaybackEventHub.publishState(currentUri, player != null && player.isPlaying() ? "playing" : "paused");
+                }
+                MediaSessionHolder.updateModes(pendingShuffle, pendingRepeat);
+                refreshSessionAndNotification();
             }
 
             @Override
@@ -132,11 +177,14 @@ public class PlaybackService extends Service {
                 stop();
                 return START_NOT_STICKY;
             }
-            command(action, 0);
+            command(action, intent.getDoubleExtra(EXTRA_ACTION_ARGUMENT, 0));
             return START_STICKY;
         }
 
         String uriValue = intent.getStringExtra(EXTRA_URI);
+        String queueJson = intent.getStringExtra(EXTRA_QUEUE);
+        String stagedQueue = takeStagedQueue(intent.getStringExtra(EXTRA_QUEUE_TOKEN));
+        if (queueJson == null) queueJson = stagedQueue;
         if (uriValue == null || uriValue.isEmpty()) {
             stopSelf();
             return START_NOT_STICKY;
@@ -146,7 +194,11 @@ public class PlaybackService extends Service {
             intent.getStringExtra(EXTRA_TITLE),
             intent.getStringExtra(EXTRA_ARTIST),
             intent.getStringExtra(EXTRA_MIME),
-            Math.max(0, intent.getLongExtra(EXTRA_START_POSITION_MS, 0))
+            Math.max(0, intent.getLongExtra(EXTRA_START_POSITION_MS, 0)),
+            queueJson,
+            intent.getBooleanExtra(EXTRA_SHUFFLE, false),
+            intent.getStringExtra(EXTRA_REPEAT),
+            (float) intent.getDoubleExtra(EXTRA_SPEED, 1)
         );
         startForegroundWithNotification();
         return START_STICKY;
@@ -177,7 +229,8 @@ public class PlaybackService extends Service {
     }
 
     /** Opens a new item, or resumes the current one when the same URI is requested. */
-    private void open(String uriValue, String title, String artist, String mime, long startAt) {
+    private void open(String uriValue, String title, String artist, String mime, long startAt,
+                      String queueJson, boolean shuffle, String repeat, float speed) {
         Uri uri = Uri.parse(uriValue);
         boolean same = uriValue.equals(currentUri);
         currentUri = uriValue;
@@ -185,6 +238,11 @@ public class PlaybackService extends Service {
         currentArtist = artist == null ? "" : artist;
         currentMime = mime == null ? "" : mime;
         startPositionMs = startAt;
+        boolean queueChanged = !currentQueueJson.equals(queueJson == null ? "[]" : queueJson);
+        currentQueueJson = queueJson == null ? "[]" : queueJson;
+        pendingShuffle = shuffle;
+        pendingRepeat = "one".equals(repeat) ? Player.REPEAT_MODE_ONE : "all".equals(repeat) ? Player.REPEAT_MODE_ALL : Player.REPEAT_MODE_OFF;
+        currentSpeed = Math.max(0.25f, Math.min(4f, speed));
         cancelStopIdle();
         MediaSessionHolder.attach(getApplicationContext(), uri, currentTitle, currentArtist);
 
@@ -193,6 +251,11 @@ public class PlaybackService extends Service {
             ended = false;
         }
         if (same && player.getMediaItemCount() > 0 && !ended && startAt <= 0) {
+            if (queueChanged) applyQueue(currentQueueJson);
+            player.setShuffleModeEnabled(pendingShuffle);
+            player.setRepeatMode(pendingRepeat);
+            player.setPlaybackSpeed(currentSpeed);
+            syncModesToJs();
             requestAudioFocus();
             refreshSessionAndNotification();
             return;
@@ -201,12 +264,102 @@ public class PlaybackService extends Service {
         ended = false;
         player.stop();
         player.clearMediaItems();
-        player.setMediaItem(MediaItem.fromUri(uri));
-        if (startAt > 0) player.seekTo(startAt);
+        List<MediaItem> playlist = parseQueue(currentQueueJson, uriValue);
+        int startIndex = 0;
+        for (int index = 0; index < playlist.size(); index++) {
+            if (uriValue.equals(playlist.get(index).localConfiguration.uri.toString())) { startIndex = index; break; }
+        }
+        player.setMediaItems(playlist, startIndex, startAt);
+        player.setShuffleModeEnabled(pendingShuffle);
+        player.setRepeatMode(pendingRepeat);
+        player.setPlaybackSpeed(currentSpeed);
         requestAudioFocus();
         player.prepare();
         player.play();
         refreshSessionAndNotification();
+    }
+
+    static boolean updateQueue(String queueJson) {
+        PlaybackService service = instance;
+        if (service == null || service.player == null) return false;
+        service.handler.post(() -> service.applyQueue(queueJson));
+        return true;
+    }
+
+    private void applyQueue(String queueJson) {
+        if (player == null || currentUri == null) return;
+        try {
+            List<MediaItem> items = parseQueue(queueJson, currentUri);
+            int index = -1;
+            for (int itemIndex = 0; itemIndex < items.size(); itemIndex++) {
+                MediaItem item = items.get(itemIndex);
+                if (item.localConfiguration != null && currentUri.equals(item.localConfiguration.uri.toString())) {
+                    index = itemIndex;
+                    break;
+                }
+            }
+            long position = Math.max(0, player.getCurrentPosition());
+            if (index < 0) return;
+            currentQueueJson = queueJson == null ? "[]" : queueJson;
+            player.setMediaItems(items, index, position);
+            player.setShuffleModeEnabled(pendingShuffle);
+            player.setRepeatMode(pendingRepeat);
+            player.setPlaybackSpeed(currentSpeed);
+            player.prepare();
+            player.play();
+        } catch (RuntimeException exception) {
+            Log.w("OGPlayback", "Could not update playback queue", exception);
+        }
+    }
+
+    static String stageQueue(String queueJson) {
+        String token = UUID.randomUUID().toString();
+        stagedQueues.put(token, queueJson == null ? "[]" : queueJson);
+        return token;
+    }
+
+    static void discardStagedQueue(String token) {
+        if (token != null) stagedQueues.remove(token);
+    }
+
+    private static String takeStagedQueue(String token) {
+        String queue = token == null ? null : stagedQueues.remove(token);
+        return queue == null ? "[]" : queue;
+    }
+
+    private List<MediaItem> parseQueue(String queueJson, String fallbackUri) {
+        List<MediaItem> result = new ArrayList<>();
+        try {
+            JSONArray entries = new JSONArray(queueJson == null ? "[]" : queueJson);
+            for (int index = 0; index < entries.length(); index++) {
+                JSONObject entry = entries.optJSONObject(index);
+                if (entry == null) continue;
+                Uri itemUri = Uri.parse(entry.optString("uri", ""));
+                if (!"content".equals(itemUri.getScheme()) || itemUri.getAuthority() == null) continue;
+                MediaItem.Builder builder = new MediaItem.Builder().setUri(itemUri);
+                String mediaId = entry.optString("id", itemUri.toString());
+                String itemTitle = entry.optString("title", "");
+                String itemArtist = entry.optString("artist", "");
+                MediaItem.MediaMetadata.Builder metadata = new MediaItem.MediaMetadata.Builder();
+                if (!itemTitle.isEmpty()) metadata.setTitle(itemTitle);
+                if (!itemArtist.isEmpty()) metadata.setArtist(itemArtist);
+                builder.setMediaId(mediaId).setMediaMetadata(metadata.build());
+                String entryMime = entry.optString("mime", "");
+                if (!entryMime.isEmpty()) builder.setMimeType(entryMime);
+                result.add(builder.build());
+            }
+        } catch (Exception exception) {
+            Log.w("OGPlayback", "Could not parse playback queue; using current item only", exception);
+        }
+        boolean containsCurrent = false;
+        for (MediaItem item : result) {
+            if (item.localConfiguration != null && fallbackUri.equals(item.localConfiguration.uri.toString())) {
+                containsCurrent = true;
+                break;
+            }
+        }
+        if (!containsCurrent) result.add(0, MediaItem.fromUri(Uri.parse(fallbackUri)));
+        return result;
     }
 
     /** Rebuilds and replays the current item after a playback error. */
@@ -219,8 +372,16 @@ public class PlaybackService extends Service {
             svc.cancelStopIdle();
             svc.player.stop();
             svc.player.clearMediaItems();
-            svc.player.setMediaItem(MediaItem.fromUri(Uri.parse(svc.currentUri)));
-            if (svc.startPositionMs > 0) svc.player.seekTo(svc.startPositionMs);
+            List<MediaItem> playlist = svc.parseQueue(svc.currentQueueJson, svc.currentUri);
+            int startIndex = 0;
+            for (int index = 0; index < playlist.size(); index++) {
+                if (svc.currentUri.equals(playlist.get(index).localConfiguration.uri.toString())) { startIndex = index; break; }
+            }
+            svc.player.setMediaItems(playlist, startIndex, svc.startPositionMs);
+            svc.player.setShuffleModeEnabled(svc.pendingShuffle);
+            svc.player.setRepeatMode(svc.pendingRepeat);
+            svc.player.setPlaybackSpeed(svc.currentSpeed);
+            svc.syncModesToJs();
             svc.requestAudioFocus();
             svc.player.prepare();
             svc.player.play();
@@ -258,13 +419,62 @@ public class PlaybackService extends Service {
                         svc.player.seekTo((long) argument);
                         break;
                     case "setSpeed":
-                        svc.player.setPlaybackSpeed((float) argument);
+                        svc.currentSpeed = (float) argument;
+                        svc.player.setPlaybackSpeed(svc.currentSpeed);
+                        break;
+                    case ACTION_SET_SHUFFLE:
+                        svc.pendingShuffle = argument > 0;
+                        svc.player.setShuffleModeEnabled(svc.pendingShuffle);
+                        MediaSessionHolder.updateModes(svc.pendingShuffle, svc.pendingRepeat);
+                        MediaPlaybackEventHub.publishAction(svc.pendingShuffle ? "shuffle-on" : "shuffle-off");
+                        break;
+                    case ACTION_SET_REPEAT:
+                        int repeatMode = (int) argument;
+                        svc.pendingRepeat = repeatMode == 1 ? Player.REPEAT_MODE_ONE : repeatMode == 2 ? Player.REPEAT_MODE_ALL : Player.REPEAT_MODE_OFF;
+                        svc.player.setRepeatMode(svc.pendingRepeat);
+                        MediaSessionHolder.updateModes(svc.pendingShuffle, svc.pendingRepeat);
+                        MediaPlaybackEventHub.publishAction(repeatMode == 1 ? "repeat-one" : repeatMode == 2 ? "repeat-all" : "repeat-off");
+                        break;
+                    case "skipTo":
+                        int index = (int) argument;
+                        if (index >= 0 && index < svc.player.getMediaItemCount()) {
+                            svc.ended = false;
+                            svc.cancelStopIdle();
+                            svc.player.seekToDefaultPosition(index);
+                            svc.requestAudioFocus();
+                            svc.player.play();
+                        }
                         break;
                     case ACTION_NEXT:
-                        MediaPlaybackEventHub.publishAction("next");
+                        if (svc.pendingShuffle && svc.player.getMediaItemCount() > 1) {
+                            svc.player.seekToNextMediaItem();
+                            svc.player.play();
+                        } else if (svc.player.hasNextMediaItem()) {
+                            svc.player.seekToNextMediaItem();
+                            svc.player.play();
+                        } else if (svc.pendingRepeat == Player.REPEAT_MODE_ALL && svc.player.getMediaItemCount() > 0) {
+                            svc.player.seekToDefaultPosition(0);
+                            svc.player.play();
+                        } else {
+                            svc.player.pause();
+                        }
                         break;
                     case ACTION_PREVIOUS:
-                        MediaPlaybackEventHub.publishAction("previous");
+                        if (svc.player.getCurrentPosition() > 4000) {
+                            svc.player.seekTo(0);
+                        } else if (svc.pendingShuffle) {
+                            svc.player.seekToPreviousMediaItem();
+                        } else if (svc.player.hasPreviousMediaItem()) {
+                            svc.player.seekToPreviousMediaItem();
+                        } else if (svc.pendingRepeat == Player.REPEAT_MODE_ALL && svc.player.getMediaItemCount() > 0) {
+                            svc.player.seekToDefaultPosition(svc.player.getMediaItemCount() - 1);
+                        } else {
+                            svc.player.seekTo(0);
+                        }
+                        } else {
+                            svc.player.seekTo(0);
+                            svc.player.play();
+                        }
                         break;
                     case ACTION_STOP:
                         svc.stop();
@@ -290,8 +500,10 @@ public class PlaybackService extends Service {
                 String type = group.getType() == C.TRACK_TYPE_TEXT
                     || (format.sampleMimeType != null && format.sampleMimeType.startsWith("text/"))
                     ? "text"
-                    : "audio";
+                    : group.getType() == C.TRACK_TYPE_VIDEO ? "video" : "audio";
                 String label = format.language == null ? type : type + " · " + format.language;
+                if (format.width > 0 && format.height > 0) label += " · " + format.width + "×" + format.height;
+                if (format.bitrate > 0) label += " · " + (format.bitrate / 1000) + " kbps";
                 tracks.add(new String[]{
                     type,
                     String.valueOf(group.getMediaTrackGroup()),
@@ -302,6 +514,20 @@ public class PlaybackService extends Service {
             }
         }
         return tracks;
+    }
+
+    static boolean clearTrackOverride(String expectedType) {
+        PlaybackService svc = instance;
+        if (svc == null || svc.player == null || !("video".equals(expectedType) || "audio".equals(expectedType) || "text".equals(expectedType))) return false;
+        int trackType = "video".equals(expectedType)
+            ? C.TRACK_TYPE_VIDEO
+            : "audio".equals(expectedType) ? C.TRACK_TYPE_AUDIO : C.TRACK_TYPE_TEXT;
+        svc.player.setTrackSelectionParameters(
+            svc.player.getTrackSelectionParameters().buildUpon()
+                .clearOverridesOfType(trackType)
+                .build()
+        );
+        return true;
     }
 
     static boolean selectTrack(String expectedType, String mediaTrackGroupId, int trackIndex) {
@@ -315,7 +541,7 @@ public class PlaybackService extends Service {
                 String type = group.getType() == C.TRACK_TYPE_TEXT
                     || (format.sampleMimeType != null && format.sampleMimeType.startsWith("text/"))
                     ? "text"
-                    : "audio";
+                    : group.getType() == C.TRACK_TYPE_VIDEO ? "video" : "audio";
                 if (!type.equals(expectedType)) return false;
                 svc.player.setTrackSelectionParameters(
                     svc.player.getTrackSelectionParameters().buildUpon()
@@ -328,8 +554,15 @@ public class PlaybackService extends Service {
         return false;
     }
 
+    private void syncModesToJs() {
+        MediaSessionHolder.updateModes(pendingShuffle, pendingRepeat);
+        MediaPlaybackEventHub.publishAction(pendingShuffle ? "shuffle-on" : "shuffle-off");
+        MediaPlaybackEventHub.publishAction(pendingRepeat == Player.REPEAT_MODE_ONE ? "repeat-one" : pendingRepeat == Player.REPEAT_MODE_ALL ? "repeat-all" : "repeat-off");
+    }
+
     private void refreshSessionAndNotification() {
         if (player == null) return;
+        MediaSessionHolder.updateModes(pendingShuffle, pendingRepeat);
         MediaSessionHolder.update(
             currentTitle,
             Math.max(0, player.getCurrentPosition()),
@@ -480,13 +713,18 @@ public class PlaybackService extends Service {
         audioFocusRequested = false;
     }
 
-    static void start(Context context, Uri uri, String title, String artist, String mime, long startPositionMs) {
+    static void start(Context context, Uri uri, String title, String artist, String mime, long startPositionMs,
+                      String queueToken, boolean shuffle, String repeat, float speed) {
         Intent intent = new Intent(context, PlaybackService.class);
         intent.putExtra(EXTRA_URI, uri.toString());
         intent.putExtra(EXTRA_TITLE, title);
         intent.putExtra(EXTRA_ARTIST, artist);
         intent.putExtra(EXTRA_MIME, mime);
         intent.putExtra(EXTRA_START_POSITION_MS, Math.max(0, startPositionMs));
+        intent.putExtra(EXTRA_QUEUE_TOKEN, queueToken);
+        intent.putExtra(EXTRA_SHUFFLE, shuffle);
+        intent.putExtra(EXTRA_REPEAT, repeat == null ? "off" : repeat);
+        intent.putExtra(EXTRA_SPEED, speed);
         try {
             ContextCompat.startForegroundService(context, intent);
         } catch (RuntimeException exception) {
