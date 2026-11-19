@@ -94,14 +94,8 @@ public final class MediaSessionHolder {
         repeatMode = repeat == Player.REPEAT_MODE_ONE ? PlaybackStateCompat.REPEAT_MODE_ONE
             : repeat == Player.REPEAT_MODE_ALL ? PlaybackStateCompat.REPEAT_MODE_ALL : PlaybackStateCompat.REPEAT_MODE_NONE;
         if (session == null || !session.isActive()) return;
-        PlaybackStateCompat state = session.getController().getPlaybackState();
-        if (state == null) return;
-        session.setPlaybackState(new PlaybackStateCompat.Builder()
-            .setState(state.getState(), state.getPosition(), state.getPlaybackSpeed())
-            .setActions(state.getActions())
-            .setShuffleMode(shuffleEnabled ? PlaybackStateCompat.SHUFFLE_MODE_ALL : PlaybackStateCompat.SHUFFLE_MODE_NONE)
-            .setRepeatMode(repeatMode)
-            .build());
+        session.setShuffleMode(shuffleEnabled ? PlaybackStateCompat.SHUFFLE_MODE_ALL : PlaybackStateCompat.SHUFFLE_MODE_NONE);
+        session.setRepeatMode(repeatMode);
     }
 
     static void update(String title, long positionMs, long durationMs, boolean isPlaying) {
@@ -121,9 +115,9 @@ public final class MediaSessionHolder {
                 | PlaybackStateCompat.ACTION_SET_SHUFFLE_MODE
                 | PlaybackStateCompat.ACTION_SET_REPEAT_MODE)
             .setState(state, positionMs, isPlaying ? 1f : 0f)
-            .setShuffleMode(shuffleEnabled ? PlaybackStateCompat.SHUFFLE_MODE_ALL : PlaybackStateCompat.SHUFFLE_MODE_NONE)
-            .setRepeatMode(repeatMode)
             .build());
+        session.setShuffleMode(shuffleEnabled ? PlaybackStateCompat.SHUFFLE_MODE_ALL : PlaybackStateCompat.SHUFFLE_MODE_NONE);
+        session.setRepeatMode(repeatMode);
         setMetadata(null, durationMs);
     }
 

@@ -340,7 +340,7 @@ public class PlaybackService extends Service {
                 String mediaId = entry.optString("id", itemUri.toString());
                 String itemTitle = entry.optString("title", "");
                 String itemArtist = entry.optString("artist", "");
-                MediaItem.MediaMetadata.Builder metadata = new MediaItem.MediaMetadata.Builder();
+                MediaMetadata.Builder metadata = new MediaMetadata.Builder();
                 if (!itemTitle.isEmpty()) metadata.setTitle(itemTitle);
                 if (!itemArtist.isEmpty()) metadata.setArtist(itemArtist);
                 builder.setMediaId(mediaId).setMediaMetadata(metadata.build());

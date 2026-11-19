@@ -473,8 +473,8 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
 
         scroll.addView(content, new FrameLayout.LayoutParams(MATCH, WRAP));
         root.addView(scroll, new FrameLayout.LayoutParams(MATCH, MATCH));
-        scroll.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
-            int viewportHeight = bottom - top;
+        scroll.addOnLayoutChangeListener((view, left, scrollTop, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            int viewportHeight = bottom - scrollTop;
             ViewGroup.LayoutParams artworkParams = artworkFrame.getLayoutParams();
             if (artworkParams != null && viewportHeight > 0) {
                 int availableWidth = Math.max(0, right - left - dp(48));
