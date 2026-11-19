@@ -73,11 +73,6 @@ export function WaveformTimeline({
         className="pointer-events-none absolute inset-y-1 w-px bg-[var(--text)]/70"
         style={{ left: progress }}
       />
-      {estimated && (
-        <span className="pointer-events-none absolute right-2 top-1 rounded bg-[var(--surface-2)]/90 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.14em] text-[var(--muted)]">
-          preview
-        </span>
-      )}
     </div>
   );
 }

@@ -8,7 +8,6 @@ import { useAuthStore } from './store/useAuthStore';
 import { useLibraryStore } from './store/useLibraryStore';
 import { usePrivacyStore } from './store/usePrivacyStore';
 import { LockScreen } from './components/LockScreen';
-import { markLaunched } from './services/welcomeBackState';
 import { Onboarding } from './components/onboarding/Onboarding';
 import { Shell } from './components/Shell';
 import { useTheme } from './hooks/useTheme';
@@ -39,13 +38,6 @@ export default function App() {
     if (!privacyReady) return;
     void getPlatform().notifications.setLockScreenPrivate?.(privateNotifications).catch(() => undefined);
   }, [privateNotifications, privacyReady]);
-
-  useEffect(() => {
-    // The first successful onboarding/unlock marks this device as launched.
-    // The welcome-back greeting is gated on this flag, so the very first run
-    // (before any unlock) never shows it.
-    if (status === 'unlocked') markLaunched();
-  }, [status]);
 
   useEffect(() => {
     if (status !== 'unlocked') return;

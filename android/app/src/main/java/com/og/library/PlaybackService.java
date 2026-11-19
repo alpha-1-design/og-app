@@ -35,6 +35,7 @@ import androidx.media3.exoplayer.ExoPlayer;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import org.json.JSONArray;
@@ -71,12 +72,22 @@ public class PlaybackService extends Service {
     private static final String CHANNEL_ID = "og-playback";
     private static final int NOTIFICATION_ID = 0x504C;
     private static final long END_STOP_DELAY_MS = 1500L;
+    private static final long POSITION_INTERVAL_MS = 500L;
 
     private static PlaybackService instance;
     private static final ConcurrentHashMap<String, String> stagedQueues = new ConcurrentHashMap<>();
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final IBinder binder = new LocalBinder();
+
+    /** Feeds the React player while no Activity is bound (audio-only playback). */
+    private final Runnable positionPublisher = new Runnable() {
+        @Override
+        public void run() {
+            publishPosition();
+            handler.postDelayed(this, POSITION_INTERVAL_MS);
+        }
+    };
 
     private AudioManager audioManager;
     private AudioFocusRequest audioFocusRequest;
@@ -134,8 +145,11 @@ public class PlaybackService extends Service {
             public void onPlaybackStateChanged(int playbackState) {
                 refreshSessionAndNotification();
                 if (playbackState == Player.STATE_ENDED) {
+                    // Keep the session alive so play/next still work after the
+                    // last item instead of leaving a dead button behind.
                     ended = true;
-                    scheduleStopIdle();
+                    cancelStopIdle();
+                    if (currentUri != null) MediaPlaybackEventHub.publishState(currentUri, "ended");
                 } else {
                     cancelStopIdle();
                 }
@@ -160,9 +174,13 @@ public class PlaybackService extends Service {
             @Override
             public void onIsPlayingChanged(boolean isPlaying) {
                 refreshSessionAndNotification();
+                if (currentUri != null) {
+                    MediaPlaybackEventHub.publishState(currentUri, isPlaying ? "playing" : "paused");
+                }
             }
         };
         player.addListener(playerListener);
+        handler.post(positionPublisher);
     }
 
     @Override
@@ -402,6 +420,7 @@ public class PlaybackService extends Service {
                 switch (action) {
                     case ACTION_PLAY:
                         svc.requestAudioFocus();
+                        if (svc.player.getPlaybackState() == Player.STATE_ENDED) svc.player.seekToDefaultPosition();
                         svc.player.play();
                         break;
                     case ACTION_PAUSE:
@@ -412,6 +431,7 @@ public class PlaybackService extends Service {
                             svc.player.pause();
                         } else {
                             svc.requestAudioFocus();
+                            if (svc.player.getPlaybackState() == Player.STATE_ENDED) svc.player.seekToDefaultPosition();
                             svc.player.play();
                         }
                         break;
@@ -557,6 +577,17 @@ public class PlaybackService extends Service {
         MediaPlaybackEventHub.publishAction(pendingRepeat == Player.REPEAT_MODE_ONE ? "repeat-one" : pendingRepeat == Player.REPEAT_MODE_ALL ? "repeat-all" : "repeat-off");
     }
 
+    /** Streams position/duration to JS so the React player stays in sync. */
+    private void publishPosition() {
+        if (player == null || currentUri == null) return;
+        MediaPlaybackEventHub.publish(
+            currentUri,
+            Math.max(0, player.getCurrentPosition()),
+            Math.max(0, player.getDuration()),
+            player.isPlaying()
+        );
+    }
+
     private void refreshSessionAndNotification() {
         if (player == null) return;
         MediaSessionHolder.updateModes(pendingShuffle, pendingRepeat);
@@ -617,16 +648,23 @@ public class PlaybackService extends Service {
     }
 
     private Notification buildNotification() {
-        Intent open = new Intent(this, NativeMediaPlayerActivity.class);
-        if (currentUri != null) {
-            Uri uri = Uri.parse(currentUri);
-            open.setData(uri);
-            open.putExtra(NativeMediaPlayerActivity.EXTRA_TITLE, currentTitle);
-            open.putExtra(NativeMediaPlayerActivity.EXTRA_ARTIST, currentArtist);
-            open.putExtra(NativeMediaPlayerActivity.EXTRA_MIME, currentMime);
+        boolean audioOnly = currentMime != null && currentMime.toLowerCase(Locale.ROOT).startsWith("audio/");
+        Intent open;
+        if (audioOnly) {
+            // Songs belong to the in-app React player, never the native screen.
+            open = new Intent(this, MainActivity.class);
+        } else {
+            open = new Intent(this, NativeMediaPlayerActivity.class);
+            if (currentUri != null) {
+                Uri uri = Uri.parse(currentUri);
+                open.setData(uri);
+                open.putExtra(NativeMediaPlayerActivity.EXTRA_TITLE, currentTitle);
+                open.putExtra(NativeMediaPlayerActivity.EXTRA_ARTIST, currentArtist);
+                open.putExtra(NativeMediaPlayerActivity.EXTRA_MIME, currentMime);
+            }
+            open.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         }
-        open.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP
-            | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        open.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         int pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
         PendingIntent content = PendingIntent.getActivity(this, 0, open, pendingFlags);
 

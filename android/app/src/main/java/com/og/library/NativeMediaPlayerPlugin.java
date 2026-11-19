@@ -3,6 +3,8 @@ package com.og.library;
 import android.content.Intent;
 import android.net.Uri;
 
+import java.util.Locale;
+
 import androidx.activity.result.ActivityResult;
 
 import com.getcapacitor.JSArray;
@@ -28,6 +30,36 @@ public class NativeMediaPlayerPlugin extends Plugin implements MediaPlaybackEven
         }
         if (playerActive) {
             call.reject("The native media player is already open.");
+            return;
+        }
+
+        // Audio is owned by the React player surface; only the background
+        // service is started here. Launching NativeMediaPlayerActivity for a
+        // song put a second, unrelated player screen on top of it.
+        String mimeValue = call.getData().optString("mime", "");
+        boolean audioOnly = "audio".equals(call.getData().optString("mode", ""))
+            || mimeValue.toLowerCase(Locale.ROOT).startsWith("audio/");
+        if (audioOnly) {
+            MediaPlaybackEventHub.setListener(this);
+            String audioQueueToken = PlaybackService.stageQueue(call.getData().optString("queue", "[]"));
+            long audioStartPosition = Math.max(0, call.getData().optLong("startPositionMs", 0));
+            PlaybackService.start(
+                getContext(),
+                uri,
+                call.getData().optString("title", "Now playing"),
+                call.getData().optString("artist", ""),
+                mimeValue,
+                audioStartPosition,
+                audioQueueToken,
+                call.getData().optBoolean("shuffle", false),
+                call.getData().optString("repeat", "off"),
+                (float) call.getData().optDouble("speed", 1)
+            );
+            JSObject audioResponse = new JSObject();
+            audioResponse.put("uri", uriValue);
+            audioResponse.put("positionMs", audioStartPosition);
+            audioResponse.put("durationMs", 0);
+            call.resolve(audioResponse);
             return;
         }
 

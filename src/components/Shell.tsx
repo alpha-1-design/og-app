@@ -5,6 +5,7 @@ import { useOgStore, type Module } from '../store/useOgStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { notifyRootChanged, setRootBack } from '../services/backNavigation';
 import { useProfileStore } from '../store/useProfileStore';
+import { usePlayerStore } from '../store/usePlayerStore';
 import { ModuleView } from '../modules/ModuleView';
 import { PlayerSurface } from './player/PlayerSurface';
 import { StickyNotesPanel } from './notes/StickyNotesPanel';
@@ -101,6 +102,7 @@ export function Shell() {
   const [navExpanded, setNavExpanded] = useState(false);
   const immersiveSection = currentModule === 'music' || currentModule === 'movies';
   const navCollapsed = (fullscreenOpen || immersiveSection) && !navExpanded;
+  const hasMiniPlayer = usePlayerStore((state) => Boolean(state.current));
 
   useEffect(() => {
     const update = () => setFullscreenOpen(hasFullscreenOverlay(document));
@@ -208,15 +210,17 @@ export function Shell() {
             />
           </div>
         </main>
-        <PlayerSurface />
+        <PlayerSurface insetBottom={navCollapsed} />
         {navCollapsed ? (
+          // With the nav collapsed the mini player owns the bottom edge, so the
+          // restore bubble sits above it instead of on top of it.
           <button
             type="button"
             onClick={() => setNavExpanded(true)}
             aria-label="Show navigation"
             title="Show navigation"
             className="og-press fixed right-3 z-[60] grid size-12 place-items-center rounded-2xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] shadow-lg md:hidden"
-            style={{ bottom: 'calc(var(--safe-area-bottom) + 16px)' }}
+            style={{ bottom: hasMiniPlayer ? 'calc(var(--safe-area-bottom) + 84px)' : 'calc(var(--safe-area-bottom) + 16px)' }}
           >
             <Menu size={20} aria-hidden="true" />
           </button>

@@ -5,10 +5,11 @@ import { getPlatform } from '../../platform/runtime';
 import { deviceScanner } from '../../platform/capacitor/deviceScanner';
 import { mediaArtwork } from './metadata';
 import { generateCoverDataUrl } from '../../services/coverArt';
+import { rememberArtwork } from '../../services/artworkPersistence';
 
 interface MediaArtworkProps {
   item: OgItem;
-  shape?: 'square' | 'poster' | 'tile';
+  shape?: 'square' | 'poster' | 'tile' | 'banner';
 }
 
 const artworkCache = new Map<string, string | null>();
@@ -34,6 +35,7 @@ async function loadDeviceArtwork(item: OgItem): Promise<string | null> {
   const request = (isMedia ? deviceScanner.getArtwork(uri) : deviceScanner.getThumbnail(uri, item.mime ?? ''))
     .then((result) => {
       artworkCache.set(item.id, result);
+      if (result) rememberArtwork(item, result);
       return result;
     })
     .catch(() => {
@@ -56,6 +58,7 @@ function titleHue(title: string): number {
 export function MediaArtwork({ item, shape = 'square' }: MediaArtworkProps) {
   const declared = mediaArtwork(item);
   const isTile = shape === 'tile';
+  const isBanner = shape === 'banner';
   const [deviceArtwork, setDeviceArtwork] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const Icon = item.kind === 'video' ? Clapperboard : item.kind === 'image' ? ImageIcon : item.kind === 'document' ? FileText : Music2;
@@ -81,7 +84,7 @@ export function MediaArtwork({ item, shape = 'square' }: MediaArtworkProps) {
   return (
     <div
       className={`relative overflow-hidden rounded-lg bg-[var(--surface-2)] ${
-        isTile ? 'h-32 w-full' : shape === 'poster' ? 'aspect-[2/3]' : 'aspect-square'
+        isBanner ? 'aspect-[4/3]' : isTile ? 'h-32 w-full' : shape === 'poster' ? 'aspect-[2/3]' : 'aspect-square'
       }`}
     >
       {artwork && !failed ? (
@@ -91,7 +94,7 @@ export function MediaArtwork({ item, shape = 'square' }: MediaArtworkProps) {
           aria-hidden="true"
           loading="lazy"
           onError={() => setFailed(true)}
-          className={`h-full w-full ${isTile && item.kind === 'document' ? 'object-contain' : 'object-cover'}`}
+          className={`h-full w-full ${isBanner || (isTile && item.kind === 'document') ? 'object-contain' : 'object-cover'}`}
         />
       ) : (
         <div
@@ -101,7 +104,7 @@ export function MediaArtwork({ item, shape = 'square' }: MediaArtworkProps) {
             background: `linear-gradient(150deg, hsl(${hue} 30% 34%), hsl(${(hue + 24) % 360} 34% 18%))`,
           }}
         >
-          <Icon size={shape === 'poster' ? 32 : 24} strokeWidth={1.5} className="text-white/75" />
+          <Icon size={isBanner ? 40 : shape === 'poster' ? 32 : 24} strokeWidth={1.5} className="text-white/75" />
         </div>
       )}
     </div>

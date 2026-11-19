@@ -41,9 +41,9 @@ function formatClock(ms: number): string {
   return `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, '0')}`;
 }
 
-export function PlayerSurface() {
+/** `insetBottom` keeps the mini bar clear of the gesture bar when no nav sits below it. */
+export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }) {
   const current = usePlayerStore((state) => state.current);
-  const hasCurrent = Boolean(current);
   const isPlaying = usePlayerStore((state) => state.isPlaying);
   const positionMs = usePlayerStore((state) => state.positionMs);
   const durationMs = usePlayerStore((state) => state.durationMs);
@@ -109,14 +109,6 @@ export function PlayerSurface() {
   const [queueOpen, setQueueOpen] = useState(false);
   const [drag, setDrag] = useState<{ x: number; y: number; active: boolean }>({ x: 0, y: 0, active: false });
   const dragStart = useState(() => ({ x: 0, y: 0 }))[0];
-
-  // A paused mini-player that never leaves gets in the way of navigation.
-  // Give the user a short window to resume, then clear it entirely.
-  useEffect(() => {
-    if (!hasCurrent || isPlaying || expanded) return;
-    const timer = window.setTimeout(() => usePlayerStore.getState().close(), 6000);
-    return () => window.clearTimeout(timer);
-  }, [hasCurrent, isPlaying, expanded]);
 
   useEffect(() => {
     if (!sleepAt) return;
@@ -199,7 +191,10 @@ export function PlayerSurface() {
 
   return (
     <>
-      <div className="relative z-30 shrink-0 px-3 pb-1.5">
+      <div
+        className={`relative z-30 shrink-0 px-3 ${insetBottom ? '' : 'pb-1.5'}`}
+        style={insetBottom ? { paddingBottom: 'calc(var(--safe-area-bottom) + 10px)' } : undefined}
+      >
         <div className="relative flex items-center gap-3 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 shadow-[0_10px_28px_-18px_rgba(0,0,0,0.45)]">
           <span aria-hidden="true" className="absolute inset-x-0 top-0 h-0.5 bg-[var(--surface-2)]">
             <span className="block h-full bg-[var(--accent)] transition-[width] duration-300 ease-out" style={{ width: `${progress}%` }} />

@@ -40,6 +40,8 @@ interface NativeMediaPlayerPlugin {
     shuffle?: boolean;
     repeat?: 'off' | 'all' | 'one';
     speed?: number;
+    /** Audio stays in the React player; video opens the native screen. */
+    mode?: 'audio' | 'video';
   }): Promise<MediaPlaybackResult>;
   toggle(): Promise<void>;
   play(): Promise<void>;
@@ -98,6 +100,7 @@ export const mediaPlayer = {
     return nativeMediaPlayer.open({
       uri,
       title: options.title?.trim() || 'Now playing',
+      mode: mime?.toLowerCase().startsWith('audio/') ? 'audio' : 'video',
       startPositionMs: Math.max(0, options.startPositionMs ?? 0),
       ...(artist ? { artist } : {}),
       ...(mime ? { mime } : {}),

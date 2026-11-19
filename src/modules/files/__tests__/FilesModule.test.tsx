@@ -96,7 +96,7 @@ describe('FilesModule', () => {
     expect(container.querySelector<HTMLButtonElement>('button[aria-label="List view"]')?.getAttribute('aria-pressed')).toBe('true');
     act(() => container.querySelector<HTMLButtonElement>('button[aria-label="Holiday photo, Photo"]')?.click());
     expect(container.querySelector('[aria-label="File details"]')?.textContent).toContain('image/jpeg');
-    expect(container.querySelector('[role="dialog"]')?.textContent).toContain('summer');
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('summer');
   });
 
   it('filters by indexed device folder and external media volume and sorts photos by name', () => {
@@ -105,6 +105,7 @@ describe('FilesModule', () => {
       item('a-photo.jpg', 'image', { metadata: { relativePath: 'Pictures/Trips', volume: 'ABCD-1234' } }),
     ]);
 
+    act(() => container.querySelector<HTMLButtonElement>('button[aria-label="More file options"]')?.click());
     expect(container.querySelector('[aria-label="Filter by device folder"]')).not.toBeNull();
     expect(container.querySelector('[aria-label="Filter by storage location"]')).not.toBeNull();
     act(() => [...container.querySelectorAll('button')].find((button) => button.textContent === 'Photos')?.click());
@@ -131,6 +132,7 @@ describe('FilesModule', () => {
     mount([report]);
     act(() => container.querySelector<HTMLButtonElement>('button[aria-label="report.pdf, Document"]')?.click());
     act(() => [...container.querySelectorAll('button')].find((button) => button.textContent?.includes('Move to OG Trash'))?.click());
+    act(() => [...container.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Move to trash')?.click());
     expect(upsert).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'report.pdf', collections: ['OG Trash'] }));
     const trashed = useLibraryStore.getState().items[0];
     const restored = await import('../../../services/trash').then(({ restoreFromOgTrash }) => restoreFromOgTrash(trashed));
@@ -149,7 +151,7 @@ describe('FilesModule', () => {
     expect(onScanDevice).toHaveBeenCalledOnce();
     expect(container.textContent).toContain('Scanning device files…');
     await act(async () => finishScan(4));
-    expect(container.textContent).toContain('Found 4 device files.');
+    expect(container.textContent).not.toContain('Scanning device files…');
 
     const deniedScan = vi.fn(async () => { throw new Error('Media permission denied'); });
     await act(async () => root.render(<FilesModule items={[]} onScanDevice={deniedScan} />));
@@ -235,7 +237,7 @@ describe('FilesModule', () => {
     const checkbox = container.querySelector<HTMLInputElement>('input[type="checkbox"][aria-label="Select photo-a.jpg for removal"]')!;
     act(() => checkbox.click());
     act(() => [...container.querySelectorAll('button')].find((button) => button.textContent === 'Review removal')?.click());
-    expect(container.querySelector('[role="dialog"]')?.textContent).toContain('Nothing is removed unless you approve the system prompt.');
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Nothing is removed unless you approve the system prompt.');
 
     await act(async () => {
       [...container.querySelectorAll('button')].find((button) => button.textContent === 'Continue to Android confirmation')?.click();

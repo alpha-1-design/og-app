@@ -80,6 +80,16 @@ public class DeviceScannerPlugin extends Plugin {
         thread.setDaemon(true);
         return thread;
     });
+    /**
+     * Artwork and thumbnails decode on their own pool. Sharing the scanner's
+     * single thread meant every cover request queued behind the launch scan,
+     * so the library showed generated placeholders for seconds.
+     */
+    private final ExecutorService artwork = Executors.newFixedThreadPool(2, r -> {
+        Thread thread = new Thread(r, "og-artwork");
+        thread.setDaemon(true);
+        return thread;
+    });
     private static final int PROGRESS_STEP = 40;
     private String pendingDeleteCallbackId;
     private List<String> pendingDeleteIds = Collections.emptyList();
@@ -154,7 +164,7 @@ public class DeviceScannerPlugin extends Plugin {
             call.reject("Artwork requires a readable content:// media URI.");
             return;
         }
-        scanner.execute(() -> {
+        artwork.execute(() -> {
             String dataUrl = null;
             MediaMetadataRetriever retriever = new MediaMetadataRetriever();
             try {
@@ -204,12 +214,18 @@ public class DeviceScannerPlugin extends Plugin {
             call.reject("A thumbnail needs a file URI.");
             return;
         }
-        scanner.execute(() -> {
+        // The grid asks for small thumbnails; the full-screen photo viewer
+        // asks for a larger decode so the picture is sharp on a phone screen.
+        Integer requestedMax = call.getInt("maxPx");
+        final int maxPx = requestedMax == null
+            ? ARTWORK_MAX_PX
+            : Math.max(256, Math.min(2048, requestedMax));
+        artwork.execute(() -> {
             Bitmap bitmap = null;
             String normalized = mime == null ? "" : mime.toLowerCase(Locale.ROOT);
             try {
                 if (normalized.startsWith("image/")) {
-                    bitmap = decodeSampledImage(uri);
+                    bitmap = decodeSampledImage(uri, maxPx);
                 } else if (normalized.startsWith("application/pdf")
                     || uri.toString().toLowerCase(Locale.ROOT).endsWith(".pdf")) {
                     bitmap = renderPdfFirstPage(uri);
@@ -231,9 +247,9 @@ public class DeviceScannerPlugin extends Plugin {
 
             String dataUrl = null;
             if (bitmap != null) {
-                Bitmap scaled = scaleToFit(bitmap, ARTWORK_MAX_PX);
+                Bitmap scaled = scaleToFit(bitmap, maxPx);
                 ByteArrayOutputStream output = new ByteArrayOutputStream();
-                scaled.compress(Bitmap.CompressFormat.JPEG, 84, output);
+                scaled.compress(Bitmap.CompressFormat.JPEG, 88, output);
                 dataUrl = "data:image/jpeg;base64," + Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP);
                 if (scaled != bitmap) scaled.recycle();
                 bitmap.recycle();
@@ -247,7 +263,7 @@ public class DeviceScannerPlugin extends Plugin {
         });
     }
 
-    private Bitmap decodeSampledImage(Uri uri) throws IOException {
+    private Bitmap decodeSampledImage(Uri uri, int targetMaxPx) throws IOException {
         BitmapFactory.Options bounds = new BitmapFactory.Options();
         bounds.inJustDecodeBounds = true;
         try (InputStream input = getContext().getContentResolver().openInputStream(uri)) {
@@ -255,7 +271,7 @@ public class DeviceScannerPlugin extends Plugin {
         }
         int sample = 1;
         while (bounds.outWidth > 0 && bounds.outHeight > 0
-            && Math.max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= ARTWORK_MAX_PX) {
+            && Math.max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= targetMaxPx) {
             sample *= 2;
         }
         BitmapFactory.Options options = new BitmapFactory.Options();

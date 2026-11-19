@@ -27,6 +27,11 @@ interface AuthState {
   /** ms remaining before another passphrase attempt is accepted (0 = allowed). */
   passphraseRetryAfterMs: number;
   setCredentials: (password: string) => Promise<void>;
+  /**
+   * Finishes first-run setup. Biometric enrolment happens *before* the session
+   * opens so the prompt is not cut short by Onboarding unmounting.
+   */
+  completeSetup: (password: string, enableBiometrics: boolean) => Promise<{ ok: boolean; biometricsEnabled: boolean }>;
   unlockWithPassword: (password: string) => Promise<boolean>;
   unlockWithBiometrics: () => Promise<boolean>;
   refreshBiometricAvailability: () => Promise<boolean>;
@@ -60,6 +65,36 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
       biometricEnabled: false,
       passphraseRetryAfterMs: 0,
     });
+  },
+
+  completeSetup: async (password, enableBiometrics) => {
+    let biometricsEnabled = false;
+    if (enableBiometrics) {
+      const available = await platformAdapters.biometrics.isAvailable().catch(() => false);
+      set({ biometricAvailable: available, biometricChecked: true });
+      if (!available) return { ok: false, biometricsEnabled: false };
+      // Confirm the sensor while onboarding is still on screen. Doing this
+      // after the library opens unmounted the prompt and dropped the user into
+      // the app without the unlock they asked for.
+      const confirmed = await platformAdapters.biometrics.authenticate('Confirm it is you');
+      if (!confirmed) return { ok: false, biometricsEnabled: false };
+      biometricsEnabled = true;
+    }
+
+    const { record, key } = await createAuthRecord(password, platformAdapters.crypto);
+    saveAuthRecord(record);
+    sessionKey = key;
+    clearPassphraseThrottle();
+    setBiometricUnlockEnabled(biometricsEnabled);
+    set({
+      status: 'unlocked',
+      hasCredentials: true,
+      failedUnlockAttempts: 0,
+      biometricEnabled: biometricsEnabled,
+      biometricChecked: true,
+      passphraseRetryAfterMs: 0,
+    });
+    return { ok: true, biometricsEnabled };
   },
 
   unlockWithPassword: async (password) => {

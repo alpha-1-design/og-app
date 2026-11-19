@@ -20,8 +20,7 @@ function passphraseIssue(passphrase: string, confirmation: string): string | nul
 }
 
 export function Onboarding() {
-  const setCredentials = useAuthStore((state) => state.setCredentials);
-  const setBiometricEnabled = useAuthStore((state) => state.setBiometricEnabled);
+  const completeSetup = useAuthStore((state) => state.completeSetup);
   const refreshBiometricAvailability = useAuthStore((state) => state.refreshBiometricAvailability);
   const biometricAvailable = useAuthStore((state) => state.biometricAvailable);
   const [step, setStep] = useState<Step>('welcome');
@@ -40,8 +39,13 @@ export function Onboarding() {
     setBusy(true);
     setError(null);
     try {
-      await setCredentials(passphrase);
-      if (enableBiometrics) await setBiometricEnabled(true);
+      const result = await completeSetup(passphrase, enableBiometrics);
+      if (!result.ok) {
+        // The library has not been created yet, so setup can stay on this step
+        // until the fingerprint prompt completes or the user skips it.
+        setError('Fingerprint unlock was not confirmed. Try again, or continue without it.');
+        setBusy(false);
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
       setBusy(false);

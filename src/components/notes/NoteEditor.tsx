@@ -70,6 +70,7 @@ import { normalizeAttachments, type Attachment } from '../../modules/notes/attac
 import { NOTE_THEMES, noteTheme, noteThemeStyle } from '../../modules/notes/noteThemes';
 import { NoteAttachments } from './NoteAttachments';
 import { IconButton } from './IconButton';
+import { Popover } from '../ui/Popover';
 import { SlashMenu } from './SlashMenu';
 import { TagChip } from './TagChip';
 
@@ -217,6 +218,8 @@ export function NoteEditor({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const caretRef = useRef(text.length);
   const findRef = useRef<HTMLInputElement>(null);
+  const paletteRef = useRef<HTMLSpanElement>(null);
+  const menuRef = useRef<HTMLSpanElement>(null);
   const textRef = useRef(text);
   const positionsRef = useRef<number[]>([]);
   textRef.current = text;
@@ -672,17 +675,15 @@ return (
                 onClick={() => setSketchOpen(true)}
               />
             )}
-            <div className="relative">
+            <span ref={paletteRef} className="inline-flex flex-none">
               <IconButton label="Note background" icon={<Palette size={16} />} onClick={() => setThemeOpen((open) => !open)} active={themeOpen} toggle />
-              {themeOpen && (
-                <>
-                  <button
-                    type="button"
-                    aria-label="Close backgrounds"
-                    className="fixed inset-0 z-10 cursor-default"
-                    onClick={() => setThemeOpen(false)}
-                  />
-                  <div className="og-pop absolute right-0 z-20 mt-1 w-44 overflow-hidden rounded-[var(--r-md)] border border-[var(--og-border)] bg-[var(--og-surface)] py-1 shadow-[var(--og-shadow)]">
+            </span>
+            <Popover
+              anchor={paletteRef}
+              open={themeOpen}
+              onClose={() => setThemeOpen(false)}
+              className="og-pop w-44 overflow-hidden rounded-[var(--r-md)] border border-[var(--og-border)] bg-[var(--og-surface)] py-1 shadow-[var(--og-shadow)]"
+            >
                     {NOTE_THEMES.map((option) => (
                       <button
                         key={option.id}
@@ -701,21 +702,22 @@ return (
                         {option.label}
                       </button>
                     ))}
-                  </div>
-                </>
-              )}
-            </div>
-            <div className="relative">
-              <IconButton label="More actions" icon={<MoreVertical size={17} />} onClick={() => setMenuOpen((open) => !open)} />
-              {menuOpen && (
-                <>
-                  <button
-                    type="button"
-                    aria-label="Close menu"
-                    className="fixed inset-0 z-10 cursor-default"
-                    onClick={() => setMenuOpen(false)}
-                  />
-                  <div className="og-pop absolute right-0 z-20 mt-1 w-48 overflow-hidden rounded-[var(--r-md)] border border-[var(--og-border)] bg-[var(--og-surface)] py-1 shadow-[var(--og-shadow)]">
+            </Popover>
+            <span ref={menuRef} className="inline-flex flex-none">
+              <IconButton
+                label="More actions"
+                icon={<MoreVertical size={17} />}
+                active={menuOpen}
+                toggle
+                onClick={() => setMenuOpen((open) => !open)}
+              />
+            </span>
+            <Popover
+              anchor={menuRef}
+              open={menuOpen}
+              onClose={() => setMenuOpen(false)}
+              className="og-pop w-48 overflow-hidden rounded-[var(--r-md)] border border-[var(--og-border)] bg-[var(--og-surface)] py-1 shadow-[var(--og-shadow)]"
+            >
                     {compact && (
                       <>
                         <button type="button" className="menu-item" onClick={() => { setMenuOpen(false); onToggleFocus(); }}>
@@ -764,18 +766,14 @@ return (
                     <button type="button" className="menu-item text-[var(--og-danger)]" onClick={() => { setMenuOpen(false); onDelete(); }}>
                       <Trash2 size={14} /> Delete note
                     </button>
-                  </div>
-                </>
-              )}
-              {reminderOpen && (
-                <>
-                  <button
-                    type="button"
-                    aria-label="Close reminder"
-                    className="fixed inset-0 z-10 cursor-default"
-                    onClick={() => setReminderOpen(false)}
-                  />
-                  <div className="og-pop absolute right-0 z-20 mt-1 w-72 rounded-[var(--r-md)] border border-[var(--og-border)] bg-[var(--og-surface)] p-2 shadow-[var(--og-shadow)]">
+            </Popover>
+            <Popover
+              anchor={menuRef}
+              open={reminderOpen}
+              onClose={() => setReminderOpen(false)}
+              role="dialog"
+              className="og-pop w-72 rounded-[var(--r-md)] border border-[var(--og-border)] bg-[var(--og-surface)] p-2 shadow-[var(--og-shadow)]"
+            >
                     <label className="mb-2 flex flex-col gap-1 font-mono text-[10px] uppercase tracking-wide text-[var(--og-muted-2)]">
                       Reminder time
                       <input
@@ -813,10 +811,7 @@ return (
                     <p className="mt-1.5 text-[10px] text-[var(--og-muted-2)]">
                       Rings on this device, even when OG is closed.
                     </p>
-                  </div>
-                </>
-              )}
-            </div>
+            </Popover>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
@@ -851,15 +846,6 @@ return (
             </datalist>
           </div>
         </header>
-      )}
-
-      <NoteAttachments
-        attachments={normalizeAttachments(item.metadata.attachments)}
-        onChange={onChangeAttachments}
-      />
-
-      {!sketchOpen && drawing.length > 0 && (
-        <SketchPreview strokes={drawing} onEdit={() => setSketchOpen(true)} />
       )}
 
       {findOpen && (
@@ -956,6 +942,17 @@ return (
               </ul>
             </section>
           )}
+
+          {/* Attachments and the sketch live inside the scrolling body. Kept
+              above it they ate the whole phone viewport and left no room to
+              write text. */}
+          {!sketchOpen && drawing.length > 0 && (
+            <SketchPreview strokes={drawing} onEdit={() => setSketchOpen(true)} />
+          )}
+          <NoteAttachments
+            attachments={normalizeAttachments(item.metadata.attachments)}
+            onChange={onChangeAttachments}
+          />
         </div>
         {slash && mode === 'write' && (
           <div className="absolute left-5 top-3 z-20 w-72">

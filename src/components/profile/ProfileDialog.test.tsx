@@ -28,7 +28,7 @@ describe('ProfileDialog', () => {
       />,
     );
 
-    changeInput(root.querySelector<HTMLInputElement>('input'), 'Riley');
+    changeInput(document.querySelector<HTMLInputElement>('input'), 'Riley');
     click(findButton(root, 'Choose Moss avatar'));
     await act(async () => {
       click(findButton(root, 'Save profile'));

@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Eye, EyeOff, Fingerprint, Lock } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
-import { useProfileStore } from '../store/useProfileStore';
-import { WelcomeBack } from './WelcomeBack';
 
 export function LockScreen() {
   const [password, setPassword] = useState('');
@@ -19,8 +17,6 @@ export function LockScreen() {
   const refreshBiometricAvailability = useAuthStore((s) => s.refreshBiometricAvailability);
   const retryAfterMs = useAuthStore((s) => s.passphraseRetryAfterMs);
   const refreshUnlockThrottle = useAuthStore((s) => s.refreshUnlockThrottle);
-  const displayName = useProfileStore((s) => s.profile.displayName);
-  const loadProfile = useProfileStore((s) => s.load);
   const inputRef = useRef<HTMLInputElement>(null);
   const biometricAttempted = useRef(false);
 
@@ -41,12 +37,6 @@ export function LockScreen() {
   // Busy/throttled must look inactive. An empty field stays unsubmittable, but
   // should not drain the button's contrast — it reads as the primary action.
   const inactive = busy || throttled;
-
-  // Best-effort: load the saved display name so the returning-user greeting can
-  // address them. The greeting falls back to no name if this is unavailable.
-  useEffect(() => {
-    void loadProfile().catch(() => undefined);
-  }, [loadProfile]);
 
   const tryBiometrics = async () => {
     setError('');
@@ -100,11 +90,6 @@ export function LockScreen() {
             ? 'Enter your passphrase to continue.'
             : 'This passphrase opens OG. It never leaves your phone.'}
         </p>
-
-        {/* The returning-launch greeting lives here as the single, time-aware
-            line. The heading above is a neutral lock status so we never stack
-            two greetings. The very first run shows onboarding, not this screen. */}
-        {hasCredentials && <WelcomeBack displayName={displayName} />}
 
         <form onSubmit={submit} className="mt-6 space-y-3">
           <div className="relative">

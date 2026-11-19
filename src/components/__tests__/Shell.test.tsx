@@ -58,8 +58,8 @@ describe('Shell', () => {
     const profileButton = host.querySelector<HTMLButtonElement>('button[aria-label="Open profile"]');
     expect(profileButton).not.toBeNull();
     act(() => profileButton?.click());
-    expect(host.querySelector('[role="dialog"]')).not.toBeNull();
-    const logoutButton = host.querySelector<HTMLButtonElement>('button[aria-label="Log out"]');
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    const logoutButton = document.querySelector<HTMLButtonElement>('button[aria-label="Log out"]');
     expect(logoutButton).not.toBeNull();
     act(() => logoutButton?.click());
     expect(logout).toHaveBeenCalledOnce();
@@ -68,9 +68,9 @@ describe('Shell', () => {
   it('opens Settings from the profile menu without adding a sixth tab', () => {
     act(() => root.render(<Shell />));
     act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Open profile"]')?.click());
-    const settingsButton = [...host.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.includes('Settings'));
+    const settingsButton = [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.includes('Settings'));
     act(() => settingsButton?.click());
-    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(host.querySelector('header h1')?.textContent).toBe('Settings');
   });
 

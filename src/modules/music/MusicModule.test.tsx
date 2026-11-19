@@ -59,7 +59,7 @@ describe('MusicModule', () => {
 
     click(findButton(root, 'View details for Blue in Green'));
     expect(onSelect).toHaveBeenCalledWith(item);
-    expect(root.querySelector('[role="dialog"]')?.getAttribute('aria-labelledby')).toBe('media-detail-title');
+    expect(document.querySelector('[role="dialog"]')?.getAttribute('aria-labelledby')).toBe('media-detail-title');
     click(findButton(root, 'Play'));
     expect(onPlay).toHaveBeenCalledWith(item, [item]);
   });
@@ -118,8 +118,8 @@ describe('MusicModule', () => {
     expect(findButton(root, 'Playback unavailable for Unknown recording')?.disabled).toBe(true);
 
     click(findButton(root, 'Manage'));
-    changeInput(root.querySelector('#organization-name'), 'Night listening');
-    changeSelect(root.querySelector('#organization-kind'), 'category');
+    changeInput(document.querySelector("#organization-name"), 'Night listening');
+    changeSelect(document.querySelector("#organization-kind"), 'category');
     await act(async () => {
       click(findButton(root, 'Create category'));
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -127,7 +127,7 @@ describe('MusicModule', () => {
     expect(findButton(root, 'Filter to category Night listening')).not.toBeNull();
     click(findButton(root, 'Close organization manager'));
     click(findButton(root, 'View details for Unknown recording'));
-    const checkbox = root.querySelector<HTMLInputElement>('[role="dialog"] input[type="checkbox"]');
+    const checkbox = document.querySelector<HTMLInputElement>('[role="dialog"] input[type="checkbox"]');
     expect(checkbox).not.toBeNull();
     await act(async () => {
       checkbox!.click();

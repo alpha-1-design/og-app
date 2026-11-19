@@ -48,3 +48,21 @@ describe('useAuthStore passphrase throttling', () => {
     expect(useAuthStore.getState().passphraseRetryAfterMs).toBe(0);
   });
 });
+
+describe('useAuthStore first-run setup', () => {
+  it('opens the library when the user skips biometrics', async () => {
+    const result = await useAuthStore.getState().completeSetup(PASS, false);
+
+    expect(result).toEqual({ ok: true, biometricsEnabled: false });
+    expect(useAuthStore.getState().status).toBe('unlocked');
+    expect(useAuthStore.getState().biometricEnabled).toBe(false);
+  });
+
+  it('keeps setup open when the fingerprint prompt is not confirmed', async () => {
+    const result = await useAuthStore.getState().completeSetup(PASS, true);
+
+    expect(result.ok).toBe(false);
+    expect(useAuthStore.getState().status).toBe('locked');
+    expect(useAuthStore.getState().hasCredentials).toBe(false);
+  });
+});

@@ -9,7 +9,7 @@ interface NativeDeviceScannerPlugin {
   scanDocuments(): Promise<{ items: OgItem[] }>;
   requestMediaDelete(options: { uris: string[] }): Promise<{ deleted: boolean; ids: string[] }>;
   getArtwork(options: { uri: string }): Promise<{ dataUrl: string | null }>;
-  getThumbnail(options: { uri: string; mime: string }): Promise<{ dataUrl: string | null }>;
+  getThumbnail(options: { uri: string; mime: string; maxPx?: number }): Promise<{ dataUrl: string | null }>;
   addListener(
     eventName: 'scanProgress',
     listener: (event: { phase?: string; count?: number }) => void,
@@ -24,7 +24,8 @@ interface DeviceScannerPlugin {
   scanDocuments(): Promise<{ items: OgItem[] }>;
   requestMediaDelete(options: { uris: string[] }): Promise<{ deleted: boolean; ids: string[] }>;
   getArtwork(uri: string): Promise<string | null>;
-  getThumbnail(uri: string, mime: string): Promise<string | null>;
+  /** `maxPx` picks the decode size: 512 for tiles, larger for the photo viewer. */
+  getThumbnail(uri: string, mime: string, maxPx?: number): Promise<string | null>;
   /** Live count of indexed items while a scan runs; returns an unsubscribe. */
   onScanProgress(listener: (progress: { phase: string; count: number }) => void): () => void;
 }
@@ -113,9 +114,9 @@ export const deviceScanner: DeviceScannerPlugin = {
       return null;
     }
   },
-  async getThumbnail(uri: string, mime: string): Promise<string | null> {
+  async getThumbnail(uri: string, mime: string, maxPx?: number): Promise<string | null> {
     try {
-      const { dataUrl } = await nativeDeviceScanner.getThumbnail({ uri, mime });
+      const { dataUrl } = await nativeDeviceScanner.getThumbnail({ uri, mime, ...(maxPx ? { maxPx } : {}) });
       return typeof dataUrl === 'string' && dataUrl.startsWith('data:image/') ? dataUrl : null;
     } catch {
       return null;

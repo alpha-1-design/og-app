@@ -37,7 +37,7 @@ describe('MoviesModule', () => {
     expect([...root.querySelectorAll('*')].filter((element) => element.childElementCount === 0 && element.textContent?.trim() === 'Resume 23:15')).toHaveLength(2);
     click(root.querySelector<HTMLButtonElement>('button[aria-label="View details for Arrival"]'));
     expect(onSelect).toHaveBeenCalledWith(item);
-    expect(root.querySelector('[role="dialog"]')?.getAttribute('aria-labelledby')).toBe('media-detail-title');
+    expect(document.querySelector('[role="dialog"]')?.getAttribute('aria-labelledby')).toBe('media-detail-title');
     expect(findText(root, '1080p')).not.toBeNull();
     click(findButton(root, 'Resume'));
     expect(onPlay).toHaveBeenCalledWith(item);
@@ -63,7 +63,7 @@ describe('MoviesModule', () => {
     trigger!.focus();
     click(trigger);
     pressEscape();
-    expect(root.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(trigger);
   });
 
@@ -145,6 +145,6 @@ describe('MoviesModule', () => {
     click(findButton(root, 'Filter to space Family room'));
     expect(findButton(root, 'View details for Arrival')).not.toBeNull();
     click(findButton(root, 'View details for Arrival'));
-    expect(root.querySelector<HTMLInputElement>('[role="dialog"] input[type="checkbox"]')?.checked).toBe(true);
+    expect(document.querySelector<HTMLInputElement>('[role="dialog"] input[type="checkbox"]')?.checked).toBe(true);
   });
 });

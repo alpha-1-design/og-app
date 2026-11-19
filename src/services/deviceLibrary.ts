@@ -44,10 +44,18 @@ export function onScanProgress(listener: (progress: ScanProgress) => void): () =
 
 async function saveItems(items: OgItem[]): Promise<number> {
   const store = useLibraryStore.getState();
-  for (let index = 0; index < items.length; index += SAVE_CHUNK) {
-    await store.upsertItems(items.slice(index, index + SAVE_CHUNK));
+  // Scanned items carry fresh MediaStore metadata; keep the artwork already
+  // decoded for each item so a rescan does not wipe cached covers.
+  const existing = new Map(store.items.map((item) => [item.id, item]));
+  const merged = items.map((item) => {
+    const artwork = existing.get(item.id)?.metadata.artwork;
+    if (!artwork || item.metadata.artwork) return item;
+    return { ...item, metadata: { ...item.metadata, artwork } };
+  });
+  for (let index = 0; index < merged.length; index += SAVE_CHUNK) {
+    await store.upsertItems(merged.slice(index, index + SAVE_CHUNK));
   }
-  return items.length;
+  return merged.length;
 }
 
 function requireAndroid(): void {

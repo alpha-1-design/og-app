@@ -59,6 +59,7 @@ describe('mediaPlayer', () => {
     await expect(mediaPlayer.open(result.uri)).resolves.toEqual(result);
     expect(nativeOpen).toHaveBeenCalledWith({
       uri: result.uri,
+      mode: 'video',
       title: 'Now playing',
       startPositionMs: 0,
       queue: JSON.stringify([{ id: result.uri, uri: result.uri, title: 'Now playing' }]),
@@ -75,6 +76,7 @@ describe('mediaPlayer', () => {
 
     expect(nativeOpen).toHaveBeenCalledWith({
       uri: 'content://media/external/video/42',
+      mode: 'video',
       title: 'Arrival',
       startPositionMs: 5000,
       queue: JSON.stringify([{ id: 'content://media/external/video/42', uri: 'content://media/external/video/42', title: 'Arrival' }]),
@@ -95,6 +97,7 @@ describe('mediaPlayer', () => {
 
     expect(nativeOpen).toHaveBeenCalledWith({
       uri: 'content://media/external/audio/7',
+      mode: 'audio',
       title: 'Blue in Green',
       artist: 'Miles Davis',
       mime: 'audio/mpeg',

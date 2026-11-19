@@ -32,26 +32,47 @@ export function click(element: Element | null): void {
   act(() => element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })));
 }
 
+/** Sheets portal to <body>, so look in the render root first, then the document. */
+function searchScopes(root: ParentNode): ParentNode[] {
+  return root === document ? [root] : [root, document];
+}
+
 export function findButton(root: ParentNode, name: string | RegExp): HTMLButtonElement | null {
-  return [...root.querySelectorAll('button')].find((button) => {
-    const accessibleName = button.getAttribute('aria-label') ?? button.textContent?.replace(/\s+/g, ' ').trim() ?? '';
-    return typeof name === 'string' ? accessibleName === name : name.test(accessibleName);
-  }) ?? null;
+  for (const scope of searchScopes(root)) {
+    const found = [...scope.querySelectorAll('button')].find((button) => {
+      const accessibleName = button.getAttribute('aria-label') ?? button.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+      return typeof name === 'string' ? accessibleName === name : name.test(accessibleName);
+    });
+    if (found) return found;
+  }
+  return null;
 }
 
 export function findHeading(root: ParentNode, name: string): HTMLHeadingElement | null {
-  return [...root.querySelectorAll<HTMLHeadingElement>('h1,h2,h3,h4,h5,h6')].find((heading) => heading.textContent?.trim() === name) ?? null;
+  for (const scope of searchScopes(root)) {
+    const found = [...scope.querySelectorAll<HTMLHeadingElement>('h1,h2,h3,h4,h5,h6')].find((heading) => heading.textContent?.trim() === name);
+    if (found) return found;
+  }
+  return null;
 }
 
 export function findText(root: ParentNode, text: string): Element | null {
-  return [...root.querySelectorAll('*')].find((element) => element.childElementCount === 0 && element.textContent?.trim() === text) ?? null;
+  for (const scope of searchScopes(root)) {
+    const found = [...scope.querySelectorAll('*')].find((element) => element.childElementCount === 0 && element.textContent?.trim() === text);
+    if (found) return found;
+  }
+  return null;
 }
 
 export function findSection(root: ParentNode, name: string): HTMLElement | null {
-  return [...root.querySelectorAll<HTMLElement>('section[aria-labelledby]')].find((section) => {
-    const id = section.getAttribute('aria-labelledby');
-    return Boolean(id && section.querySelector(`[id="${id}"]`)?.textContent?.trim() === name);
-  }) ?? null;
+  for (const scope of searchScopes(root)) {
+    const found = [...scope.querySelectorAll<HTMLElement>('section[aria-labelledby]')].find((section) => {
+      const id = section.getAttribute('aria-labelledby');
+      return Boolean(id && section.querySelector(`[id="${id}"]`)?.textContent?.trim() === name);
+    });
+    if (found) return found;
+  }
+  return null;
 }
 
 export function changeInput(input: HTMLInputElement | null, value: string): void {

@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { useBackClose } from '../../services/backNavigation';
 
 interface SheetProps {
@@ -60,7 +61,10 @@ export function Sheet({ labelledBy, onClose, children, size = 'full', panelClass
     };
   }, []);
 
-  return (
+  // Portalled to <body> so a transformed or isolated ancestor (module entry
+  // animations, cards) can never trap the sheet's z-index and let the page
+  // paint over it.
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6">
       <div
         aria-hidden="true"
@@ -89,6 +93,7 @@ export function Sheet({ labelledBy, onClose, children, size = 'full', panelClass
           {children}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

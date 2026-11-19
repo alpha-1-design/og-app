@@ -5,7 +5,9 @@ import {
   AudioLines,
   BookOpen,
   FileText,
+  FolderOpen,
   FolderPlus,
+  MoreVertical,
   Grid2X2,
   HardDrive,
   Image,
@@ -19,12 +21,12 @@ import {
   X,
   Clapperboard,
   CopyCheck,
+  ChevronRight,
   FileUp,
-  ArrowUpDown,
   Trash2,
   RotateCcw,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type UIEvent } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { deviceScanner } from '../../platform/capacitor/deviceScanner';
 import { getPlatform } from '../../platform/runtime';
@@ -33,6 +35,7 @@ import { onScanProgress } from '../../services/deviceLibrary';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { useShareStore } from '../../store/useShareStore';
 import { DocumentReader } from '../documents/DocumentReader';
+import { PhotoViewer } from './PhotoViewer';
 import { MediaArtwork } from '../media/MediaArtwork';
 import { marksFrom, withReadingState, type ReadingMark } from '../documents/readingMarks';
 import { citationsFrom, withCitation, type CitationEntry } from '../../services/citations';
@@ -49,7 +52,7 @@ import { diffLines, type DiffLine } from '../../services/documentCompare';
 import type { OgItem } from '../../types/OgItem';
 import { isOgTrashed, moveToOgTrash, restoreFromOgTrash } from '../../services/trash';
 
-type FileFilter = 'all' | 'image' | 'video' | 'audio' | 'document' | 'hidden' | 'duplicates' | 'trash';
+type FileFilter = 'all' | 'image' | 'video' | 'audio' | 'document' | 'folders' | 'hidden' | 'duplicates' | 'trash';
 type FileSort = 'recent' | 'name' | 'size';
 type ViewMode = 'grid' | 'list';
 type FileItem = OgItem & { kind: Exclude<OgItem['kind'], 'note'> };
@@ -71,6 +74,7 @@ const FILTERS: Array<{ id: FileFilter; label: string }> = [
   { id: 'video', label: 'Videos' },
   { id: 'audio', label: 'Audio' },
   { id: 'document', label: 'Documents' },
+  { id: 'folders', label: 'Folders' },
   { id: 'hidden', label: 'Hidden' },
   { id: 'duplicates', label: 'Duplicates' },
   { id: 'trash', label: 'OG Trash' },
@@ -135,11 +139,15 @@ export function FilesModule({
   const [scanning, setScanning] = useState(false);
   const [scanProgress, setScanProgress] = useState<number | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
-  const [scanCount, setScanCount] = useState<number | null>(null);
   const [includeHiddenDuplicates, setIncludeHiddenDuplicates] = useState(false);
   const [selectedRemovalIds, setSelectedRemovalIds] = useState<Set<string>>(() => new Set());
   const [confirmRemoval, setConfirmRemoval] = useState(false);
   const [confirmSinglePhotoDelete, setConfirmSinglePhotoDelete] = useState(false);
+  const [confirmPermanentDelete, setConfirmPermanentDelete] = useState<OgItem[] | null>(null);
+  const [confirmTrash, setConfirmTrash] = useState<OgItem | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [chipsHidden, setChipsHidden] = useState(false);
+  const lastScrollTop = useRef(0);
   const [removalMessage, setRemovalMessage] = useState<string | null>(null);
   const [readerDocument, setReaderDocument] = useState<{ item: OgItem; bytes: ArrayBuffer | null } | null>(null);
   const [readerError, setReaderError] = useState<string | null>(null);
@@ -186,12 +194,17 @@ export function FilesModule({
     return save;
   };
 
+  const [viewerId, setViewerId] = useState<string | null>(null);
   const [integrity, setIntegrity] = useState<{ itemId: string; report: IntegrityReport } | null>(null);
   const [inspecting, setInspecting] = useState(false);
   const [compare, setCompare] = useState<{ against: string; lines: DiffLine[] } | null>(null);
   useBackClose(() => setSelectedId(null), selectedId !== null);
+  useBackClose(() => setViewerId(null), viewerId !== null);
   useBackClose(() => setCompare(null), compare !== null);
   useBackClose(() => setConfirmRemoval(false), confirmRemoval);
+  useBackClose(() => setConfirmPermanentDelete(null), confirmPermanentDelete !== null);
+  useBackClose(() => setConfirmTrash(null), confirmTrash !== null);
+  useBackClose(() => setMenuOpen(false), menuOpen);
   useBackClose(() => setConfirmSinglePhotoDelete(false), confirmSinglePhotoDelete);
 
   const audit = (action: string, itemId: string, detail: string) =>
@@ -232,15 +245,23 @@ export function FilesModule({
       item.kind !== 'note' && !item.flags.vault),
     [items],
   );
-  const deviceFolders = useMemo(() => [...new Set(allFiles
-    .filter((item) => !isOgTrashed(item))
-    .map((item) => String(item.metadata.relativePath ?? '').trim())
-    .filter(Boolean))].sort((a, b) => a.localeCompare(b)), [allFiles]);
   const storageVolumes = useMemo(() => [...new Set(allFiles
     .filter((item) => !isOgTrashed(item))
     .map((item) => String(item.metadata.volume ?? '').trim())
     .filter(Boolean))].sort((a, b) => a.localeCompare(b)), [allFiles]);
   const files = useMemo(() => allFiles.filter((item) => !item.flags.hidden && !isOgTrashed(item)), [allFiles]);
+  // Every folder the scan touched, app-private ones included (WhatsApp, Telegram…).
+  const folderGroups = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of files) {
+      const path = String(item.metadata.relativePath ?? '').trim();
+      if (!path) continue;
+      counts.set(path, (counts.get(path) ?? 0) + 1);
+    }
+    return [...counts.entries()]
+      .map(([path, count]) => ({ path, count, name: path.split('/').filter(Boolean).pop() ?? path }))
+      .sort((left, right) => right.count - left.count || left.path.localeCompare(right.path));
+  }, [files]);
   const duplicateGroups = useMemo(
     () => groupDuplicates(allFiles.filter((item) => !isOgTrashed(item)), includeHiddenDuplicates),
     [allFiles, includeHiddenDuplicates],
@@ -271,6 +292,14 @@ export function FilesModule({
           : right.modifiedAt - left.modifiedAt);
   }, [allFiles, files, filter, folderFilter, query, sort, visibleDuplicateGroups, volumeFilter]);
   const selectedItem = allFiles.find((item) => item.id === selectedId);
+  const viewerPhotos = useMemo(
+    () => visibleFiles.filter((item): item is FileItem => item.kind === 'image' && Boolean(item.sourcePath)),
+    [visibleFiles],
+  );
+  const openPhoto = (item: OgItem) => {
+    if (!item.sourcePath) return;
+    setViewerId(item.id);
+  };
   const selectedVisiblePhotoId = filter === 'image' && view === 'grid' && selectedId && visibleFiles.some((item) => item.id === selectedId) ? selectedId : null;
   const updateSelected = (item: OgItem) => void useLibraryStore.getState().upsertItem(item).catch((error: unknown) => {
     setScanError(error instanceof Error ? error.message : 'The file could not be updated.');
@@ -291,7 +320,7 @@ export function FilesModule({
     setScanProgress(null);
     const stopProgress = onScanProgress(({ count }) => setScanProgress(count));
     try {
-      setScanCount(await onScanDevice());
+      await onScanDevice();
     } catch (error) {
       setScanError(getErrorMessage(error));
     } finally {
@@ -305,7 +334,7 @@ export function FilesModule({
     setScanning(true);
     setScanError(null);
     try {
-      setScanCount(await onAddDocumentFolder());
+      await onAddDocumentFolder();
     } catch (error) {
       setScanError(getErrorMessage(error));
     } finally {
@@ -375,6 +404,44 @@ export function FilesModule({
     }
   };
 
+  // Hide the category row while reading downwards and bring it back the moment
+  // the list is scrolled up again.
+  const handleContentScroll = (event: UIEvent<HTMLDivElement>) => {
+    const top = event.currentTarget.scrollTop;
+    const previous = lastScrollTop.current;
+    lastScrollTop.current = top;
+    if (top <= 8) {
+      setChipsHidden(false);
+      return;
+    }
+    if (top - previous > 4) setChipsHidden(true);
+    else if (previous - top > 4) setChipsHidden(false);
+  };
+
+  const permanentlyDelete = async (targets: OgItem[]) => {
+    if (targets.length === 0) return;
+    setScanning(true);
+    setScanError(null);
+    try {
+      const media = targets.filter((item) => item.sourcePath?.startsWith('content://media/'));
+      if (media.length > 0) {
+        const result = await deviceScanner.requestMediaDelete({ uris: media.map((item) => item.sourcePath!) });
+        if (!result.deleted) {
+          setRemovalMessage('Android canceled the request. Nothing was removed.');
+          return;
+        }
+      }
+      await Promise.all(targets.map((item) => useLibraryStore.getState().removeItem(item.id)));
+      setSelectedId(null);
+      setRemovalMessage(`Permanently deleted ${targets.length} ${targets.length === 1 ? 'file' : 'files'}.`);
+    } catch (error) {
+      setScanError(getErrorMessage(error));
+    } finally {
+      setScanning(false);
+      setConfirmPermanentDelete(null);
+    }
+  };
+
   useEffect(() => {
     void scanDevice();
   }, [scanDevice]);
@@ -409,12 +476,23 @@ export function FilesModule({
           <X aria-hidden size={18} />
         </button>
       </div>
-      <div className="mb-5 flex aspect-[4/3] items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface-2)]">
-        {(() => {
-          const Icon = KIND_ICON[selectedItem.kind];
-          return <Icon aria-hidden size={42} strokeWidth={1.4} className="text-[var(--accent-files)]" />;
-        })()}
-      </div>
+      {selectedItem.kind === 'image' && selectedItem.sourcePath ? (
+        <button
+          type="button"
+          onClick={() => openPhoto(selectedItem)}
+          aria-label={`View ${selectedItem.title || 'photo'} full screen`}
+          className="mb-5 block w-full overflow-hidden rounded-xl border border-[var(--border)]"
+        >
+          <MediaArtwork item={selectedItem} shape="banner" />
+        </button>
+      ) : (
+        <div className="mb-5 flex aspect-[4/3] items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface-2)]">
+          {(() => {
+            const Icon = KIND_ICON[selectedItem.kind];
+            return <Icon aria-hidden size={42} strokeWidth={1.4} className="text-[var(--accent-files)]" />;
+          })()}
+        </div>
+      )}
       <h3 className="break-words text-base font-semibold">{selectedItem.title || 'Untitled file'}</h3>
       <p className="mt-1 text-sm text-[var(--muted)]">{KIND_LABEL[selectedItem.kind]}</p>
       {selectedItem.metadata.kindInferredFromExtension === true && (
@@ -434,10 +512,10 @@ export function FilesModule({
       {selectedItem.kind === 'image' && selectedItem.sourcePath && (
         <button
           type="button"
-          onClick={() => void openInReader(selectedItem)}
+          onClick={() => openPhoto(selectedItem)}
           className="mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-[var(--accent-files)] bg-[var(--accent-files-soft)] px-3 text-sm font-medium"
         >
-          <Image aria-hidden size={16} /> Open photo
+          <Image aria-hidden size={16} /> View photo
         </button>
       )}
       <div className="mt-4 grid grid-cols-2 gap-2">
@@ -450,11 +528,16 @@ export function FilesModule({
           </button>
         )}
         {isOgTrashed(selectedItem) ? (
-          <button type="button" onClick={() => updateSelected(restoreFromOgTrash(selectedItem))} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--border)] px-3 text-sm">
-            <RotateCcw aria-hidden size={15} /> Restore from OG Trash
-          </button>
+          <>
+            <button type="button" onClick={() => updateSelected(restoreFromOgTrash(selectedItem))} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--border)] px-3 text-sm">
+              <RotateCcw aria-hidden size={15} /> Restore
+            </button>
+            <button type="button" onClick={() => setConfirmPermanentDelete([selectedItem])} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--danger)] px-3 text-sm text-[var(--danger)]">
+              <Trash2 aria-hidden size={15} /> Delete permanently
+            </button>
+          </>
         ) : (
-          <button type="button" onClick={() => updateSelected(moveToOgTrash(selectedItem))} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--border)] px-3 text-sm">
+          <button type="button" onClick={() => setConfirmTrash(selectedItem)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--border)] px-3 text-sm">
             <Trash2 aria-hidden size={15} /> Move to OG Trash
           </button>
         )}
@@ -636,17 +719,24 @@ export function FilesModule({
           </button>
         </p>
       )}
-      <header className="flex-none border-b border-[var(--border)] px-4 py-5 sm:px-6 sm:py-6">
-        <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <h1 id="files-title" className="sr-only">Files</h1>
-              <p className="text-xs text-[var(--muted)] sm:hidden">
-                Private on this device.
-              </p>
-              <p className="hidden text-sm text-[var(--muted)] sm:block">
-                Everything OG finds stays private on this device.
-              </p>
+      <header className="relative flex-none border-b border-[var(--border)] px-4 pb-2 pt-3 sm:px-6">
+        <div className="mx-auto flex w-full max-w-6xl flex-col gap-2">
+          <div className="flex items-center gap-2">
+            <div className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3">
+              <Search aria-hidden size={17} className="shrink-0 text-[var(--muted)]" />
+              <input
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                aria-label="Filter files by title"
+                placeholder="Search files"
+                className="h-11 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-[var(--muted-2)]"
+              />
+              {query && (
+                <button type="button" aria-label="Clear title filter" onClick={() => setQuery('')} className="flex h-9 w-9 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--hover)]">
+                  <X aria-hidden size={15} />
+                </button>
+              )}
             </div>
             <div role="group" aria-label="Layout" className="flex shrink-0 rounded-lg border border-[var(--border)] p-0.5">
               <button
@@ -654,7 +744,7 @@ export function FilesModule({
                 aria-label="Grid view"
                 aria-pressed={view === 'grid'}
                 onClick={() => setView('grid')}
-                className={clsx('flex h-11 w-11 items-center justify-center rounded-md focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--focus-ring-color)]', view === 'grid' ? 'bg-[var(--selected)] text-[var(--text)]' : 'text-[var(--muted)] hover:bg-[var(--hover)]')}
+                className={clsx('flex h-10 w-10 items-center justify-center rounded-md focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--focus-ring-color)]', view === 'grid' ? 'bg-[var(--selected)] text-[var(--text)]' : 'text-[var(--muted)] hover:bg-[var(--hover)]')}
               >
                 <Grid2X2 aria-hidden size={17} />
               </button>
@@ -663,102 +753,154 @@ export function FilesModule({
                 aria-label="List view"
                 aria-pressed={view === 'list'}
                 onClick={() => setView('list')}
-                className={clsx('flex h-11 w-11 items-center justify-center rounded-md focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--focus-ring-color)]', view === 'list' ? 'bg-[var(--selected)] text-[var(--text)]' : 'text-[var(--muted)] hover:bg-[var(--hover)]')}
+                className={clsx('flex h-10 w-10 items-center justify-center rounded-md focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--focus-ring-color)]', view === 'list' ? 'bg-[var(--selected)] text-[var(--text)]' : 'text-[var(--muted)] hover:bg-[var(--hover)]')}
               >
                 <List aria-hidden size={17} />
               </button>
             </div>
+            <div className="relative shrink-0">
+              <button
+                type="button"
+                aria-label="More file options"
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                onClick={() => setMenuOpen((open) => !open)}
+                className={clsx('flex h-11 w-11 items-center justify-center rounded-lg border border-[var(--border)]', menuOpen ? 'bg-[var(--selected)] text-[var(--text)]' : 'bg-[var(--surface)] text-[var(--muted)] hover:bg-[var(--hover)]')}
+              >
+                <MoreVertical aria-hidden size={18} />
+              </button>
+              {menuOpen && (
+                <>
+                  <button type="button" tabIndex={-1} aria-label="Close file options" onClick={() => setMenuOpen(false)} className="fixed inset-0 z-40 cursor-default" />
+                  <div role="menu" aria-label="File options" className="absolute right-0 top-full z-50 mt-2 w-72 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-xl">
+                    <div className="flex flex-col gap-3">
+                      {storageVolumes.length > 0 && (
+                        <label className="flex flex-col gap-1 text-xs font-medium text-[var(--muted)]">
+                          <span>Media storage</span>
+                          <select
+                            aria-label="Filter by storage location"
+                            value={volumeFilter}
+                            onChange={(event) => setVolumeFilter(event.target.value)}
+                            className="min-h-11 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--text)]"
+                          >
+                            <option value="all">All storage locations</option>
+                            {storageVolumes.map((volume) => (
+                              <option key={volume} value={volume}>
+                                {volume === 'external_primary' ? 'Internal/shared storage' : `Additional media volume (${volume})`}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                      {folderGroups.length > 0 && (
+                        <label className="flex flex-col gap-1 text-xs font-medium text-[var(--muted)]">
+                          <span>Folder</span>
+                          <select
+                            aria-label="Filter by device folder"
+                            value={folderFilter}
+                            onChange={(event) => setFolderFilter(event.target.value)}
+                            className="min-h-11 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--text)]"
+                          >
+                            <option value="all">All folders</option>
+                            {folderGroups.map((folder) => (
+                              <option key={folder.path} value={folder.path}>{folder.path}</option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                      <label className="flex flex-col gap-1 text-xs font-medium text-[var(--muted)]">
+                        <span>Sort</span>
+                        <select
+                          aria-label="Sort files"
+                          value={sort}
+                          onChange={(event) => setSort(event.target.value as FileSort)}
+                          className="min-h-11 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--text)]"
+                        >
+                          <option value="recent">Recently changed</option>
+                          <option value="name">Name</option>
+                          <option value="size">Largest first</option>
+                        </select>
+                      </label>
+                      {onScanDevice && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          disabled={scanning}
+                          onClick={() => {
+                            setMenuOpen(false);
+                            void scanDevice();
+                          }}
+                          className="mt-1 inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 text-sm font-medium hover:bg-[var(--hover)] disabled:opacity-60"
+                        >
+                          {scanning ? <LoaderCircle aria-hidden size={16} className="animate-spin" /> : <RefreshCw aria-hidden size={16} />}
+                          {scanning ? 'Scanning…' : 'Refresh library'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
           </div>
 
-          {(onAddDocumentFolder || onScanDevice) && (
-            <div className="flex flex-wrap gap-2">
-              {onAddDocumentFolder && (
-                <button type="button" onClick={() => void addDocumentFolder()} disabled={scanning} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 text-sm font-medium hover:bg-[var(--hover)] disabled:opacity-60">
-                  <FolderPlus aria-hidden size={17} /> Add folder
-                </button>
-              )}
-              {onScanDevice && (
-                <button type="button" onClick={() => void scanDevice()} disabled={scanning} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 text-sm font-medium hover:bg-[var(--hover)] disabled:opacity-60">
-                  {scanning ? <LoaderCircle aria-hidden size={17} className="animate-spin" /> : <RefreshCw aria-hidden size={17} />}
-                  {scanning ? 'Scanning…' : 'Refresh library'}
-                </button>
-              )}
+          <div className={clsx('overflow-hidden transition-all duration-200', chipsHidden ? 'max-h-0 opacity-0' : 'max-h-16 opacity-100')}>
+            <div className="-mx-1 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <div role="group" aria-label="Filter files" className="flex w-max gap-2">
+                {FILTERS.map(({ id, label }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={filter === id}
+                    onClick={() => setFilter(id)}
+                    className={clsx('min-h-10 shrink-0 rounded-full border px-3.5 text-sm transition-colors focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--focus-ring-color)]', filter === id ? 'border-[var(--accent-files)] bg-[var(--accent-files-soft)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)]')}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
-          )}
-
-          {!scanning && (scanError || (scanCount !== null && scanCount > 0) || removalMessage) && (
-            <div aria-live="polite" className="text-sm">
-              {scanError && <p role="alert" className="text-[var(--danger)]">{scanError}</p>}
-              {!scanError && scanCount !== null && scanCount > 0 && <p className="text-[var(--muted)]">Found {scanCount} device files.</p>}
-              {!scanError && removalMessage && <p role="status" className="text-[var(--muted)]">{removalMessage}</p>}
-            </div>
-          )}
-
-          <div className="flex flex-col gap-3">
-            <div className="flex min-w-0 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3">
-              <Search aria-hidden size={17} className="shrink-0 text-[var(--muted)]" />
-              <input
-                type="search"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                aria-label="Filter files by title"
-                placeholder="Filter by title"
-                className="h-11 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-[var(--muted-2)]"
-              />
-              {query && <button type="button" aria-label="Clear title filter" onClick={() => setQuery('')} className="flex h-11 w-11 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--hover)]"><X aria-hidden size={15} /></button>}
-            </div>
-            <div role="group" aria-label="Filter files" className="-mx-1 flex flex-wrap gap-2 px-1 pb-1">
-              {FILTERS.map(({ id, label }) => (
-                <button
-                  key={id}
-                  type="button"
-                  aria-pressed={filter === id}
-                  onClick={() => setFilter(id)}
-                  className={clsx('min-h-11 shrink-0 rounded-full border px-3 text-sm transition-colors focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--focus-ring-color)]', filter === id ? 'border-[var(--accent-files)] bg-[var(--accent-files-soft)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)]')}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            {storageVolumes.length > 0 && (
-              <label className="flex min-h-11 items-center gap-2 text-sm">
-                <span className="shrink-0 text-[var(--muted)]">Media storage</span>
-                <select aria-label="Filter by storage location" value={volumeFilter} onChange={(event) => setVolumeFilter(event.target.value)} className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
-                  <option value="all">All storage locations</option>
-                  {storageVolumes.map((volume) => <option key={volume} value={volume}>{volume === 'external_primary' ? 'Internal/shared storage' : `Additional media volume (${volume})`}</option>)}
-                </select>
-              </label>
-            )}
-            {deviceFolders.length > 0 && (
-              <label className="flex min-h-11 items-center gap-2 text-sm">
-                <span className="shrink-0 text-[var(--muted)]">Folder</span>
-                <select aria-label="Filter by device folder" value={folderFilter} onChange={(event) => setFolderFilter(event.target.value)} className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
-                  <option value="all">All folders</option>
-                  {deviceFolders.map((folder) => <option key={folder} value={folder}>{folder}</option>)}
-                </select>
-              </label>
-            )}
-            <label className="flex min-h-11 items-center gap-2 text-sm">
-              <ArrowUpDown aria-hidden size={16} className="text-[var(--muted)]" />
-              <span className="text-[var(--muted)]">Sort</span>
-              <select aria-label="Sort files" value={sort} onChange={(event) => setSort(event.target.value as FileSort)} className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
-                <option value="recent">Recently changed</option>
-                <option value="name">Name</option>
-                <option value="size">Largest first</option>
-              </select>
-            </label>
           </div>
         </div>
       </header>
 
       <div className="mx-auto flex min-h-0 w-full max-w-6xl flex-1">
-        <div className="min-w-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6">
+        <div className="min-w-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6" onScroll={handleContentScroll}>
+          {(scanError || removalMessage) && (
+            <div aria-live="polite" className="mb-3 text-sm">
+              {scanError && <p role="alert" className="text-[var(--danger)]">{scanError}</p>}
+              {!scanError && removalMessage && <p role="status" className="text-[var(--muted)]">{removalMessage}</p>}
+            </div>
+          )}
           {scanWarnings.length > 0 && (
             <div role="status" className="mb-4 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3 text-sm">
               <p className="font-medium">Some locations were only partially scanned.</p>
               <ul className="mt-1 list-inside list-disc text-[var(--muted)]">
                 {scanWarnings.map((warning) => <li key={warning}>{warning}</li>)}
               </ul>
+            </div>
+          )}
+          {folderFilter !== 'all' && filter !== 'folders' && (
+            <div className="mb-3 flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-3 py-1.5 text-xs">
+              <FolderOpen aria-hidden size={14} className="shrink-0 text-[var(--accent-files)]" />
+              <span className="min-w-0 flex-1 truncate">{folderFilter}</span>
+              <button type="button" onClick={() => setFolderFilter('all')} className="shrink-0 rounded-md px-2 py-1 font-medium text-[var(--accent-ink)] hover:bg-[var(--hover)]">
+                Show all folders
+              </button>
+            </div>
+          )}
+          {filter === 'trash' && visibleFiles.length > 0 && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--danger)]/40 bg-[var(--danger-soft)] px-3 py-2">
+              <p className="min-w-0 flex-1 text-xs text-[var(--danger)]">
+                {visibleFiles.length} in OG Trash. Media files are deleted from this device only after Android asks you to confirm.
+              </p>
+              <button
+                type="button"
+                onClick={() => setConfirmPermanentDelete(visibleFiles)}
+                disabled={scanning}
+                className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[var(--danger)] px-3 text-sm font-semibold text-white disabled:opacity-60"
+              >
+                <Trash2 aria-hidden size={15} /> Empty trash
+              </button>
             </div>
           )}
           {visibleFiles.length > 0 && (
@@ -802,6 +944,44 @@ export function FilesModule({
                 }
               />
             </div>
+          ) : filter === 'folders' ? (
+            <section aria-label="Device folders" className="space-y-3">
+              <p className="text-sm text-[var(--muted)]">
+                Every folder OG can read, including app folders such as WhatsApp, Telegram and Downloads that never reach your gallery.
+              </p>
+              {folderGroups.length === 0 ? (
+                <div className="flex min-h-48 flex-col items-center justify-center text-center">
+                  <FolderOpen aria-hidden size={24} className="mb-3 text-[var(--muted)]" />
+                  <h2 className="font-medium">No folders found yet</h2>
+                  <p className="mt-1 text-sm text-[var(--muted)]">OG fills this in as soon as it can read your files.</p>
+                </div>
+              ) : (
+                <ul className="divide-y divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+                  {folderGroups.map((folder) => (
+                    <li key={folder.path}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFolderFilter(folder.path);
+                          setFilter('all');
+                        }}
+                        className="flex min-h-14 w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-[var(--hover)] focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--focus-ring-color)]"
+                      >
+                        <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-[var(--accent-files-soft)] text-[var(--accent-files)]">
+                          <FolderOpen aria-hidden size={18} />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-medium">{folder.name}</span>
+                          <span className="block truncate text-xs text-[var(--muted)]">{folder.path}</span>
+                        </span>
+                        <span className="shrink-0 text-xs tabular-nums text-[var(--muted)]">{folder.count}</span>
+                        <ChevronRight aria-hidden size={16} className="shrink-0 text-[var(--muted)]" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
           ) : filter === 'duplicates' ? (
             <section aria-label="Exact duplicate photos" className="space-y-4">
               <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 text-sm text-[var(--muted)]">
@@ -924,7 +1104,9 @@ export function FilesModule({
                         setSelectedId(selected ? null : item.id);
                       }}
                       onDoubleClick={() => {
-                        if (item.sourcePath && item.kind !== 'image') void openInReader(item);
+                        if (!item.sourcePath) return;
+                        if (item.kind === 'image') openPhoto(item);
+                        else void openInReader(item);
                       }}
                       className={clsx(
                         'group w-full rounded-xl border text-left transition-colors focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--focus-ring-color)]',
@@ -954,7 +1136,7 @@ export function FilesModule({
                     </button>
                     {view === 'grid' && filter === 'image' && selectedVisiblePhotoId === item.id && (
                       <div className="flex gap-1 px-1 pt-1">
-                        <button type="button" onClick={() => void openInReader(item)} className="min-h-11 flex-1 rounded-lg text-xs font-medium text-[var(--accent-ink)] hover:bg-[var(--hover)]">Open photo</button>
+                        <button type="button" onClick={() => openPhoto(item)} className="min-h-11 flex-1 rounded-lg text-xs font-medium text-[var(--accent-ink)] hover:bg-[var(--hover)]">View photo</button>
                         <button type="button" onClick={() => useShareStore.getState().open(item)} className="min-h-11 w-11 rounded-lg text-[var(--accent-ink)] hover:bg-[var(--hover)]" aria-label={`Share ${item.title}`}><FileUp size={16} /></button>
                         {getPlatform().kind === 'capacitor' && item.sourcePath?.startsWith('content://media/') && (
                           <button type="button" onClick={() => setConfirmSinglePhotoDelete(true)} className="min-h-11 w-11 rounded-lg text-[var(--danger)] hover:bg-[var(--danger-soft)]" aria-label={`Delete ${item.title}`}><Trash2 size={16} /></button>
@@ -981,6 +1163,9 @@ export function FilesModule({
             {detailPanel}
           </div>
         </div>
+      )}
+      {viewerId && (
+        <PhotoViewer photos={viewerPhotos} initialId={viewerId} onClose={() => setViewerId(null)} />
       )}
       {readerDocument && (
         <DocumentReader
@@ -1063,6 +1248,56 @@ export function FilesModule({
                 className="min-h-11 rounded-lg bg-[var(--accent-files)] px-4 text-sm font-semibold text-white disabled:opacity-50"
               >
                 Continue to Android confirmation
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+      {confirmTrash && (
+        <div className="fixed inset-0 z-[60] bg-[var(--scrim)]" role="presentation" onClick={() => setConfirmTrash(null)}>
+          <section role="dialog" aria-modal="true" aria-labelledby="trash-file-title" className="absolute inset-x-4 bottom-4 mx-auto max-w-lg rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xl" onClick={(event) => event.stopPropagation()}>
+            <h2 id="trash-file-title" className="text-lg font-semibold">Move to OG Trash?</h2>
+            <p className="mt-2 text-sm text-[var(--muted)]">
+              {confirmTrash.title || 'This file'} moves out of your library. It is still on your device and can be restored from OG Trash at any time.
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" onClick={() => setConfirmTrash(null)} className="min-h-11 rounded-lg border border-[var(--border)] px-4 text-sm">Cancel</button>
+              <button
+                type="button"
+                onClick={() => {
+                  updateSelected(moveToOgTrash(confirmTrash));
+                  setConfirmTrash(null);
+                  setSelectedId(null);
+                }}
+                className="min-h-11 rounded-lg bg-[var(--danger)] px-4 text-sm font-semibold text-white"
+              >
+                Move to trash
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+      {confirmPermanentDelete && (
+        <div className="fixed inset-0 z-[60] bg-[var(--scrim)]" role="presentation" onClick={() => setConfirmPermanentDelete(null)}>
+          <section role="dialog" aria-modal="true" aria-labelledby="delete-permanently-title" className="absolute inset-x-4 bottom-4 mx-auto max-w-lg rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xl" onClick={(event) => event.stopPropagation()}>
+            <h2 id="delete-permanently-title" className="text-lg font-semibold">Delete {confirmPermanentDelete.length === 1 ? 'this file' : `${confirmPermanentDelete.length} files`} permanently?</h2>
+            <p className="mt-2 text-sm text-[var(--muted)]">
+              {(() => {
+                const media = confirmPermanentDelete.filter((item) => item.sourcePath?.startsWith('content://media/')).length;
+                if (media === 0) return 'These files stay on your device. They are only removed from the OG library.';
+                const rest = confirmPermanentDelete.length - media;
+                return `${media} media ${media === 1 ? 'file goes' : 'files go'} to Android for a final deletion prompt; nothing leaves the device without your approval.${rest > 0 ? ` ${rest} other ${rest === 1 ? 'file is' : 'files are'} removed from the OG library only.` : ''}`;
+              })()}
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" onClick={() => setConfirmPermanentDelete(null)} className="min-h-11 rounded-lg border border-[var(--border)] px-4 text-sm">Cancel</button>
+              <button
+                type="button"
+                disabled={scanning}
+                onClick={() => void permanentlyDelete(confirmPermanentDelete)}
+                className="min-h-11 rounded-lg bg-[var(--danger)] px-4 text-sm font-semibold text-white disabled:opacity-50"
+              >
+                Delete permanently
               </button>
             </div>
           </section>

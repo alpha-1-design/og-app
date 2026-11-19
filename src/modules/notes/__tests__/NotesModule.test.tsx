@@ -83,11 +83,11 @@ describe('NotesModule', () => {
         ?.click();
     });
 
-    expect(container.querySelector('[role="alertdialog"]')?.textContent).toContain('cannot be restored');
+    expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain('cannot be restored');
     expect(await source.list()).toHaveLength(1);
 
     await act(async () => {
-      container.querySelector<HTMLButtonElement>('[role="alertdialog"] button:last-child')?.click();
+      document.querySelector<HTMLButtonElement>('[role="alertdialog"] button:last-child')?.click();
     });
     expect(await source.list()).toHaveLength(0);
   });
@@ -106,7 +106,8 @@ describe('NotesModule', () => {
     const actionButtons = container.querySelectorAll<HTMLButtonElement>('[aria-label="More actions"]');
     await act(async () => actionButtons[actionButtons.length - 1]?.click());
     await act(async () => {
-      Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
+      // The toolbar menu is portalled to <body> so it clears the header's scroll box.
+      Array.from(document.querySelectorAll<HTMLButtonElement>('button'))
         .find((button) => button.textContent?.trim() === 'Delete note')
         ?.click();
     });

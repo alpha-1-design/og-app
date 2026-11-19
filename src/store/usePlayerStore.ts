@@ -191,7 +191,10 @@ export const usePlayerStore = create<PlayerState>()((set, get) => {
     expanded: false,
 
     play: (entry, queue = [entry], startPositionMs = 0) => {
-      set({ current: entry, queue, positionMs: startPositionMs, durationMs: 0, isPlaying: true });
+      // A speed left over from an earlier track made new songs run fast while
+      // the clock looked normal. Every track starts at 1x again.
+      const speed = 1;
+      set({ current: entry, queue, positionMs: startPositionMs, durationMs: 0, isPlaying: true, speed });
       if (getPlatform().kind === 'capacitor' && queue.some((item) => !item.uri.startsWith('content://'))) {
         void controls().then((api) => api.pause()).catch(() => undefined);
         set({ isPlaying: false });
@@ -207,11 +210,13 @@ export const usePlayerStore = create<PlayerState>()((set, get) => {
           queue: state.queue,
           shuffle: pendingNativeShuffle ?? state.shuffle,
           repeat: pendingNativeRepeat ?? state.repeat,
-          speed: state.speed,
+          speed,
         });
         pendingNativeShuffle = null;
         pendingNativeRepeat = null;
-        await api.setSpeed(get().speed);
+        // open() already carries the speed; the service may still be starting,
+        // so never let a slow command turn a started track back into paused.
+        void api.setSpeed(speed).catch(() => undefined);
       }).catch(() => set({ isPlaying: false }));
     },
 
@@ -341,7 +346,11 @@ export const usePlayerStore = create<PlayerState>()((set, get) => {
 
     syncPosition: (positionMs, durationMs, isPlaying) => {
       const { sleepAt } = get();
-      set({ positionMs, durationMs, isPlaying });
+      // Some VBR files declare a duration shorter than the audio they contain.
+      // When playback clearly runs past that declared end, grow the total so
+      // the timeline never claims a track has finished while it still plays.
+      const duration = isPlaying && positionMs > durationMs + 1_500 ? positionMs + 1_000 : durationMs;
+      set({ positionMs, durationMs: duration, isPlaying });
       if (sleepAt && Date.now() >= sleepAt) {
         set({ sleepAt: null, isPlaying: false });
         void controls().then((api) => api.pause()).catch(() => undefined);

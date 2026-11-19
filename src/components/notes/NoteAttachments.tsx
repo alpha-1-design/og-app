@@ -166,7 +166,6 @@ export function NoteAttachments({ attachments, onChange }: NoteAttachmentsProps)
           ref={fileRef}
           type="file"
           accept="image/*"
-          capture="environment"
           aria-label="Choose photo"
           className="hidden"
           onChange={(event) => void handleFile(event)}
