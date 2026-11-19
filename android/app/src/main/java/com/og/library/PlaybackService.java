@@ -471,10 +471,7 @@ public class PlaybackService extends Service {
                         } else {
                             svc.player.seekTo(0);
                         }
-                        } else {
-                            svc.player.seekTo(0);
-                            svc.player.play();
-                        }
+                        svc.player.play();
                         break;
                     case ACTION_STOP:
                         svc.stop();
