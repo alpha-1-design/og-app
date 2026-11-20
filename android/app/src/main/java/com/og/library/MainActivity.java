@@ -11,6 +11,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(android.os.Bundle savedInstanceState) {
         NativeCrashHandler.install(this);
         registerPlugin(DeviceScannerPlugin.class);
+        registerPlugin(IntentRouterPlugin.class);
         registerPlugin(NativeMediaPlayerPlugin.class);
         registerPlugin(ReminderStorePlugin.class);
         registerPlugin(AlarmService.Plugin.class);

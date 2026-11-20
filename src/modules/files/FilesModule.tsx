@@ -32,6 +32,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type
 import type { LucideIcon } from 'lucide-react';
 import { deviceScanner } from '../../platform/capacitor/deviceScanner';
 import { getPlatform } from '../../platform/runtime';
+import { entryFrom, usePlayerStore } from '../../store/usePlayerStore';
 import { groupDuplicates } from '../../services/discovery/duplicates';
 import { onScanProgress } from '../../services/deviceLibrary';
 import { useLibraryStore } from '../../store/useLibraryStore';
@@ -1310,6 +1311,12 @@ export function FilesModule({
                         // in the viewer menu and the long-press sheet.
                         if (item.kind === 'image' && item.sourcePath) {
                           openPhoto(item);
+                          return;
+                        }
+                        // A video or track plays itself, same as opening it from a viewer.
+                        if ((item.kind === 'video' || item.kind === 'audio') && item.sourcePath) {
+                          const entry = entryFrom(item);
+                          usePlayerStore.getState().play(entry, [entry]);
                           return;
                         }
                         setSelectedId(selected ? null : item.id);

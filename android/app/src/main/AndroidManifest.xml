@@ -38,6 +38,29 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- OG as an "Open with" viewer for photos, videos and audio — including
+                 the rare formats other apps refuse (the wildcards cover every image/,
+                 video/ and audio/ subtype; the matroska container is also tagged as
+                 application/x-matroska by some file managers, so it is claimed too). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="audio/*" />
+                <data android:mimeType="application/x-matroska" />
+            </intent-filter>
+
+            <!-- Receiving shares from messengers: a photo or video someone sent. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="audio/*" />
+            </intent-filter>
+
         </activity>
 
         <receiver

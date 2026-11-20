@@ -37,8 +37,47 @@ interface DeviceScannerPlugin {
   onScanProgress(listener: (progress: { phase: string; count: number }) => void): () => void;
 }
 
-const VIDEO_EXTENSIONS = new Set(['.m4v', '.mkv', '.avi', '.webm', '.mp4', '.mov', '.mpeg', '.mpg', '.3gp']);
-const AUDIO_EXTENSIONS = new Set(['.flac', '.ogg', '.oga', '.opus', '.wav', '.wave', '.m4a', '.aac', '.mp3', '.aiff']);
+// Formats other gallery and file apps commonly refuse. OG claims them so a
+// file scanned with only a generic mime still lands on the right shelf and
+// gets a preview attempt; decoding stays the device's job.
+const IMAGE_EXTENSIONS = new Set([
+  '.avif', '.bmp', '.dng', '.heic', '.heif', '.ico', '.jxl', '.pnm', '.ppm',
+  '.tif', '.tiff',
+  // Camera RAW containers.
+  '.arw', '.cr2', '.nef', '.orf', '.raf', '.rw2',
+]);
+const VIDEO_EXTENSIONS = new Set([
+  '.m4v', '.mkv', '.avi', '.webm', '.mp4', '.mov', '.mpeg', '.mpg', '.3gp',
+  '.3g2', '.asf', '.divx', '.f4v', '.flv', '.m2ts', '.mts', '.ogv', '.ts', '.wmv',
+]);
+const AUDIO_EXTENSIONS = new Set([
+  '.flac', '.ogg', '.oga', '.opus', '.wav', '.wave', '.m4a', '.aac', '.mp3', '.aiff',
+  '.ac3', '.amr', '.ape', '.au', '.caf', '.dsf', '.dts', '.m4b', '.mka', '.wma', '.wv',
+]);
+
+/** Honest mime names for the registry, so details and preview requests carry a real type. */
+export const mediaMimeByExtension: Record<string, string> = {
+  '.avif': 'image/avif', '.bmp': 'image/bmp', '.dng': 'image/x-adobe-dng', '.heic': 'image/heic',
+  '.heif': 'image/heif', '.ico': 'image/x-icon', '.jxl': 'image/jxl', '.pnm': 'image/x-portable-anymap',
+  '.ppm': 'image/x-portable-pixmap', '.tif': 'image/tiff', '.tiff': 'image/tiff',
+  '.arw': 'image/x-sony-arw', '.cr2': 'image/x-canon-cr2',
+  '.nef': 'image/x-nikon-nef', '.orf': 'image/x-olympus-orf', '.raf': 'image/x-fuji-raf',
+  '.rw2': 'image/x-panasonic-rw2',
+  '.m4v': 'video/x-m4v', '.mkv': 'video/x-matroska', '.avi': 'video/x-msvideo', '.webm': 'video/webm',
+  '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.mpeg': 'video/mpeg', '.mpg': 'video/mpeg',
+  '.3gp': 'video/3gpp', '.3g2': 'video/3gpp2', '.asf': 'video/x-ms-asf', '.divx': 'video/x-divx',
+  '.f4v': 'video/x-f4v', '.flv': 'video/x-flv', '.m2ts': 'video/mp2t', '.mts': 'video/mp2t',
+  '.ogv': 'video/ogg', '.ts': 'video/mp2t', '.wmv': 'video/x-ms-wmv',
+  '.flac': 'audio/flac', '.ogg': 'audio/ogg', '.oga': 'audio/ogg', '.opus': 'audio/opus',
+  '.wav': 'audio/wav', '.wave': 'audio/wav', '.m4a': 'audio/mp4', '.aac': 'audio/aac',
+  '.mp3': 'audio/mpeg', '.aiff': 'audio/aiff', '.ac3': 'audio/ac3', '.amr': 'audio/amr',
+  '.ape': 'audio/x-ape', '.au': 'audio/basic', '.caf': 'audio/x-caf', '.dsf': 'audio/dsf',
+  '.dts': 'audio/vnd.dts', '.m4b': 'audio/mp4', '.mka': 'audio/x-matroska', '.wma': 'audio/x-ms-wma',
+  '.wv': 'audio/x-wavpack',
+};
+
+export type InferredMediaKind = 'image' | 'audio' | 'video';
+
 const GENERIC_MIMES = new Set([
   '',
   '*/*',
@@ -49,22 +88,35 @@ const GENERIC_MIMES = new Set([
   'binary/octet-stream',
 ]);
 
-export function inferGenericMediaKind(title: string, mime: string): 'audio' | 'video' | null {
+/** Classifies a file the scanner could only tag with a generic mime. */
+export function inferGenericMedia(title: string, mime: string): { kind: InferredMediaKind; mime: string } | null {
   const normalizedMime = mime.trim().toLowerCase();
   if (!GENERIC_MIMES.has(normalizedMime) && normalizedMime !== 'application/x-matroska') return null;
-  const extension = title.slice(title.lastIndexOf('.')).toLowerCase();
-  if (VIDEO_EXTENSIONS.has(extension)) return 'video';
-  if (AUDIO_EXTENSIONS.has(extension)) return 'audio';
-  return null;
+  const dot = title.lastIndexOf('.');
+  if (dot <= 0) return null;
+  const extension = title.slice(dot).toLowerCase();
+  const kind = VIDEO_EXTENSIONS.has(extension)
+    ? 'video'
+    : AUDIO_EXTENSIONS.has(extension)
+      ? 'audio'
+      : IMAGE_EXTENSIONS.has(extension)
+        ? 'image'
+        : null;
+  return kind ? { kind, mime: mediaMimeByExtension[extension] ?? 'application/octet-stream' } : null;
 }
 
 function classifyUnknownItems(items: OgItem[]): OgItem[] {
   return items.map((item) => {
     if (item.kind !== 'document') return item;
-    const inferredKind = inferGenericMediaKind(item.title, item.mime);
-    return inferredKind
-      ? { ...item, kind: inferredKind, metadata: { ...item.metadata, kindInferredFromExtension: true } }
-      : item;
+    const inferred = inferGenericMedia(item.title, item.mime);
+    if (!inferred) return item;
+    const mimeWasGeneric = GENERIC_MIMES.has(item.mime.trim().toLowerCase());
+    return {
+      ...item,
+      kind: inferred.kind,
+      mime: mimeWasGeneric ? inferred.mime : item.mime,
+      metadata: { ...item.metadata, kindInferredFromExtension: true },
+    };
   });
 }
 

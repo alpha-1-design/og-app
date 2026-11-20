@@ -17,6 +17,7 @@ import android.media.MediaFormat;
 import android.media.MediaMetadataRetriever;
 import android.media.MediaMuxer;
 import android.net.Uri;
+import android.webkit.MimeTypeMap;
 import android.graphics.pdf.PdfRenderer;
 import android.os.Build;
 import android.os.Environment;
@@ -257,10 +258,23 @@ public class DeviceScannerPlugin extends Plugin {
         artwork.execute(() -> {
             Bitmap bitmap = null;
             String normalized = mime == null ? "" : mime.toLowerCase(Locale.ROOT);
-            if (normalized.isEmpty()) {
-                // Files classified from their filename arrive without a mime;
-                // ContentResolver knows the real type for indexed URIs.
-                String resolved = getContext().getContentResolver().getType(uri);
+            if (isGenericMime(normalized)) {
+                // Rare formats often arrive with only a generic mime; ContentResolver
+                // and the filename know the real type for decodable candidates.
+                String resolved = null;
+                try {
+                    resolved = getContext().getContentResolver().getType(uri);
+                } catch (Exception ignored) {
+                    // Probe failures keep the generic type; decoding just skips.
+                }
+                if (resolved == null) {
+                    String segment = uri.getLastPathSegment();
+                    int dot = segment == null ? -1 : segment.lastIndexOf('.');
+                    if (dot >= 0) {
+                        resolved = MimeTypeMap.getSingleton()
+                            .getMimeTypeFromExtension(segment.substring(dot + 1).toLowerCase(Locale.ROOT));
+                    }
+                }
                 if (resolved != null) normalized = resolved.toLowerCase(Locale.ROOT);
             }
             try {
@@ -301,6 +315,15 @@ public class DeviceScannerPlugin extends Plugin {
                 call.resolve(response);
             });
         });
+    }
+
+    /** True when the mime says "some file" rather than a real type (rare formats). */
+    private static boolean isGenericMime(String mime) {
+        return mime == null || mime.isEmpty()
+            || mime.equals("application/octet-stream")
+            || mime.equals("application/binary")
+            || mime.equals("binary/octet-stream")
+            || mime.equals("*/*");
     }
 
     private Bitmap decodeSampledImage(Uri uri, int targetMaxPx) throws IOException {

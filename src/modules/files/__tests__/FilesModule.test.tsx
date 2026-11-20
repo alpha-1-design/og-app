@@ -3,6 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { OgItem } from '../../../types/OgItem';
 import { useLibraryStore } from '../../../store/useLibraryStore';
+import { usePlayerStore } from '../../../store/usePlayerStore';
 
 const mocks = vi.hoisted(() => ({
   platform: 'web' as 'web' | 'capacitor',
@@ -303,5 +304,13 @@ describe('FilesModule', () => {
     for (const row of rows) {
       expect(row.closest('li')?.querySelector('[class*="aspect-square"]')).not.toBeNull();
     }
+  });
+
+  it('plays a video on tap instead of only opening details', () => {
+    const play = vi.spyOn(usePlayerStore.getState(), 'play').mockImplementation(() => undefined);
+    mount([item('clip.mp4', 'video', { mime: 'video/mp4', sourcePath: 'content://media/external/video/9' })]);
+    act(() => container.querySelector<HTMLButtonElement>('button[aria-label="clip.mp4, Video"]')?.click());
+    expect(play).toHaveBeenCalledTimes(1);
+    play.mockRestore();
   });
 });

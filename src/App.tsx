@@ -9,6 +9,7 @@ import { useLibraryStore } from './store/useLibraryStore';
 import { usePrivacyStore } from './store/usePrivacyStore';
 import { LockScreen } from './components/LockScreen';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { IncomingMedia } from './components/IncomingMedia';
 import { Onboarding } from './components/onboarding/Onboarding';
 import { Shell } from './components/Shell';
 import { useTheme } from './hooks/useTheme';
@@ -60,7 +61,10 @@ export default function App() {
   return (
     <ErrorBoundary>
       {status === 'unlocked' || (hasCredentials && !lockEnabled) ? (
-        <Shell />
+        <>
+          <Shell />
+          <IncomingMedia />
+        </>
       ) : hasCredentials ? (
         <LockScreen />
       ) : (
