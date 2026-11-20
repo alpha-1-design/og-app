@@ -257,6 +257,12 @@ public class DeviceScannerPlugin extends Plugin {
         artwork.execute(() -> {
             Bitmap bitmap = null;
             String normalized = mime == null ? "" : mime.toLowerCase(Locale.ROOT);
+            if (normalized.isEmpty()) {
+                // Files classified from their filename arrive without a mime;
+                // ContentResolver knows the real type for indexed URIs.
+                String resolved = getContext().getContentResolver().getType(uri);
+                if (resolved != null) normalized = resolved.toLowerCase(Locale.ROOT);
+            }
             try {
                 if (normalized.startsWith("image/")) {
                     bitmap = decodeSampledImage(uri, maxPx);

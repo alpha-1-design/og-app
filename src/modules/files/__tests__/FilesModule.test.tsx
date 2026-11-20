@@ -268,4 +268,40 @@ describe('FilesModule', () => {
     expect(removeItem).toHaveBeenCalledWith('photo-a.jpg');
     expect(container.textContent).toContain('Removed 1 selected photo after Android confirmation.');
   });
+
+  it('shows a live preview in the details panel for videos, not just photos', () => {
+    mount([item('Trip video', 'video', { mime: 'video/mp4' })]);
+    act(() => container.querySelector<HTMLButtonElement>('button[aria-label="Trip video, Video"]')?.click());
+    // MediaArtwork renders a generated cover for videos even without device art;
+    // the old code only ever showed the static icon box for non-photos.
+    const details = container.querySelector('[aria-label="File details"]');
+    expect(details?.querySelector('img')).not.toBeNull();
+  });
+
+  it('keeps thumbnails on list-view rows for photos and videos', () => {
+    mount([
+      item('a-photo.jpg', 'image', { mime: 'image/jpeg' }),
+      item('b-clip.mp4', 'video', { mime: 'video/mp4' }),
+    ]);
+    act(() => container.querySelector<HTMLButtonElement>('button[aria-label="List view"]')?.click());
+    const rows = [...container.querySelectorAll('button[aria-label$=", Photo"], button[aria-label$=", Video"]')];
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row.querySelector('[class*="aspect-square"]')).not.toBeNull();
+    }
+  });
+
+  it('renders thumbnails in duplicate group rows', () => {
+    const hash = 'b'.repeat(64);
+    mount([
+      item('dup-a.jpg', 'image', { mime: 'image/jpeg', metadata: { sha256: hash } }),
+      item('dup-b.jpg', 'image', { mime: 'image/jpeg', metadata: { sha256: hash } }),
+    ]);
+    act(() => [...container.querySelectorAll('button')].find((button) => button.textContent === 'Duplicates')?.click());
+    const rows = container.querySelectorAll('input[aria-label^="Select dup-"]');
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row.closest('li')?.querySelector('[class*="aspect-square"]')).not.toBeNull();
+    }
+  });
 });

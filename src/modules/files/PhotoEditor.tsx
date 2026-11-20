@@ -58,6 +58,8 @@ export function PhotoEditor({ src, mode, onCancel, onSave }: PhotoEditorProps) {
   const [saturate, setSaturate] = useState(1);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** False while a fresh image is loading, so the photo can bootstrap invisibly. */
+  const [imageReady, setImageReady] = useState(false);
 
   const hostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -268,6 +270,11 @@ export function PhotoEditor({ src, mode, onCancel, onSave }: PhotoEditorProps) {
     ? `brightness(${brightness}) contrast(${contrast}) saturate(${saturate})`
     : undefined;
 
+  // A new working image has to load before it can be measured again.
+  useEffect(() => {
+    setImageReady(false);
+  }, [working]);
+
   return (
     <div className="fixed inset-0 z-[70] flex flex-col bg-black text-white">
       <header className="flex flex-none items-center gap-2 px-3 pb-2 pt-[calc(var(--safe-area-top)+8px)]">
@@ -286,8 +293,19 @@ export function PhotoEditor({ src, mode, onCancel, onSave }: PhotoEditorProps) {
       </header>
 
       <div ref={hostRef} className="relative min-h-0 flex-1 touch-none select-none overflow-hidden">
-        {fitted.w > 0 && (
-          <div style={{ left: fitted.left, top: fitted.top, width: fitted.w, height: fitted.h }} className="absolute">
+        {/* The photo mounts even before the host is measured — a 1×1 invisible
+            bootstrap. Gating the element behind the measured rectangle would
+            deadlock: fitted needs natural, natural needs onLoad, onLoad needs
+            the element. */}
+        {(!imageReady || fitted.w > 0) && (
+          <div
+            style={
+              fitted.w > 0
+                ? { left: fitted.left, top: fitted.top, width: fitted.w, height: fitted.h }
+                : { left: 0, top: 0, width: 1, height: 1 }
+            }
+            className={fitted.w > 0 ? 'absolute' : 'pointer-events-none absolute opacity-0'}
+          >
             <img
               ref={imageRef}
               src={working}
@@ -296,6 +314,7 @@ export function PhotoEditor({ src, mode, onCancel, onSave }: PhotoEditorProps) {
               onLoad={(event) => {
                 const image = event.currentTarget;
                 setNatural({ w: image.naturalWidth, h: image.naturalHeight });
+                setImageReady(true);
               }}
               className="h-full w-full object-fill"
               style={{
@@ -303,7 +322,7 @@ export function PhotoEditor({ src, mode, onCancel, onSave }: PhotoEditorProps) {
                 filter: previewFilter,
               }}
             />
-            {mode !== 'edit' && (
+            {fitted.w > 0 && mode !== 'edit' && (
               <canvas
                 ref={canvasRef}
                 className="absolute inset-0 h-full w-full touch-none"
@@ -329,7 +348,7 @@ export function PhotoEditor({ src, mode, onCancel, onSave }: PhotoEditorProps) {
                 }}
               />
             )}
-            {mode === 'crop' && (
+            {fitted.w > 0 && mode === 'crop' && (
               <>
                 <div
                   className="absolute inset-0 bg-black/50"

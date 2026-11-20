@@ -627,6 +627,10 @@ export function FilesModule({
         >
           <MediaArtwork item={selectedItem} shape="banner" />
         </button>
+      ) : selectedItem.kind === 'video' || selectedItem.kind === 'audio' || selectedItem.mime === 'application/pdf' ? (
+        <div className="mb-5 w-full overflow-hidden rounded-xl border border-[var(--border)]">
+          <MediaArtwork item={selectedItem} shape="banner" />
+        </div>
       ) : (
         <div className="mb-5 flex aspect-[4/3] items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface-2)]">
           {(() => {
@@ -1215,7 +1219,13 @@ export function FilesModule({
                                 checked={selectedRemovalIds.has(item.id)}
                                 onChange={() => toggleRemovalSelection(group.items, item.id)}
                               />
-                              <Image aria-hidden size={18} className="shrink-0 text-[var(--accent-files)]" />
+                              {item.kind === 'image' ? (
+                                <span className="h-10 w-10 shrink-0 overflow-hidden rounded-md">
+                                  <MediaArtwork item={item} shape="square" />
+                                </span>
+                              ) : (
+                                <Image aria-hidden size={18} className="shrink-0 text-[var(--accent-files)]" />
+                              )}
                               <span className="min-w-0 flex-1 truncate text-sm">{item.title || 'Untitled photo'}</span>
                               {item.flags.hidden && <span className="rounded-full bg-[var(--surface)] px-2 py-1 text-xs">Hidden</span>}
                               <span className="text-xs text-[var(--muted)]">{formatSize(item.size)}</span>
@@ -1322,9 +1332,14 @@ export function FilesModule({
                         view === 'grid' ? 'p-3' : 'flex min-h-16 items-center gap-3 px-3 py-2',
                       )}
                     >
-                      {view === 'grid' && (item.kind === 'image' || item.kind === 'video' || item.mime === 'application/pdf') ? (
-                        <span className="mb-3 block overflow-hidden rounded-lg">
-                          <MediaArtwork item={item} shape={filter === 'image' ? 'square' : 'tile'} />
+                      {item.kind === 'image' || item.kind === 'video' || item.mime === 'application/pdf' ? (
+                        <span
+                          className={clsx(
+                            'block shrink-0 overflow-hidden rounded-lg',
+                            view === 'grid' ? 'mb-3 w-full' : 'h-11 w-11',
+                          )}
+                        >
+                          <MediaArtwork item={item} shape={view === 'grid' && filter !== 'image' ? 'tile' : 'square'} />
                         </span>
                       ) : (
                         <span className={clsx('flex shrink-0 items-center justify-center rounded-lg bg-[var(--accent-files-soft)] text-[var(--accent-files)]', view === 'grid' ? 'mb-3 aspect-[4/3] w-full' : 'h-11 w-11')}>

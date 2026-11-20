@@ -17,6 +17,9 @@ const inFlight = new Map<string, Promise<string | null>>();
 
 /** True when Android can decode a preview from this item (media, photos, PDFs). */
 function supportsDevicePreview(item: OgItem): boolean {
+  // Scanned files can arrive without a mime (kind inferred from the filename),
+  // so the kind alone still qualifies for a decode attempt.
+  if (item.kind === 'image' || item.kind === 'video' || item.kind === 'audio') return true;
   const mime = item.mime ?? '';
   if (/^(audio|video|image)\//.test(mime)) return true;
   return mime === 'application/pdf' || /\.pdf$/i.test(item.title);
@@ -31,8 +34,10 @@ async function loadDeviceArtwork(item: OgItem): Promise<string | null> {
   const pending = inFlight.get(item.id);
   if (pending) return pending;
 
-  const isMedia = /^(audio|video)\//.test(item.mime ?? '');
-  const request = (isMedia ? deviceScanner.getArtwork(uri) : deviceScanner.getThumbnail(uri, item.mime ?? ''))
+  // Audio wants embedded album art first; everything else goes through the
+  // thumbnail path, which also frames videos and tolerates non-content URIs.
+  const isAudio = item.kind === 'audio' || /^audio\//.test(item.mime ?? '');
+  const request = (isAudio ? deviceScanner.getArtwork(uri) : deviceScanner.getThumbnail(uri, item.mime ?? ''))
     .then((result) => {
       artworkCache.set(item.id, result);
       if (result) rememberArtwork(item, result);
