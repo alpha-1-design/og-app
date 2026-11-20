@@ -319,9 +319,11 @@ public class DeviceScannerPlugin extends Plugin {
 
     /** True when the mime says "some file" rather than a real type (rare formats). */
     private static boolean isGenericMime(String mime) {
-        return mime == null || mime.isEmpty()
-            || mime.equals("application/octet-stream")
+        if (mime == null || mime.isEmpty()) return true;
+        return mime.equals("application/octet-stream")
             || mime.equals("application/binary")
+            || mime.equals("application/unknown")
+            || mime.equals("application/x-unknown")
             || mime.equals("binary/octet-stream")
             || mime.equals("*/*");
     }
@@ -1320,12 +1322,6 @@ public class DeviceScannerPlugin extends Plugin {
             && !normalizedMime.startsWith("video/")
             && (isGenericMime(normalizedMime) || normalizedMime.equals("application/x-matroska"))
             && kindForExtension(title) != null;
-    }
-
-    private boolean isGenericMime(String mime) {
-        return mime.isEmpty() || mime.equals("*/*") || mime.equals("application/octet-stream")
-            || mime.equals("application/binary") || mime.equals("application/unknown")
-            || mime.equals("application/x-unknown") || mime.equals("binary/octet-stream");
     }
 
     private String kindForExtension(String title) {

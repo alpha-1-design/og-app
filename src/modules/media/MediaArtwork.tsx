@@ -36,8 +36,18 @@ async function loadDeviceArtwork(item: OgItem): Promise<string | null> {
 
   // Audio wants embedded album art first; everything else goes through the
   // thumbnail path, which also frames videos and tolerates non-content URIs.
+  // Call inside the promise chain so a missing/older native method becomes a
+  // handled miss instead of a synchronous unhandled error.
   const isAudio = item.kind === 'audio' || /^audio\//.test(item.mime ?? '');
-  const request = (isAudio ? deviceScanner.getArtwork(uri) : deviceScanner.getThumbnail(uri, item.mime ?? ''))
+  const request = Promise.resolve()
+    .then(() => {
+      if (isAudio) {
+        return typeof deviceScanner.getArtwork === 'function' ? deviceScanner.getArtwork(uri) : null;
+      }
+      return typeof deviceScanner.getThumbnail === 'function'
+        ? deviceScanner.getThumbnail(uri, item.mime ?? '')
+        : null;
+    })
     .then((result) => {
       artworkCache.set(item.id, result);
       if (result) rememberArtwork(item, result);

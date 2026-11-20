@@ -366,7 +366,7 @@ public class PlaybackService extends Service {
                 if (!itemTitle.isEmpty()) metadata.setTitle(itemTitle);
                 if (!itemArtist.isEmpty()) metadata.setArtist(itemArtist);
                 byte[] artwork = artworkBytes(entry.optString("artwork", ""));
-                if (artwork != null) metadata.setArtworkData(artwork, "image/jpeg");
+                if (artwork != null) metadata.setArtworkData(artwork, MediaMetadata.PICTURE_TYPE_FRONT_COVER);
                 builder.setMediaId(mediaId).setMediaMetadata(metadata.build());
                 String entryMime = entry.optString("mime", "");
                 if (!entryMime.isEmpty()) builder.setMimeType(entryMime);
