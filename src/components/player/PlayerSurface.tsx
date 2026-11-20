@@ -23,7 +23,7 @@ import { usePlayerStore } from '../../store/usePlayerStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { MediaArtwork } from '../../modules/media/MediaArtwork';
 import { Music2 } from 'lucide-react';
-import { activeLyricLine, looksLikeLrc, parseLyrics, pseudoTimedLines, resolveLyrics, type LyricLine } from '../../services/lyrics';
+import { activeLyricLine, looksLikeLrc, normalizePastedLyrics, parseLyrics, pseudoTimedLines, resolveLyrics, type LyricLine } from '../../services/lyrics';
 import { getPlatform } from '../../platform/runtime';
 import { mediaPlayer, type MediaTrackInfo } from '../../platform/capacitor/mediaPlayer';
 import { Sheet } from '../ui/Sheet';
@@ -103,6 +103,8 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
   const [tick, forceTick] = useState(0);
   const [lyrics, setLyrics] = useState<LyricLine[] | null>(null);
   const [lyricsOpen, setLyricsOpen] = useState(false);
+  const [lyricsEditorOpen, setLyricsEditorOpen] = useState(false);
+  const [lyricsDraft, setLyricsDraft] = useState('');
   const [tracks, setTracks] = useState<MediaTrackInfo[]>([]);
   const [tracksOpen, setTracksOpen] = useState(false);
   const [selectedVideoTrackKey, setSelectedVideoTrackKey] = useState<string | null>(null);
@@ -120,6 +122,8 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
   useEffect(() => {
     setLyrics(null);
     setLyricsOpen(false);
+    setLyricsEditorOpen(false);
+    setLyricsDraft('');
     setTracks([]);
     setSelectedVideoTrackKey(null);
     setTracksOpen(false);
@@ -178,6 +182,27 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
     setTracksOpen(false);
     void loadLyrics();
     setLyricsOpen(true);
+  };
+
+  const openLyricsEditor = () => {
+    const item = useLibraryStore.getState().items.find((entry) => entry.id === current?.id);
+    setLyricsDraft(typeof item?.metadata.lyrics === 'string' ? item.metadata.lyrics : '');
+    setLyricsEditorOpen(true);
+  };
+
+  /** Persists the user's own lyrics (LRC keeps timing; plain lines spread out). */
+  const savePastedLyrics = () => {
+    if (!current) return;
+    const item = useLibraryStore.getState().items.find((entry) => entry.id === current.id);
+    const lines = normalizePastedLyrics(lyricsDraft, usePlayerStore.getState().durationMs);
+    setLyrics(lines ?? []);
+    if (item) {
+      const metadata = { ...item.metadata };
+      if (lines) metadata.lyrics = lyricsDraft.trim();
+      else delete metadata.lyrics;
+      void useLibraryStore.getState().upsertItem({ ...item, metadata }).catch(() => undefined);
+    }
+    setLyricsEditorOpen(false);
   };
 
   const openTracks = () => {
@@ -461,21 +486,39 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
                   {lyrics === null ? (
                     <p className="text-sm text-[var(--muted)]">Loading…</p>
                   ) : lyrics.length === 0 ? (
-                    <p className="text-sm text-[var(--muted)]">No lyrics found for this track.</p>
+                    <>
+                      <p className="text-sm text-[var(--muted)]">No lyrics found for this track.</p>
+                      <button
+                        type="button"
+                        onClick={openLyricsEditor}
+                        className="mt-2 min-h-11 rounded-xl border border-[var(--border)] px-3 text-sm font-medium text-[var(--accent-ink)]"
+                      >
+                        Paste your own lyrics
+                      </button>
+                    </>
                   ) : (
-                    <div className="max-h-56 overflow-y-auto">
-                      {lyrics.map((line, index) => (
-                        <p
-                          key={`${line.atMs}-${index}`}
-                          className={clsx(
-                            'py-0.5 text-sm',
-                            index === activeLyricLine(lyrics, positionMs) ? 'font-semibold text-[var(--accent-ink)]' : 'text-[var(--muted)]',
-                          )}
-                        >
-                          {line.text}
-                        </p>
-                      ))}
-                    </div>
+                    <>
+                      <div className="max-h-56 overflow-y-auto">
+                        {lyrics.map((line, index) => (
+                          <p
+                            key={`${line.atMs}-${index}`}
+                            className={clsx(
+                              'py-0.5 text-sm',
+                              index === activeLyricLine(lyrics, positionMs) ? 'font-semibold text-[var(--accent-ink)]' : 'text-[var(--muted)]',
+                            )}
+                          >
+                            {line.text}
+                          </p>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={openLyricsEditor}
+                        className="mt-2 min-h-9 text-left text-xs text-[var(--muted)] underline decoration-dotted"
+                      >
+                        Edit or replace these lyrics
+                      </button>
+                    </>
                   )}
                 </div>
               )}
@@ -563,11 +606,13 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
                   <Mic2 size={20} className="shrink-0 text-[var(--muted)]" /> Lyrics
                 </button>
               </li>
-              <li>
-                <button type="button" className="flex min-h-14 w-full items-center gap-4 px-2 text-left text-[15px]" onClick={openTracks}>
-                  <ListEnd size={20} className="shrink-0 text-[var(--muted)]" /> Video quality, audio &amp; subtitles
-                </button>
-              </li>
+              {currentItem?.kind === 'video' && (
+                <li>
+                  <button type="button" className="flex min-h-14 w-full items-center gap-4 px-2 text-left text-[15px]" onClick={openTracks}>
+                    <ListEnd size={20} className="shrink-0 text-[var(--muted)]" /> Video quality, audio &amp; subtitles
+                  </button>
+                </li>
+              )}
               <li>
                 <button type="button" className="flex min-h-14 w-full items-center gap-4 px-2 text-left text-[15px]" onClick={() => void cycleSpeed()}>
                   <Gauge size={20} className="shrink-0 text-[var(--muted)]" /> Playback speed
@@ -610,6 +655,61 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
                 </div>
               </li>
             </ul>
+          </div>
+        </Sheet>
+      )}
+
+      {lyricsEditorOpen && (
+        <Sheet labelledBy="lyrics-editor-title" size="compact" onClose={() => setLyricsEditorOpen(false)}>
+          <div className="px-1 pb-2">
+            <h2 id="lyrics-editor-title" className="text-lg font-semibold">
+              {current?.title ? `Lyrics · ${current.title}` : 'Lyrics'}
+            </h2>
+            <p className="mt-1 text-xs leading-relaxed text-[var(--muted)]">
+              Paste lyrics with [00:12.34] timestamps to keep them synced, or plain lines to spread them across the track.
+            </p>
+            <textarea
+              value={lyricsDraft}
+              onChange={(event) => setLyricsDraft(event.target.value)}
+              rows={10}
+              aria-label="Lyrics text"
+              placeholder={'[00:12.34] First line\n[00:18.90] Second line'}
+              className="mt-3 w-full resize-y rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-3 font-mono text-sm leading-relaxed outline-none focus:border-[var(--accent)]"
+            />
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={savePastedLyrics}
+                disabled={!lyricsDraft.trim()}
+                className="min-h-11 rounded-xl bg-[var(--accent)] px-4 text-sm font-semibold text-[var(--accent-ink)] disabled:opacity-45"
+              >
+                Save lyrics
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLyricsDraft('');
+                  const item = useLibraryStore.getState().items.find((entry) => entry.id === current?.id);
+                  if (item) {
+                    const metadata = { ...item.metadata };
+                    delete metadata.lyrics;
+                    void useLibraryStore.getState().upsertItem({ ...item, metadata }).catch(() => undefined);
+                  }
+                  setLyrics([]);
+                  setLyricsEditorOpen(false);
+                }}
+                className="min-h-11 rounded-xl border border-[var(--border)] px-4 text-sm font-medium text-[var(--text-2)]"
+              >
+                Forget for this track
+              </button>
+              <button
+                type="button"
+                onClick={() => setLyricsEditorOpen(false)}
+                className="ml-auto min-h-11 rounded-xl px-4 text-sm text-[var(--muted)]"
+              >
+                Cancel
+              </button>
+            </div>
           </div>
         </Sheet>
       )}

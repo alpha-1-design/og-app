@@ -53,6 +53,7 @@ import org.json.JSONObject;
  */
 public class PlaybackService extends Service {
     static final String EXTRA_URI = "og.playback.uri";
+    private static final String TAG = "OGPlayback";
     static final String EXTRA_TITLE = "og.playback.title";
     static final String EXTRA_ARTIST = "og.playback.artist";
     static final String EXTRA_MIME = "og.playback.mime";
@@ -516,24 +517,30 @@ public class PlaybackService extends Service {
         PlaybackService svc = instance;
         List<String[]> tracks = new ArrayList<>();
         if (svc == null || svc.player == null) return tracks;
-        for (Tracks.Group group : svc.player.getCurrentTracks().getGroups()) {
-            for (int index = 0; index < group.length; index++) {
-                Format format = group.getTrackFormat(index);
-                String type = group.getType() == C.TRACK_TYPE_TEXT
-                    || (format.sampleMimeType != null && format.sampleMimeType.startsWith("text/"))
-                    ? "text"
-                    : group.getType() == C.TRACK_TYPE_VIDEO ? "video" : "audio";
-                String label = format.language == null ? type : type + " · " + format.language;
-                if (format.width > 0 && format.height > 0) label += " · " + format.width + "×" + format.height;
-                if (format.bitrate > 0) label += " · " + (format.bitrate / 1000) + " kbps";
-                tracks.add(new String[]{
-                    type,
-                    String.valueOf(group.getMediaTrackGroup()),
-                    label,
-                    String.valueOf(group.isTrackSelected(index)),
-                    String.valueOf(index),
-                });
+        try {
+            for (Tracks.Group group : svc.player.getCurrentTracks().getGroups()) {
+                for (int index = 0; index < group.length; index++) {
+                    Format format = group.getTrackFormat(index);
+                    String type = group.getType() == C.TRACK_TYPE_TEXT
+                        || (format.sampleMimeType != null && format.sampleMimeType.startsWith("text/"))
+                        ? "text"
+                        : group.getType() == C.TRACK_TYPE_VIDEO ? "video" : "audio";
+                    String label = format.language == null ? type : type + " · " + format.language;
+                    if (format.width > 0 && format.height > 0) label += " · " + format.width + "×" + format.height;
+                    if (format.bitrate > 0) label += " · " + (format.bitrate / 1000) + " kbps";
+                    tracks.add(new String[]{
+                        type,
+                        String.valueOf(group.getMediaTrackGroup()),
+                        label,
+                        String.valueOf(group.isTrackSelected(index)),
+                        String.valueOf(index),
+                    });
+                }
             }
+        } catch (RuntimeException exception) {
+            // A released or mid-transition player must degrade to an empty
+            // list instead of crashing the caller's process.
+            Log.w(TAG, "Track enumeration failed", exception);
         }
         return tracks;
     }

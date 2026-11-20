@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { activeLyricLine, looksLikeLrc, parseLyrics, pseudoTimedLines, resolveLyrics } from '../lyrics';
+import { activeLyricLine, looksLikeLrc, normalizePastedLyrics, parseLyrics, pseudoTimedLines, resolveLyrics } from '../lyrics';
 
 describe('parseLyrics', () => {
   it('parses LRC timestamps into timed lines', () => {
@@ -35,6 +35,29 @@ describe('pseudoTimedLines', () => {
 
   it('still produces lines when the duration is unknown', () => {
     expect(pseudoTimedLines('a\nb', 0)).toHaveLength(2);
+  });
+});
+
+describe('normalizePastedLyrics', () => {
+  it('keeps LRC timing for pasted synced lyrics', () => {
+    const lines = normalizePastedLyrics('[00:05] one\n[00:10] two', 90_000);
+    expect(lines).toEqual([
+      { atMs: 5_000, text: 'one' },
+      { atMs: 10_000, text: 'two' },
+    ]);
+  });
+
+  it('spreads plain pasted lyrics across the track', () => {
+    const lines = normalizePastedLyrics('first\nsecond', 100_000);
+    expect(lines).toEqual([
+      { atMs: 0, text: 'first' },
+      { atMs: 46_000, text: 'second' },
+    ]);
+  });
+
+  it('returns null for empty or whitespace-only paste', () => {
+    expect(normalizePastedLyrics('   \n  ', 90_000)).toBeNull();
+    expect(normalizePastedLyrics('', 90_000)).toBeNull();
   });
 });
 

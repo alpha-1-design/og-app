@@ -2,6 +2,7 @@ package com.og.library;
 
 import android.content.Intent;
 import android.net.Uri;
+import android.util.Log;
 
 import java.util.Locale;
 
@@ -17,6 +18,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 
 @CapacitorPlugin(name = "NativeMediaPlayer")
 public class NativeMediaPlayerPlugin extends Plugin implements MediaPlaybackEventHub.Listener {
+    private static final String TAG = "OGMedia";
     private boolean playerActive;
     private String activeUri;
     private final java.util.concurrent.ExecutorService lyricsExecutor = java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -238,14 +240,21 @@ public class NativeMediaPlayerPlugin extends Plugin implements MediaPlaybackEven
     @PluginMethod
     public void listTracks(PluginCall call) {
         JSArray tracks = new JSArray();
-        for (String[] track : NativeMediaPlayerActivity.describeActiveTracks()) {
-            JSObject entry = new JSObject();
-            entry.put("type", track[0]);
-            entry.put("groupId", track[1]);
-            entry.put("label", track[2]);
-            entry.put("selected", Boolean.parseBoolean(track[3]));
-            entry.put("trackIndex", Integer.parseInt(track[4]));
-            tracks.put(entry);
+        try {
+            for (String[] track : NativeMediaPlayerActivity.describeActiveTracks()) {
+                JSObject entry = new JSObject();
+                entry.put("type", track[0]);
+                entry.put("groupId", track[1]);
+                entry.put("label", track[2]);
+                entry.put("selected", Boolean.parseBoolean(track[3]));
+                entry.put("trackIndex", Integer.parseInt(track[4]));
+                tracks.put(entry);
+            }
+        } catch (RuntimeException exception) {
+            // A track descriptor the bridge cannot serialise must never take
+            // the whole app down; an empty list degrades to the "no alternate
+            // tracks" message.
+            Log.w(TAG, "Could not describe active tracks", exception);
         }
         JSObject result = new JSObject();
         result.put("tracks", tracks);

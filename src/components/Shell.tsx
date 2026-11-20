@@ -13,6 +13,7 @@ import { StickyNotesPanel } from './notes/StickyNotesPanel';
 import { ProfileAvatar } from './profile/ProfileAvatar';
 import { ProfileDialog } from './profile/ProfileDialog';
 import { ShareSheet } from './share/ShareSheet';
+import { WelcomeBack } from './WelcomeBack';
 import { hasFullscreenOverlay } from '../services/fullscreenOverlay';
 
 const availableModules = MODULES.filter(({ id }) => ['home', 'notes', 'files', 'projects', 'music', 'movies'].includes(id));
@@ -257,6 +258,7 @@ export function Shell() {
         />
       )}
       <ShareSheet />
+      <WelcomeBack />
     </div>
   );
 }

@@ -84,6 +84,17 @@ async function fetchLrclib(track: string, artist: string, durationMs: number): P
   }
 }
 
+/**
+ * Turns lyrics pasted by the user into panel-ready lines: LRC keeps its
+ * timing, plain text gets an even spread across the track. Returns null when
+ * there is nothing usable.
+ */
+export function normalizePastedLyrics(text: string, durationMs: number): LyricLine[] | null {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  return looksLikeLrc(trimmed) ? parseLyrics(trimmed) : pseudoTimedLines(trimmed, durationMs);
+}
+
 export interface ResolveLyricsInput {
   uri: string;
   title: string;
