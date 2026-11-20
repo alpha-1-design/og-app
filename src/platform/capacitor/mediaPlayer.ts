@@ -83,7 +83,7 @@ export const mediaPlayer = {
       artist?: string;
       mime?: string;
       startPositionMs?: number;
-      queue?: Array<{ id: string; uri: string; title: string; artist?: string; mime?: string }>;
+      queue?: Array<{ id: string; uri: string; title: string; artist?: string; mime?: string; artwork?: string }>;
       shuffle?: boolean;
       repeat?: 'off' | 'all' | 'one';
       speed?: number;
@@ -104,7 +104,18 @@ export const mediaPlayer = {
       startPositionMs: Math.max(0, options.startPositionMs ?? 0),
       ...(artist ? { artist } : {}),
       ...(mime ? { mime } : {}),
-      queue: JSON.stringify((options.queue?.length ? options.queue : [{ id: uri, uri, title: options.title?.trim() || 'Now playing', artist, mime }]).map(({ id, uri: itemUri, title, artist: itemArtist, mime: itemMime }) => ({ id, uri: itemUri, title, ...(itemArtist ? { artist: itemArtist } : {}), ...(itemMime ? { mime: itemMime } : {}) }))),
+      queue: JSON.stringify(
+        (options.queue?.length ? options.queue : [{ id: uri, uri, title: options.title?.trim() || 'Now playing', artist, mime }]).map(
+          ({ id, uri: itemUri, title, artist: itemArtist, mime: itemMime, artwork: itemArtwork }) => ({
+            id,
+            uri: itemUri,
+            title,
+            ...(itemArtist ? { artist: itemArtist } : {}),
+            ...(itemMime ? { mime: itemMime } : {}),
+            ...(itemArtwork ? { artwork: itemArtwork } : {}),
+          }),
+        ),
+      ),
       shuffle: options.shuffle ?? false,
       repeat: options.repeat ?? 'off',
       speed: options.speed ?? 1,
@@ -153,8 +164,8 @@ export const mediaPlayer = {
     return nativeMediaPlayer.previous();
   },
 
-  setQueue(queue: Array<{ id: string; uri: string; title: string; artist?: string; mime?: string }>): Promise<void> {
-    const serialized = JSON.stringify(queue.map(({ id, uri, title, artist, mime }) => ({ id, uri, title, ...(artist ? { artist } : {}), ...(mime ? { mime } : {}) })));
+  setQueue(queue: Array<{ id: string; uri: string; title: string; artist?: string; mime?: string; artwork?: string }>): Promise<void> {
+    const serialized = JSON.stringify(queue.map(({ id, uri, title, artist, mime, artwork }) => ({ id, uri, title, ...(artist ? { artist } : {}), ...(mime ? { mime } : {}), ...(artwork ? { artwork } : {}) })));
     return nativeMediaPlayer.setQueue({ queue: serialized });
   },
 

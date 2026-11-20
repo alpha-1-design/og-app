@@ -51,8 +51,9 @@ npx cap sync android
 
 ## Validation status (2026-11-20)
 
+- **Tester-reported fixes (2026-11-20):** (1) Deleting a photo never reached OG Trash — the photo viewer, detail panel and actions sheet ran the Android-confirmed hard delete (`requestMediaDelete` + `removeItem`) while the reversible `moveToOgTrash` dialog existed but was only wired for non-device files. Now "Move to OG Trash" is the primary action everywhere (PhotoViewer gained an `onMoveToTrash` prop + dialog), and "Delete <kind> from device" is a separate, clearly labeled destructive option (device files land in Android's own trash, restorable there — OG Trash only holds originals OG still has). (2) Music list timelines showed 0:00 for tracks whose `metadata.duration` the scanner could not measure (a 0 column is skipped in `DeviceScannerPlugin`) and nothing healed it. `usePlayerStore.syncPosition` now backfills `metadata.duration` (seconds) from the engine once per track, and `deviceLibrary.saveItems` carries a known duration forward across rescans like it already did for artwork. (3) The playback notification had no artwork because `PlaybackService.buildNotification` never set a large icon and `parseQueue` ignored artwork: queue entries now carry the scanner's `metadata.artwork` data URL (`PlayerEntry.artwork` → `mediaPlayer` JSON), and the service decodes it into `MediaMetadata.setArtworkData` + `setLargeIcon`. Java side DEVICE-UNVERIFIED (CI compiles).
 - `npm run lint` — clean.
-- `npm run test:run` — 338/338 tests across 63 files.
+- `npm run test:run` — 341/341 tests across 63 files.
 - `npm run build` — `tsc -b && vite build` green. Main chunk ~700 kB (gzip ~198 kB); DocumentReader + pdfjs load as a lazy ~350 kB chunk only when a PDF is opened. The two INEFFECTIVE_DYNAMIC_IMPORT warnings are gone (capacitor media-player and device-scanner imports are static now, matching how they are used elsewhere).
 - `npx cap sync android` — finishes; web assets copied to `android/app/src/main/assets/public`.
 - GitHub Actions CI green on `main` through commit `417e90f` (lint + test + build + Android compile).

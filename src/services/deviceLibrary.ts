@@ -62,10 +62,17 @@ async function saveItems(items: OgItem[]): Promise<number> {
   const existing = new Map(store.items.map((item) => [item.id, item]));
   const merged = items.map((item) => {
     const previous = existing.get(item.id);
-    const artwork = previous?.metadata.artwork;
-    const decorated = !artwork || item.metadata.artwork
-      ? item
-      : { ...item, metadata: { ...item.metadata, artwork } };
+    // Rescans can come back without artwork or a duration the library already
+    // knows; carrying those forward keeps list timelines from resetting to 0.
+    const carried: Record<string, unknown> = {};
+    if (previous?.metadata.artwork && !item.metadata.artwork) carried.artwork = previous.metadata.artwork;
+    const previousDuration = previous?.metadata.duration;
+    if (typeof previousDuration === 'number' && previousDuration > 0 && typeof item.metadata.duration !== 'number') {
+      carried.duration = previousDuration;
+    }
+    const decorated = Object.keys(carried).length > 0
+      ? { ...item, metadata: { ...item.metadata, ...carried } }
+      : item;
     return { item: decorated, changed: !previous || changedSinceScan(previous, decorated) };
   });
   const pending = merged.filter((entry) => entry.changed).map((entry) => entry.item);

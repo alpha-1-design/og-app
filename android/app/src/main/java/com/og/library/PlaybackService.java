@@ -9,6 +9,8 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
@@ -18,6 +20,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.util.Base64;
 import android.util.Log;
 import android.support.v4.media.session.MediaSessionCompat;
 
@@ -361,6 +364,8 @@ public class PlaybackService extends Service {
                 MediaMetadata.Builder metadata = new MediaMetadata.Builder();
                 if (!itemTitle.isEmpty()) metadata.setTitle(itemTitle);
                 if (!itemArtist.isEmpty()) metadata.setArtist(itemArtist);
+                byte[] artwork = artworkBytes(entry.optString("artwork", ""));
+                if (artwork != null) metadata.setArtworkData(artwork, "image/jpeg");
                 builder.setMediaId(mediaId).setMediaMetadata(metadata.build());
                 String entryMime = entry.optString("mime", "");
                 if (!entryMime.isEmpty()) builder.setMimeType(entryMime);
@@ -694,7 +699,26 @@ public class PlaybackService extends Service {
                 .setMediaSession(session.getSessionToken())
                 .setShowActionsInCompactView(0, 1, 2));
         }
+        if (player != null && player.getCurrentMediaItem() != null) {
+            byte[] artwork = player.getCurrentMediaItem().mediaMetadata.artworkData;
+            if (artwork != null && artwork.length > 0) {
+                Bitmap icon = BitmapFactory.decodeByteArray(artwork, 0, artwork.length);
+                if (icon != null) builder.setLargeIcon(icon);
+            }
+        }
         return builder.build();
+    }
+
+    /** Scanner artwork arrives as a data:image/...;base64 data URL. */
+    private static byte[] artworkBytes(String value) {
+        if (value == null || !value.startsWith("data:image/")) return null;
+        int comma = value.indexOf(',');
+        if (comma < 0 || comma + 1 >= value.length()) return null;
+        try {
+            return Base64.decode(value.substring(comma + 1), Base64.DEFAULT);
+        } catch (IllegalArgumentException error) {
+            return null;
+        }
     }
 
     private PendingIntent actionIntent(String action, int requestCode) {

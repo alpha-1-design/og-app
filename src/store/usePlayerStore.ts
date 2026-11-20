@@ -3,6 +3,7 @@ import type { WebPlaybackPosition, WebPlaybackState } from '../platform/web/medi
 import { create } from 'zustand';
 import type { OgItem } from '../types/OgItem';
 import { getPlatform } from '../platform/runtime';
+import { useLibraryStore } from './useLibraryStore';
 import { mediaPlayer } from '../platform/capacitor/mediaPlayer';
 
 export interface PlayerEntry {
@@ -11,6 +12,8 @@ export interface PlayerEntry {
   artist: string;
   mime: string;
   uri: string;
+  /** Data URL from the scanner's embedded-artwork pass; drives the media notification. */
+  artwork?: string;
 }
 
 export type RepeatMode = 'off' | 'all' | 'one';
@@ -52,7 +55,30 @@ export function entryFrom(item: OgItem): PlayerEntry {
     artist: String(item.metadata.artist ?? item.metadata.artists ?? ''),
     mime: item.mime,
     uri: item.sourcePath ?? '',
+    ...(typeof item.metadata.artwork === 'string' ? { artwork: item.metadata.artwork } : {}),
   };
+}
+
+/**
+ * The player learns a track's real length from the engine; persist it once so
+ * library lists never show 0:00 for files the scanner could not measure.
+ */
+const backfilledDurations = new Set<string>();
+
+function backfillTrackDuration(durationMs: number): void {
+  const current = usePlayerStore.getState().current;
+  const id = current?.id;
+  if (!id || !Number.isFinite(durationMs) || durationMs <= 0) return;
+  if (backfilledDurations.has(id)) return;
+  backfilledDurations.add(id);
+  const store = useLibraryStore.getState();
+  const item = store.items.find((entry) => entry.id === id);
+  if (!item || typeof item.metadata.duration === 'number') return;
+  const seconds = Math.round(durationMs / 1000);
+  if (seconds <= 0) return;
+  void store
+    .upsertItem({ ...item, metadata: { ...item.metadata, duration: seconds } })
+    .catch(() => undefined);
 }
 
 const SPEEDS = [1, 1.25, 1.5, 2, 0.75];
@@ -351,6 +377,7 @@ export const usePlayerStore = create<PlayerState>()((set, get) => {
       // the timeline never claims a track has finished while it still plays.
       const duration = isPlaying && positionMs > durationMs + 1_500 ? positionMs + 1_000 : durationMs;
       set({ positionMs, durationMs: duration, isPlaying });
+      backfillTrackDuration(duration);
       if (sleepAt && Date.now() >= sleepAt) {
         set({ sleepAt: null, isPlaying: false });
         void controls().then((api) => api.pause()).catch(() => undefined);

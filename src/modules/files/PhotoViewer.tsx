@@ -74,6 +74,8 @@ interface PhotoViewerProps {
   onClose: () => void;
   /** Runs the Android-confirmed delete; resolves true when the photo is gone. */
   onDelete?: (item: OgItem) => Promise<boolean>;
+  /** Reversible alternative: tags the library item as OG Trash and keeps the file. */
+  onMoveToTrash?: (item: OgItem) => void;
   /** Persists an edited copy and resolves the saved item, if any. */
   onSaveEdit?: (dataUrl: string, original: OgItem) => Promise<OgItem | null>;
 }
@@ -84,7 +86,7 @@ interface PhotoViewerProps {
  * The overflow menu owns the actions (details, share, draw, crop, adjust, delete)
  * so a photo never opens a metadata sheet before it opens itself.
  */
-export function PhotoViewer({ photos, initialId, onClose, onDelete, onSaveEdit }: PhotoViewerProps) {
+export function PhotoViewer({ photos, initialId, onClose, onDelete, onMoveToTrash, onSaveEdit }: PhotoViewerProps) {
   const [index, setIndex] = useState(() => Math.max(0, photos.findIndex((photo) => photo.id === initialId)));
   const [src, setSrc] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -94,6 +96,7 @@ export function PhotoViewer({ photos, initialId, onClose, onDelete, onSaveEdit }
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [editMode, setEditMode] = useState<PhotoEditMode | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmTrash, setConfirmTrash] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const gesture = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
@@ -277,10 +280,17 @@ export function PhotoViewer({ photos, initialId, onClose, onDelete, onSaveEdit }
             <MenuItem icon={<Pencil size={17} />} label="Draw" onClick={() => { setMenuOpen(false); setEditMode('draw'); }} />
             <MenuItem icon={<Crop size={17} />} label="Crop" onClick={() => { setMenuOpen(false); setEditMode('crop'); }} />
             <MenuItem icon={<SlidersHorizontal size={17} />} label="Edit" onClick={() => { setMenuOpen(false); setEditMode('edit'); }} />
+            {onMoveToTrash && (
+              <MenuItem
+                icon={<Trash2 size={17} />}
+                label="Move to OG Trash"
+                onClick={() => { setMenuOpen(false); setConfirmTrash(true); }}
+              />
+            )}
             {onDelete && (
               <MenuItem
                 icon={<Trash2 size={17} />}
-                label="Delete photo"
+                label="Delete from device"
                 danger
                 onClick={() => { setMenuOpen(false); setConfirmDelete(true); }}
               />
@@ -332,6 +342,40 @@ export function PhotoViewer({ photos, initialId, onClose, onDelete, onSaveEdit }
 
       {editMode && src && (
         <PhotoEditor src={src} mode={editMode} onCancel={() => setEditMode(null)} onSave={saveEdited} />
+      )}
+
+      {confirmTrash && (
+        <div className="absolute inset-0 z-30 grid place-items-end bg-black/60 p-4" role="presentation" onClick={() => setConfirmTrash(false)}>
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="viewer-trash-title"
+            onClick={(event) => event.stopPropagation()}
+            className="w-full rounded-2xl bg-[#1b1a18] p-5"
+          >
+            <h2 id="viewer-trash-title" className="text-base font-semibold">Move to OG Trash?</h2>
+            <p className="mt-2 text-sm text-white/60">
+              {photo.title || 'This photo'} moves out of your OG library. It stays on your device and can be restored from OG Trash at any time.
+            </p>
+            <div className="mt-4 flex justify-end gap-2">
+              <button type="button" onClick={() => setConfirmTrash(false)} className="min-h-11 rounded-lg px-4 text-sm text-white/80">
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!onMoveToTrash) return;
+                  onMoveToTrash(photo);
+                  setConfirmTrash(false);
+                  onClose();
+                }}
+                className="min-h-11 rounded-lg bg-[var(--danger)] px-4 text-sm font-semibold text-white"
+              >
+                Move to trash
+              </button>
+            </div>
+          </section>
+        </div>
       )}
 
       {confirmDelete && (

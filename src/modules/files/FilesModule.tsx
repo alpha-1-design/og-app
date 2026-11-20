@@ -666,11 +666,6 @@ export function FilesModule({
         <button type="button" onClick={() => setRenameItem(selectedItem)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--border)] px-3 text-sm">
           <Pencil aria-hidden size={15} /> Rename
         </button>
-        {canDeleteFromDevice(selectedItem) && !isOgTrashed(selectedItem) && (
-          <button type="button" onClick={() => setConfirmSinglePhotoDelete(true)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--danger)] px-3 text-sm text-[var(--danger)]">
-            <Trash2 aria-hidden size={15} /> Delete {KIND_LABEL[selectedItem.kind].toLowerCase()}
-          </button>
-        )}
         {isOgTrashed(selectedItem) ? (
           <>
             <button type="button" onClick={() => updateSelected(restoreFromOgTrash(selectedItem))} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--border)] px-3 text-sm">
@@ -680,12 +675,18 @@ export function FilesModule({
               <Trash2 aria-hidden size={15} /> Delete permanently
             </button>
           </>
-        ) : canDeleteFromDevice(selectedItem) ? null : (
-          /* Media the device can delete outright gets one action; the reversible
-             OG Trash step is only offered for files Android will not remove. */
-          <button type="button" onClick={() => setConfirmTrash(selectedItem)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--border)] px-3 text-sm">
-            <Trash2 aria-hidden size={15} /> Move to OG Trash
-          </button>
+        ) : (
+          <>
+            {/* Reversible first: the photo stays on the device and OG Trash keeps it. */}
+            <button type="button" onClick={() => setConfirmTrash(selectedItem)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--border)] px-3 text-sm">
+              <Trash2 aria-hidden size={15} /> Move to OG Trash
+            </button>
+            {canDeleteFromDevice(selectedItem) && (
+              <button type="button" onClick={() => setConfirmSinglePhotoDelete(true)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--danger)] px-3 text-sm text-[var(--danger)]">
+                <Trash2 aria-hidden size={15} /> Delete {KIND_LABEL[selectedItem.kind].toLowerCase()} from device
+              </button>
+            )}
+          </>
         )}
       </div>
       {selectedItem.sourcePath && (() => {
@@ -1444,20 +1445,7 @@ export function FilesModule({
             >
               <Check aria-hidden size={17} className="text-[var(--muted)]" /> Select multiple
             </button>
-            {canDeleteFromDevice(actionItem) && !isOgTrashed(actionItem) ? (
-              <button
-                type="button"
-                onClick={() => {
-                  const target = actionItem;
-                  setActionItem(null);
-                  setSelectedId(target.id);
-                  setConfirmSinglePhotoDelete(true);
-                }}
-                className="flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left text-sm text-[var(--danger)] hover:bg-[var(--danger-soft)]"
-              >
-                <Trash2 aria-hidden size={17} /> Delete {KIND_LABEL[actionItem.kind].toLowerCase()}
-              </button>
-            ) : (
+            {!isOgTrashed(actionItem) && (
               <button
                 type="button"
                 onClick={() => {
@@ -1469,6 +1457,20 @@ export function FilesModule({
                 className="flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left text-sm hover:bg-[var(--hover)]"
               >
                 <Trash2 aria-hidden size={17} className="text-[var(--muted)]" /> Move to OG Trash
+              </button>
+            )}
+            {canDeleteFromDevice(actionItem) && !isOgTrashed(actionItem) && (
+              <button
+                type="button"
+                onClick={() => {
+                  const target = actionItem;
+                  setActionItem(null);
+                  setSelectedId(target.id);
+                  setConfirmSinglePhotoDelete(true);
+                }}
+                className="flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left text-sm text-[var(--danger)] hover:bg-[var(--danger-soft)]"
+              >
+                <Trash2 aria-hidden size={17} /> Delete {KIND_LABEL[actionItem.kind].toLowerCase()} from device
               </button>
             )}
           </section>
@@ -1499,6 +1501,11 @@ export function FilesModule({
           initialId={viewerId}
           onClose={() => setViewerId(null)}
           onDelete={deleteDeviceFile}
+          onMoveToTrash={(target) => {
+            updateSelected(moveToOgTrash(target));
+            setViewerId(null);
+            setRemovalMessage('Moved to OG Trash. Find it under Filters → OG Trash.');
+          }}
           onSaveEdit={saveEditedCopy}
         />
       )}
@@ -1555,7 +1562,7 @@ export function FilesModule({
         <div className="fixed inset-0 z-[60] bg-[var(--scrim)]" role="presentation" onClick={() => setConfirmSinglePhotoDelete(false)}>
           <section role="dialog" aria-modal="true" aria-labelledby="delete-photo-title" className="absolute inset-x-4 bottom-4 mx-auto max-w-lg rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xl" onClick={(event) => event.stopPropagation()}>
             <h2 id="delete-photo-title" className="text-lg font-semibold">Delete this file?</h2>
-            <p className="mt-2 text-sm text-[var(--muted)]">Android will ask for confirmation. The photo is removed from OG only after Android confirms deletion.</p>
+            <p className="mt-2 text-sm text-[var(--muted)]">Android will ask for confirmation. The file leaves OG only after Android approves, and lands in Android's own trash — OG Trash keeps reversible copies only.</p>
             <div className="mt-5 flex justify-end gap-2">
               <button type="button" onClick={() => setConfirmSinglePhotoDelete(false)} className="min-h-11 rounded-lg border border-[var(--border)] px-4 text-sm">Cancel</button>
               <button type="button" disabled={scanning} onClick={() => void removeSinglePhoto()} className="min-h-11 rounded-lg bg-[var(--danger)] px-4 text-sm font-semibold text-white disabled:opacity-50">Continue to Android confirmation</button>

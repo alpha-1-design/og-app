@@ -1,7 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { usePlayerStore, type PlayerEntry } from '../usePlayerStore';
+import { entryFrom, usePlayerStore, type PlayerEntry } from '../usePlayerStore';
 
-const { controls, nativeNext } = vi.hoisted(() => ({ controls: { kind: 'web' as 'web' | 'capacitor' }, nativeNext: vi.fn(async () => undefined) }));
+const { controls, nativeNext, libraryItems, upsertItem } = vi.hoisted(() => ({
+  controls: { kind: 'web' as 'web' | 'capacitor' },
+  nativeNext: vi.fn(async () => undefined),
+  libraryItems: { current: [] as Array<{ id: string; metadata: Record<string, unknown> }> },
+  upsertItem: vi.fn(async (item: { id: string; metadata: Record<string, unknown> }) => {
+    void item;
+    return undefined;
+  }),
+}));
+vi.mock('../useLibraryStore', () => ({
+  useLibraryStore: {
+    getState: () => ({ items: libraryItems.current, upsertItem }),
+  },
+}));
 vi.mock('../../platform/capacitor/mediaPlayer', () => ({
   mediaPlayer: {
     open: vi.fn(async () => undefined),
@@ -42,6 +55,8 @@ const entries: PlayerEntry[] = ['a', 'b', 'c'].map((id) => ({
 
 beforeEach(() => {
   controls.kind = 'web';
+  upsertItem.mockClear();
+  libraryItems.current = [];
   usePlayerStore.setState({
     current: entries[0],
     queue: entries,
@@ -61,6 +76,25 @@ describe('usePlayerStore queue navigation', () => {
     const state = usePlayerStore.getState();
     expect(state.current?.id).toBe('b');
     expect(state.queue.map((entry) => entry.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('backfills a missing track duration from playback, in seconds', async () => {
+    usePlayerStore.setState({ current: { ...entries[0], id: 'backfill-a' } });
+    libraryItems.current = [{ id: 'backfill-a', metadata: {} }];
+
+    usePlayerStore.getState().syncPosition(1_000, 201_500, true);
+    await vi.waitFor(() => expect(upsertItem).toHaveBeenCalledTimes(1));
+    const saved = upsertItem.mock.calls[0]?.[0];
+    expect(saved.metadata.duration).toBe(202);
+  });
+
+  it('does not overwrite a duration the library already knows', async () => {
+    libraryItems.current = [{ id: 'known-duration-a', metadata: { duration: 30 } }];
+    usePlayerStore.setState({ current: { ...entries[0], id: 'known-duration-a' } });
+
+    usePlayerStore.getState().syncPosition(1_000, 201_500, true);
+    await Promise.resolve();
+    expect(upsertItem).not.toHaveBeenCalled();
   });
 
   it('keeps the whole queue when going back to the previous track', async () => {
@@ -92,5 +126,28 @@ describe('usePlayerStore queue navigation', () => {
     usePlayerStore.getState().setRepeat('all');
     expect(usePlayerStore.getState().shuffle).toBe(true);
     expect(usePlayerStore.getState().repeat).toBe('all');
+  });
+});
+
+describe('entryFrom', () => {
+  it('carries scanner artwork into the player entry for the notification', () => {
+    const entry = entryFrom({
+      id: 'art',
+      kind: 'audio',
+      title: 'Song',
+      mime: 'audio/mpeg',
+      size: 1,
+      blobKey: null,
+      sourcePath: 'content://media/audio/9',
+      sourceDevice: 'local',
+      createdAt: 0,
+      modifiedAt: 0,
+      tags: [],
+      collections: [],
+      flags: { pinned: false, hidden: false, vault: false },
+      metadata: { artwork: 'data:image/jpeg;base64,QUJD' },
+    });
+    expect(entry.artwork).toBe('data:image/jpeg;base64,QUJD');
+    expect(entry.uri).toBe('content://media/audio/9');
   });
 });
