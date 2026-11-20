@@ -300,24 +300,26 @@ export function MoviesModule({
               </select>
             </label>
           </div>
-          <div role="group" aria-label="Filter movies by watch status" className="mb-3 flex flex-wrap gap-2 pb-1">
-            {([
-              ['all', 'All'],
-              ['progress', 'In progress'],
-              ['unwatched', 'Unwatched'],
-              ['watched', 'Watched'],
-              ['watchlist', 'Watchlist'],
-            ] as const).map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={viewing === value}
-                onClick={() => setViewing(value)}
-                className={`min-h-11 shrink-0 rounded-full border px-3 text-sm ${viewing === value ? 'border-[var(--accent-movies)] bg-[var(--accent-movies-soft)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)]'}`}
-              >
-                {label}
-              </button>
-            ))}
+          <div className="-mx-1 mb-3 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <div role="group" aria-label="Filter movies by watch status" className="flex w-max gap-2">
+              {([
+                ['all', 'All'],
+                ['progress', 'In progress'],
+                ['unwatched', 'Unwatched'],
+                ['watched', 'Watched'],
+                ['watchlist', 'Watchlist'],
+              ] as const).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={viewing === value}
+                  onClick={() => setViewing(value)}
+                  className={`min-h-11 shrink-0 rounded-full border px-3 text-sm ${viewing === value ? 'border-[var(--accent-movies)] bg-[var(--accent-movies-soft)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)]'}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
           {episodeGroups.length > 0 && (
             <div className="mb-3">

@@ -275,19 +275,21 @@ export function MusicModule({
               </select>
             </label>
           </div>
-          <div role="group" aria-label="Smart playlists" className="flex flex-wrap gap-2 pb-1">
-            {visibleSmartPlaylists.map((playlist) => (
-              <button
-                key={playlist.id}
-                type="button"
-                title={playlist.description}
-                aria-pressed={smart === playlist.id}
-                onClick={() => setSmart(smart === playlist.id ? '' : playlist.id)}
-                className={`min-h-11 shrink-0 rounded-full border px-3 text-sm ${smart === playlist.id ? 'border-[var(--accent-music)] bg-[var(--accent-music-soft)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)]'}`}
-              >
-                {playlist.label}
-              </button>
-            ))}
+          <div className="-mx-1 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <div role="group" aria-label="Smart playlists" className="flex w-max gap-2">
+              {visibleSmartPlaylists.map((playlist) => (
+                <button
+                  key={playlist.id}
+                  type="button"
+                  title={playlist.description}
+                  aria-pressed={smart === playlist.id}
+                  onClick={() => setSmart(smart === playlist.id ? '' : playlist.id)}
+                  className={`min-h-11 shrink-0 rounded-full border px-3 text-sm ${smart === playlist.id ? 'border-[var(--accent-music)] bg-[var(--accent-music-soft)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)]'}`}
+                >
+                  {playlist.label}
+                </button>
+              ))}
+            </div>
           </div>
           {genres.length > 0 && (
             <div role="group" aria-label="Filter music by genre" className="flex flex-wrap gap-2 pb-1">

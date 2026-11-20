@@ -63,6 +63,7 @@ import { SketchPreview } from './SketchPreview';
 import type { Stroke } from '../../services/whiteboardGeometry';
 import { useMediaQuery } from './useMediaQuery';
 import { useKeyboardStore } from '../../store/useKeyboardStore';
+import { useChromeStore } from '../../store/useChromeStore';
 import { contextAt } from '../../modules/notes/prediction';
 import { deleteAt, insertKey, moveByChar } from '../../modules/notes/typing';
 import { MarkdownView } from './MarkdownView';
@@ -242,6 +243,14 @@ export function NoteEditor({
   useEffect(() => {
     void loadKeyboard().catch(() => undefined);
   }, [loadKeyboard]);
+
+  // The in-app keyboard owns the bottom edge of the screen while it is open, so
+  // the shell drops the bottom nav instead of parking it under the keys.
+  const setKeyboardOpen = useChromeStore((state) => state.setKeyboardOpen);
+  useEffect(() => {
+    setKeyboardOpen(keyboardActive);
+    return () => setKeyboardOpen(false);
+  }, [keyboardActive, setKeyboardOpen]);
   const audioItems = useMemo(
     () =>
       libraryItems.flatMap((entry) =>

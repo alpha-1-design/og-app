@@ -6,6 +6,7 @@ import { useAuthStore } from '../store/useAuthStore';
 import { notifyRootChanged, setRootBack } from '../services/backNavigation';
 import { useProfileStore } from '../store/useProfileStore';
 import { usePlayerStore } from '../store/usePlayerStore';
+import { useChromeStore } from '../store/useChromeStore';
 import { ModuleView } from '../modules/ModuleView';
 import { PlayerSurface } from './player/PlayerSurface';
 import { StickyNotesPanel } from './notes/StickyNotesPanel';
@@ -101,6 +102,9 @@ export function Shell() {
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
   const [navExpanded, setNavExpanded] = useState(false);
   const immersiveSection = currentModule === 'music' || currentModule === 'movies';
+  // The note editor's in-app keyboard needs the bottom edge of the screen, so the
+  // nav disappears entirely (no restore bubble to sit on top of the keys).
+  const keyboardOpen = useChromeStore((state) => state.keyboardOpen);
   const navCollapsed = (fullscreenOpen || immersiveSection) && !navExpanded;
   const hasMiniPlayer = usePlayerStore((state) => Boolean(state.current));
 
@@ -210,8 +214,8 @@ export function Shell() {
             />
           </div>
         </main>
-        <PlayerSurface insetBottom={navCollapsed} />
-        {navCollapsed ? (
+        <PlayerSurface insetBottom={navCollapsed || keyboardOpen} />
+        {keyboardOpen ? null : navCollapsed ? (
           // With the nav collapsed the mini player owns the bottom edge, so the
           // restore bubble sits above it instead of on top of it.
           <button
