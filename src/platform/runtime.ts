@@ -1,15 +1,16 @@
-import type { AlarmApi, BiometricsApi, CryptoApi, DatabaseApi, FileSystemApi, NotificationsApi, PrivacyApi } from './index';
+import type { AlarmApi, BiometricsApi, CryptoApi, DatabaseApi, DiagnosticsApi, FileSystemApi, NotificationsApi, PrivacyApi } from './index';
 import {
   CapacitorAlarm,
   CapacitorBiometrics,
   CapacitorCrypto,
   CapacitorDatabase,
+  CapacitorDiagnostics,
   CapacitorFileSystem,
   CapacitorNotifications,
   CapacitorPrivacy,
 } from './capacitor';
-import { TauriAlarm, TauriBiometrics, TauriCrypto, TauriDatabase, TauriFileSystem, TauriNotifications, TauriPrivacy } from './tauri';
-import { WebAlarm, WebBiometrics, WebCryptoApi, WebDatabase, WebFileSystem, WebNotifications, WebPrivacy } from './web';
+import { TauriAlarm, TauriBiometrics, TauriCrypto, TauriDatabase, TauriDiagnostics, TauriFileSystem, TauriNotifications, TauriPrivacy } from './tauri';
+import { WebAlarm, WebBiometrics, WebCryptoApi, WebDatabase, WebDiagnostics, WebFileSystem, WebNotifications, WebPrivacy } from './web';
 
 export type PlatformKind = 'web' | 'capacitor' | 'tauri';
 
@@ -22,6 +23,7 @@ export interface PlatformAdapter {
   notifications: NotificationsApi;
   alarm: AlarmApi;
   privacy: PrivacyApi;
+  diagnostics: DiagnosticsApi;
 }
 
 interface CapacitorGlobal {
@@ -55,6 +57,7 @@ const adapters: Record<PlatformKind, PlatformAdapter> = {
     notifications: new WebNotifications(),
     alarm: new WebAlarm(),
     privacy: new WebPrivacy(),
+    diagnostics: new WebDiagnostics(),
   },
   capacitor: {
     kind: 'capacitor',
@@ -65,6 +68,7 @@ const adapters: Record<PlatformKind, PlatformAdapter> = {
     notifications: new CapacitorNotifications(),
     alarm: new CapacitorAlarm(),
     privacy: new CapacitorPrivacy(),
+    diagnostics: new CapacitorDiagnostics(),
   },
   tauri: {
     kind: 'tauri',
@@ -75,6 +79,7 @@ const adapters: Record<PlatformKind, PlatformAdapter> = {
     notifications: new TauriNotifications(),
     alarm: new TauriAlarm(),
     privacy: new TauriPrivacy(),
+    diagnostics: new TauriDiagnostics(),
   },
 };
 

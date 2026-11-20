@@ -3,6 +3,7 @@ import type { WebPlaybackPosition, WebPlaybackState } from '../platform/web/medi
 import { create } from 'zustand';
 import type { OgItem } from '../types/OgItem';
 import { getPlatform } from '../platform/runtime';
+import { mediaPlayer } from '../platform/capacitor/mediaPlayer';
 
 export interface PlayerEntry {
   id: string;
@@ -90,7 +91,7 @@ function loadControls(): Promise<Controls> {
   if (!controlsPromise || controlsPlatform !== platform) {
     controlsPlatform = platform;
     controlsPromise = platform === 'capacitor'
-      ? import('../platform/capacitor/mediaPlayer').then(({ mediaPlayer }) => ({
+      ? Promise.resolve({
           open: (uri, options) => mediaPlayer.open(uri, options),
           setQueue: (queue) => mediaPlayer.setQueue(queue),
           setShuffle: (enabled) => mediaPlayer.setShuffle(enabled),
@@ -103,7 +104,7 @@ function loadControls(): Promise<Controls> {
           pause: () => mediaPlayer.pause(),
           seekTo: (positionMs) => mediaPlayer.seekTo(positionMs),
           setSpeed: (speed) => mediaPlayer.setSpeed(speed),
-        }))
+        })
       : import('../platform/web/mediaPlayer').then(({ webMediaPlayer }) => ({
           open: (uri, options) => webMediaPlayer.open(uri, options),
           setShuffle: async () => undefined,
@@ -134,7 +135,6 @@ export async function attachPlaybackListeners(): Promise<void> {
   if (listenersWired) return;
   listenersWired = true;
   if (getPlatform().kind === 'capacitor') {
-    const { mediaPlayer } = await import('../platform/capacitor/mediaPlayer');
     await mediaPlayer.addListener('position', (event) => {
       usePlayerStore.getState().syncPosition(event.positionMs, event.durationMs, event.isPlaying);
     });

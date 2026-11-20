@@ -6,3 +6,4 @@ export { WebFileSystem } from './filesystem';
 export { webMediaPlayer } from './mediaPlayer';
 export { WebNotifications } from './notifications';
 export { WebPrivacy } from './privacy';
+export { WebDiagnostics } from './diagnostics';

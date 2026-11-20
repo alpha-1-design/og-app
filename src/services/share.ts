@@ -1,5 +1,6 @@
 import type { OgItem } from '../types/OgItem';
 import { bodyOf } from '../modules/notes/notesUtils';
+import { deviceScanner } from '../platform/capacitor/deviceScanner';
 import { getPlatform } from '../platform/runtime';
 
 export type ShareResult = 'shared' | 'copied' | 'downloaded' | 'unavailable';
@@ -94,7 +95,6 @@ export async function shareItemFile(item: OgItem, draft: ShareDraft): Promise<Sh
   if (!item.sourcePath) return 'unavailable';
   if (getPlatform().kind === 'capacitor' && item.sourcePath.startsWith('content://')) {
     try {
-      const { deviceScanner } = await import('../platform/capacitor/deviceScanner');
       await deviceScanner.shareFile(item.sourcePath, draft.title || draft.filename, item.mime || 'application/octet-stream');
       return 'shared';
     } catch {

@@ -8,6 +8,7 @@ import { useAuthStore } from './store/useAuthStore';
 import { useLibraryStore } from './store/useLibraryStore';
 import { usePrivacyStore } from './store/usePrivacyStore';
 import { LockScreen } from './components/LockScreen';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { Onboarding } from './components/onboarding/Onboarding';
 import { Shell } from './components/Shell';
 import { useTheme } from './hooks/useTheme';
@@ -15,6 +16,7 @@ import { useTheme } from './hooks/useTheme';
 export default function App() {
   const status = useAuthStore((s) => s.status);
   const hasCredentials = useAuthStore((s) => s.hasCredentials);
+  const lockEnabled = useAuthStore((s) => s.lockEnabled);
   const failedUnlockAttempts = useAuthStore((s) => s.failedUnlockAttempts);
   const blockScreenshots = usePrivacyStore((s) => s.privacy.blockScreenshots);
   const privateNotifications = usePrivacyStore((s) => s.privacy.privateNotifications);
@@ -40,7 +42,7 @@ export default function App() {
   }, [privateNotifications, privacyReady]);
 
   useEffect(() => {
-    if (status !== 'unlocked') return;
+    if (status !== 'unlocked' || !lockEnabled) return;
     preloadPlaybackControls();
     void autoDiscoverLibrary()
       .then(() => useLibraryStore.getState().refresh())
@@ -53,8 +55,17 @@ export default function App() {
       () => useAuthStore.getState().status === 'unlocked',
       () => useAuthStore.getState().logout(),
     );
-  }, [status, failedUnlockAttempts]);
+  }, [status, failedUnlockAttempts, lockEnabled]);
 
-  if (status === 'unlocked') return <Shell />;
-  return hasCredentials ? <LockScreen /> : <Onboarding />;
+  return (
+    <ErrorBoundary>
+      {status === 'unlocked' || (hasCredentials && !lockEnabled) ? (
+        <Shell />
+      ) : hasCredentials ? (
+        <LockScreen />
+      ) : (
+        <Onboarding />
+      )}
+    </ErrorBoundary>
+  );
 }

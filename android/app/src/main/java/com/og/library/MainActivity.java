@@ -9,6 +9,7 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(android.os.Bundle savedInstanceState) {
+        NativeCrashHandler.install(this);
         registerPlugin(DeviceScannerPlugin.class);
         registerPlugin(NativeMediaPlayerPlugin.class);
         registerPlugin(ReminderStorePlugin.class);
@@ -18,6 +19,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(WindowChromePlugin.class);
         registerPlugin(MicrophonePlugin.class);
         registerPlugin(AppInfoPlugin.class);
+        registerPlugin(DiagnosticsPlugin.class);
         super.onCreate(savedInstanceState);
         if (PrivacyPlugin.shouldBlockScreenshots(this)) {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);

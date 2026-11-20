@@ -28,7 +28,7 @@ import {
   Trash2,
   RotateCcw,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type UIEvent } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type UIEvent } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { deviceScanner } from '../../platform/capacitor/deviceScanner';
 import { getPlatform } from '../../platform/runtime';
@@ -36,7 +36,6 @@ import { groupDuplicates } from '../../services/discovery/duplicates';
 import { onScanProgress } from '../../services/deviceLibrary';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { useShareStore } from '../../store/useShareStore';
-import { DocumentReader } from '../documents/DocumentReader';
 import { PhotoViewer } from './PhotoViewer';
 import { MediaArtwork } from '../media/MediaArtwork';
 import { marksFrom, withReadingState, type ReadingMark } from '../documents/readingMarks';
@@ -121,6 +120,11 @@ function formatDate(timestamp: number): string {
 function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Files could not be scanned. Please try again.';
 }
+
+// pdfjs weighs ~1 MB minified; the reader is code-split so it stays out of the main chunk.
+const DocumentReader = lazy(() =>
+  import('../documents/DocumentReader').then(({ DocumentReader }) => ({ default: DocumentReader })),
+);
 
 export function FilesModule({
   items,
@@ -1499,20 +1503,22 @@ export function FilesModule({
         />
       )}
       {readerDocument && (
-        <DocumentReader
-          item={readerDocument.item}
-          bytes={readerDocument.bytes}
-          initialPage={Number(readerDocument.item.metadata.readerPage) || 1}
-          initialMarks={marksFrom(readerDocument.item)}
-          initialCitations={citationsFrom(readerDocument.item)}
-          onProgress={(page, marks, citations) => {
-            void persistReading(readerDocument.item, page, marks, citations);
-          }}
-          onClose={(page, marks, citations) => {
-            setReaderDocument(null);
-            void persistReading(readerDocument.item, page, marks, citations);
-          }}
-        />
+        <Suspense fallback={<div className="fixed inset-0 z-50 bg-[var(--bg)]" />}>
+          <DocumentReader
+            item={readerDocument.item}
+            bytes={readerDocument.bytes}
+            initialPage={Number(readerDocument.item.metadata.readerPage) || 1}
+            initialMarks={marksFrom(readerDocument.item)}
+            initialCitations={citationsFrom(readerDocument.item)}
+            onProgress={(page, marks, citations) => {
+              void persistReading(readerDocument.item, page, marks, citations);
+            }}
+            onClose={(page, marks, citations) => {
+              setReaderDocument(null);
+              void persistReading(readerDocument.item, page, marks, citations);
+            }}
+          />
+        </Suspense>
       )}
       {compare && (
         <div className="fixed inset-0 z-50 flex flex-col pt-[var(--safe-area-top)] pb-[var(--safe-area-bottom)] pl-[var(--safe-area-left)] pr-[var(--safe-area-right)] bg-[var(--bg)]">

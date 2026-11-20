@@ -7,3 +7,4 @@ export { mediaPlayer } from './mediaPlayer';
 export type { MediaPlaybackPosition, MediaPlaybackResult } from './mediaPlayer';
 export { CapacitorNotifications } from './notifications';
 export { CapacitorPrivacy } from './privacy';
+export { CapacitorDiagnostics } from './diagnostics';

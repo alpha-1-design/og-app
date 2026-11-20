@@ -3,9 +3,11 @@ import { platformAdapters } from '../services/auth/adapters';
 import {
   createAuthRecord,
   isBiometricUnlockEnabled,
+  isLockEnabled,
   loadAuthRecord,
   saveAuthRecord,
   setBiometricUnlockEnabled,
+  setLockEnabled as persistLockEnabled,
   verifyPassphrase,
 } from '../services/auth/authService';
 import {
@@ -20,6 +22,8 @@ export type AuthStatus = 'loading' | 'locked' | 'unlocked';
 interface AuthState {
   status: AuthStatus;
   hasCredentials: boolean;
+  /** False when the user turned the app lock off; the vault passphrase still applies. */
+  lockEnabled: boolean;
   failedUnlockAttempts: number;
   biometricEnabled: boolean;
   biometricAvailable: boolean;
@@ -36,6 +40,11 @@ interface AuthState {
   unlockWithBiometrics: () => Promise<boolean>;
   refreshBiometricAvailability: () => Promise<boolean>;
   setBiometricEnabled: (enabled: boolean) => Promise<boolean>;
+  /**
+   * Toggles the app lock. Turning it off verifies the current passphrase first
+   * so a bystander with the unlocked phone cannot silently disable the gate.
+   */
+  setLockEnabled: (enabled: boolean, password?: string) => Promise<boolean>;
   registerFailedUnlock: () => void;
   /** Re-reads the persisted throttle and updates passphraseRetryAfterMs; returns the wait in ms. */
   refreshUnlockThrottle: () => number;
@@ -47,6 +56,7 @@ let sessionKey: CryptoKey | null = null;
 export const useAuthStore = create<AuthState>()((set, get) => ({
   status: 'locked',
   hasCredentials: Boolean(loadAuthRecord()),
+  lockEnabled: isLockEnabled(),
   failedUnlockAttempts: 0,
   biometricEnabled: isBiometricUnlockEnabled(),
   biometricAvailable: false,
@@ -165,6 +175,25 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
     return true;
   },
 
+  setLockEnabled: async (enabled, password) => {
+    const record = loadAuthRecord();
+    if (!record) return false;
+    if (enabled) {
+      persistLockEnabled(true);
+      set({ lockEnabled: true });
+      return true;
+    }
+    if (!password) return false;
+    const key = await verifyPassphrase(record, password, platformAdapters.crypto);
+    if (!key) {
+      get().registerFailedUnlock();
+      return false;
+    }
+    persistLockEnabled(false);
+    set({ lockEnabled: false, failedUnlockAttempts: 0, passphraseRetryAfterMs: 0 });
+    return true;
+  },
+
   registerFailedUnlock: () =>
     set((state) => ({ failedUnlockAttempts: Math.min(99, state.failedUnlockAttempts + 1) })),
 
@@ -178,6 +207,9 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
     sessionKey = null;
     // The private vault key must not survive an app logout.
     useVaultStore.getState().lock();
+    // With the app lock disabled the library stays open: this only clears the
+    // in-memory vault key, which is exactly what "Lock now" promises.
+    if (!get().lockEnabled) return;
     set({
       status: 'locked',
       hasCredentials: Boolean(loadAuthRecord()),

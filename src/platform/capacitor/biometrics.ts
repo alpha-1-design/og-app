@@ -1,4 +1,5 @@
 import { registerPlugin } from '@capacitor/core';
+import { beginSystemTrip } from '../../services/auth/autoLock';
 import type { BiometricsApi } from '../index';
 
 interface BiometricPlugin {
@@ -20,11 +21,16 @@ export class CapacitorBiometrics implements BiometricsApi {
   }
 
   async authenticate(reason: string): Promise<boolean> {
+    // The system prompt covers the app; a slow verification must not count as
+    // "left the app" and lock the user out mid-confirmation.
+    const endTrip = beginSystemTrip();
     try {
       const result = await nativeBiometric.authenticate({ reason });
       return Boolean(result?.success);
     } catch {
       return false;
+    } finally {
+      endTrip();
     }
   }
 }

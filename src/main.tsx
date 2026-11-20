@@ -3,8 +3,10 @@ import { createRoot } from 'react-dom/client';
 import App from './App';
 import '@fontsource-variable/dm-sans';
 import './styles/globals.css';
+import { installCrashCapture } from './services/crashCapture';
 import { startWindowChrome } from './services/windowChrome';
 
+installCrashCapture();
 void startWindowChrome().catch(() => undefined);
 
 createRoot(document.getElementById('root')!).render(

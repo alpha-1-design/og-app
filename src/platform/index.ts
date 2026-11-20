@@ -70,3 +70,33 @@ export interface NotificationsApi {
   /** When true, scheduled notifications hide their content on the lock screen. */
   setLockScreenPrivate?(enabled: boolean): Promise<void>;
 }
+
+export interface DeviceInfo {
+  manufacturer: string;
+  model: string;
+  brand: string;
+  osRelease: string;
+  sdkInt?: number;
+  appVersion: string;
+  versionCode?: number;
+  installer?: string;
+}
+
+export interface ReportEmailOptions {
+  recipient: string;
+  subject: string;
+  body: string;
+  fileName: string;
+  content: string;
+}
+
+export interface DiagnosticsApi {
+  /** Native device/app facts for the issue report. Web builds answer from the user agent. */
+  getDeviceInfo?(): Promise<DeviceInfo>;
+  /** Opens the user's email app with the report attached; false when nothing started. */
+  composeReportEmail?(options: ReportEmailOptions): Promise<{ started: boolean }>;
+  /** Native (Java) crash files stored on the device, oldest first. */
+  readNativeCrashes?(): Promise<{ reports: string[] }>;
+  /** Deletes stored native crash files; called after a report was emailed. */
+  clearNativeCrashes?(): Promise<void>;
+}

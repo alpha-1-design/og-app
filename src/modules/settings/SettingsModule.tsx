@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ChevronRight, Fingerprint, Monitor, Moon, Sun, type LucideIcon } from 'lucide-react';
+import { ChevronRight, Fingerprint, Lock, Monitor, Moon, Sun, type LucideIcon } from 'lucide-react';
 import { useTheme, type Theme } from '../../hooks/useTheme';
 import { useAppearanceStore } from '../../store/useAppearanceStore';
 import { usePrivacyStore } from '../../store/usePrivacyStore';
@@ -47,6 +47,8 @@ export function SettingsModule({
   const privateNotifications = usePrivacyStore((state) => state.privacy.privateNotifications);
   const setPrivateNotifications = usePrivacyStore((state) => state.setPrivateNotifications);
   const logout = useAuthStore((state) => state.logout);
+  const lockEnabled = useAuthStore((state) => state.lockEnabled);
+  const setLockEnabled = useAuthStore((state) => state.setLockEnabled);
   const biometricEnabled = useAuthStore((state) => state.biometricEnabled);
   const biometricAvailable = useAuthStore((state) => state.biometricAvailable);
   const biometricChecked = useAuthStore((state) => state.biometricChecked);
@@ -54,6 +56,9 @@ export function SettingsModule({
   const refreshBiometricAvailability = useAuthStore((state) => state.refreshBiometricAvailability);
   const itemCount = useLibraryStore((state) => state.items.length);
   const [biometricError, setBiometricError] = useState<string | null>(null);
+  const [lockDisableOpen, setLockDisableOpen] = useState(false);
+  const [disablePassphrase, setDisablePassphrase] = useState('');
+  const [lockError, setLockError] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<ExposureWarnings | null>(null);
   const [permissions, setPermissions] = useState<string[]>([]);
   const [auditError, setAuditError] = useState<string | null>(null);
@@ -96,6 +101,27 @@ export function SettingsModule({
     setBiometricError(null);
     const changed = await setBiometricEnabled(enabled);
     if (!changed && enabled) setBiometricError('Biometric unlock could not be enabled on this device.');
+  };
+
+  const toggleLock = (enabled: boolean) => {
+    setLockError(null);
+    if (enabled) {
+      void setLockEnabled(true);
+      return;
+    }
+    // Disabling needs the current passphrase, so the form opens instead.
+    setDisablePassphrase('');
+    setLockDisableOpen(true);
+  };
+
+  const confirmDisableLock = async () => {
+    const changed = await setLockEnabled(false, disablePassphrase);
+    if (changed) {
+      setLockDisableOpen(false);
+      setDisablePassphrase('');
+      return;
+    }
+    setLockError('That passphrase does not match this device.');
   };
 
   const exposureEntries = warnings ? buildExposureWarnings(warnings) : [];
@@ -154,19 +180,78 @@ export function SettingsModule({
           <div className="flex items-center justify-between gap-3 p-4">
             <div className="min-w-0">
               <p className="flex items-center gap-1.5 text-sm font-medium">
+                <Lock size={15} aria-hidden="true" className="text-[var(--muted)]" /> Require passphrase to open OG
+              </p>
+              <p className="mt-1 text-xs text-[var(--muted)]">
+                {lockEnabled
+                  ? 'OG asks for your passphrase (or biometrics) when it opens.'
+                  : 'OG opens straight into your library. The vault keeps its own passphrase.'}
+              </p>
+              {lockDisableOpen && (
+                <form
+                  className="mt-3 flex flex-col gap-2"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void confirmDisableLock();
+                  }}
+                >
+                  <input
+                    type="password"
+                    value={disablePassphrase}
+                    onChange={(event) => setDisablePassphrase(event.target.value)}
+                    placeholder="Current passphrase"
+                    aria-label="Current passphrase"
+                    autoComplete="current-password"
+                    className="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3 text-sm outline-none focus:border-[var(--accent)]"
+                  />
+                  <div className="flex gap-2">
+                    <button
+                      type="submit"
+                      disabled={disablePassphrase.length === 0}
+                      className="min-h-11 rounded-xl bg-[var(--danger)] px-4 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      Turn off
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLockDisableOpen(false)}
+                      className="min-h-11 rounded-xl border border-[var(--border)] px-4 text-sm font-medium hover:bg-[var(--hover)]"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                  {lockError && (
+                    <p role="alert" className="text-xs text-[var(--danger)]">
+                      {lockError}
+                    </p>
+                  )}
+                </form>
+              )}
+            </div>
+            <Switch
+              checked={lockEnabled}
+              label="Require passphrase to open OG"
+              onChange={toggleLock}
+            />
+          </div>
+          <div className="flex items-center justify-between gap-3 p-4">
+            <div className="min-w-0">
+              <p className="flex items-center gap-1.5 text-sm font-medium">
                 <Fingerprint size={15} aria-hidden="true" className="text-[var(--muted)]" /> Unlock with biometrics
               </p>
               <p className="mt-1 text-xs text-[var(--muted)]">
-                {!biometricChecked
-                  ? 'Checking this device…'
-                  : biometricAvailable
-                    ? 'Open OG with your fingerprint or face.'
-                    : 'No fingerprint or face is set up on this device.'}
+                {!lockEnabled
+                  ? 'Enable the passphrase lock first.'
+                  : !biometricChecked
+                    ? 'Checking this device…'
+                    : biometricAvailable
+                      ? 'Open OG with your fingerprint or face.'
+                      : 'No fingerprint or face is set up on this device.'}
               </p>
             </div>
             <Switch
               checked={biometricEnabled}
-              disabled={!biometricAvailable}
+              disabled={!biometricAvailable || !lockEnabled}
               label="Unlock with biometrics"
               onChange={(enabled) => void toggleBiometrics(enabled)}
             />

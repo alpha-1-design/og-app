@@ -12,6 +12,8 @@ export interface AuthRecord {
   salt: string;
   verifier: string;
   biometricEnabled: boolean;
+  /** False only when the user turned the app lock off; legacy records omit it and stay locked. */
+  lockEnabled?: boolean;
 }
 
 export function loadAuthRecord(): AuthRecord | null {
@@ -32,6 +34,17 @@ export function setBiometricUnlockEnabled(enabled: boolean): void {
   saveAuthRecord({ ...record, biometricEnabled: enabled });
 }
 
+/** Records without the flag (or missing credentials) always count as locked. */
+export function isLockEnabled(): boolean {
+  return loadAuthRecord()?.lockEnabled !== false;
+}
+
+export function setLockEnabled(enabled: boolean): void {
+  const record = loadAuthRecord();
+  if (!record) return;
+  saveAuthRecord({ ...record, lockEnabled: enabled });
+}
+
 export async function createAuthRecord(
   passphrase: string,
   crypto: CryptoApi,
@@ -40,7 +53,7 @@ export async function createAuthRecord(
   const salt = crypto.randomBytes(SALT_BYTES);
   const key = await crypto.deriveKey(passphrase, salt);
   const verifier = await crypto.encrypt(key, encoder.encode(VERIFIER_TEXT));
-  return { record: { salt: bytesToHex(salt), verifier: bytesToHex(verifier), biometricEnabled: false }, key };
+  return { record: { salt: bytesToHex(salt), verifier: bytesToHex(verifier), biometricEnabled: false, lockEnabled: true }, key };
 }
 
 export async function verifyPassphrase(

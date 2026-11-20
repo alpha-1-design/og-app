@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ExternalLink, Github, RefreshCw, ShieldCheck } from 'lucide-react';
+import { ExternalLink, Github, Mail, RefreshCw, ShieldCheck } from 'lucide-react';
 import {
   APP_NAME,
   APP_VERSION,
@@ -8,6 +8,8 @@ import {
   RELEASES_URL,
 } from '../../config/appInfo';
 import { getPlatform } from '../../platform/runtime';
+import { readCrashes } from '../../services/crashCapture';
+import { reportRecipient, sendIssueReport } from '../../services/diagnostics';
 import {
   checkForUpdate,
   getUpdateContext,
@@ -39,6 +41,14 @@ export function AboutSection() {
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<UpdateCheckResult | null>(null);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportNote, setReportNote] = useState('');
+  const [sendingReport, setSendingReport] = useState(false);
+  const [reportError, setReportError] = useState<string | null>(null);
+  const [reportSent, setReportSent] = useState(false);
+
+  // Counted when the panel opens so the number reflects this visit's captures.
+  const [crashCount, setCrashCount] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -62,6 +72,32 @@ export function AboutSection() {
       setError(cause instanceof Error ? cause.message : 'The update check could not complete.');
     } finally {
       setChecking(false);
+    }
+  };
+
+  const toggleReport = () => {
+    setReportError(null);
+    setReportSent(false);
+    if (!reportOpen) setCrashCount(readCrashes().length);
+    setReportOpen((open) => !open);
+  };
+
+  const sendReport = async () => {
+    setSendingReport(true);
+    setReportError(null);
+    try {
+      const { started } = await sendIssueReport(reportNote);
+      if (started) {
+        setReportSent(true);
+        setReportOpen(false);
+        setReportNote('');
+      } else {
+        setReportError('No email app could be opened. Nothing was sent — try again or email the report manually.');
+      }
+    } catch (cause) {
+      setReportError(cause instanceof Error ? cause.message : 'The report could not be created.');
+    } finally {
+      setSendingReport(false);
     }
   };
 
@@ -177,6 +213,75 @@ export function AboutSection() {
               {channel === 'fdroid'
                 ? 'F-Droid signs its own builds. Updates open the F-Droid listing, never a GitHub APK.'
                 : 'Nothing is sent until you tap. The check only reads the public release feed.'}
+            </p>
+          )}
+        </div>
+      </section>
+
+      <section aria-labelledby="report-heading" className="space-y-3">
+        <Heading id="report-heading">Report an issue</Heading>
+        <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-sm font-medium">Something broken or odd?</p>
+              <p className="mt-1 text-xs leading-relaxed text-[var(--muted)]">
+                Email a diagnostic report to the developer ({reportRecipient()}). It contains your
+                app version, device model, Android version and the last few captured errors —
+                never your files, notes, titles or passphrase.
+              </p>
+              {crashCount > 0 && (
+                <p className="mt-1 text-xs text-[var(--muted)]">
+                  {crashCount} recent issue{crashCount === 1 ? '' : 's'} captured on this device.
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={toggleReport}
+              className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border border-[var(--border)] px-3.5 text-sm font-medium hover:bg-[var(--hover)]"
+            >
+              <Mail size={15} aria-hidden="true" />
+              {reportOpen ? 'Close' : 'Report'}
+            </button>
+          </div>
+
+          {reportOpen && (
+            <form
+              className="mt-4 flex flex-col gap-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void sendReport();
+              }}
+            >
+              <textarea
+                value={reportNote}
+                onChange={(event) => setReportNote(event.target.value)}
+                rows={3}
+                placeholder="What happened? (optional)"
+                aria-label="Describe the issue (optional)"
+                className="w-full resize-y rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3 text-sm outline-none focus:border-[var(--accent)]"
+              />
+              <button
+                type="submit"
+                disabled={sendingReport}
+                className="inline-flex min-h-11 items-center gap-2 self-start rounded-xl bg-[var(--accent-ink)] px-4 text-sm font-semibold text-[var(--bg)] disabled:opacity-60"
+              >
+                <Mail size={15} aria-hidden="true" />
+                {sendingReport ? 'Preparing…' : 'Create report & open email'}
+              </button>
+              {reportError && (
+                <p role="alert" className="text-xs text-[var(--danger)]">
+                  {reportError}
+                </p>
+              )}
+            </form>
+          )}
+
+          {reportSent && !reportOpen && (
+            <p role="status" className="mt-3 text-xs leading-relaxed text-[var(--muted)]">
+              Report prepared — finish sending it from your email app. Captured
+              errors were cleared from this device, so they will not repeat in
+              the next report.
             </p>
           )}
         </div>

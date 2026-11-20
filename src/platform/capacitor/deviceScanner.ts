@@ -1,4 +1,5 @@
 import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
+import { beginSystemTrip } from '../../services/auth/autoLock';
 import type { OgItem } from '../../types/OgItem';
 
 interface NativeDeviceScannerPlugin {
@@ -75,14 +76,28 @@ export const deviceScanner: DeviceScannerPlugin = {
     return { ...result, items: classifyUnknownItems(result.items) };
   },
   async chooseDocumentFolder() {
-    return nativeDeviceScanner.chooseDocumentFolder();
+    // Android hides the WebView while the picker is open; without a trip the
+    // return from a slow browse relocks the app and orphans the grant.
+    const endTrip = beginSystemTrip();
+    try {
+      return await nativeDeviceScanner.chooseDocumentFolder();
+    } finally {
+      endTrip();
+    }
   },
   async scanDocuments() {
     const result = await nativeDeviceScanner.scanDocuments();
     return { ...result, items: classifyUnknownItems(result.items) };
   },
   async requestMediaDelete(options) {
-    return nativeDeviceScanner.requestMediaDelete(options);
+    // The delete confirmation is another Android-owned dialog; keep the lock
+    // out of the round-trip so the flow completes in place.
+    const endTrip = beginSystemTrip();
+    try {
+      return await nativeDeviceScanner.requestMediaDelete(options);
+    } finally {
+      endTrip();
+    }
   },
   async saveImage(dataUrl: string, name?: string) {
     if (!dataUrl.startsWith('data:image/')) throw new Error('The edited photo must be an image payload.');

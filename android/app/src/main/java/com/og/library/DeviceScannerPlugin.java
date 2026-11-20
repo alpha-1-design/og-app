@@ -83,6 +83,24 @@ public class DeviceScannerPlugin extends Plugin {
     private static final String COLUMN_DURATION = "duration";
     private static final String COLUMN_WIDTH = "width";
     private static final String COLUMN_HEIGHT = "height";
+    /** Document MIME types surfaced from MediaStore's Files collection without any SAF grant. */
+    private static final String[] DOCUMENT_MIMES = {
+        "application/pdf",
+        "application/epub+zip",
+        "application/x-mobipocket-ebook",
+        "application/vnd.comicbook+zip",
+        "application/x-cbz",
+        "application/msword",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/vnd.ms-excel",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "application/vnd.ms-powerpoint",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "application/rtf",
+        "text/plain",
+        "text/csv",
+        "text/markdown",
+    };
     private static final int ARTWORK_MAX_PX = 512;
     private final ExecutorService scanner = Executors.newSingleThreadExecutor(r -> {
         Thread thread = new Thread(r, "og-device-scanner");
@@ -131,6 +149,13 @@ public class DeviceScannerPlugin extends Plugin {
     public void chooseDocumentFolder(PluginCall call) {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        // Land the picker in Download: saved PDFs and office files pile up
+        // there, and it is the folder people mean when they say "my documents".
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI,
+                DocumentsContract.buildDocumentUri("com.android.externalstorage.documents",
+                    "primary:" + Environment.DIRECTORY_DOWNLOADS));
+        }
         startActivityForResult(call, intent, "documentFolderResult");
     }
 
@@ -326,7 +351,7 @@ public class DeviceScannerPlugin extends Plugin {
                 notifyScanProgress("documents", 0);
                 List<JSObject> items = scanGrantedDocuments(warnings);
                 notifyScanProgress("documents", items.size());
-                attachWarningsOrReject(items, warnings, call, "No selected document folders could be scanned.");
+                attachWarningsOrReject(items, warnings, call, "No device documents are visible; allow a folder in Files to index it.");
                 resolveItems(call, items);
             } catch (Exception exception) {
                 rejectOnMainThread(call, "Granted document folders could not be scanned", exception);
@@ -961,6 +986,7 @@ public class DeviceScannerPlugin extends Plugin {
         }
         folders.removeAll(staleFolders);
         folderPreferences().edit().putStringSet(FOLDERS_KEY, folders).apply();
+        scanVisibleStoreDocuments(items, warnings);
         return items;
     }
 
@@ -1051,6 +1077,103 @@ public class DeviceScannerPlugin extends Plugin {
                 if (items.size() % PROGRESS_STEP == 0) notifyScanProgress("documents", items.size());
             }
         }
+    }
+
+    /**
+     * Adds every document the OS already exposes through MediaStore's Files
+     * collection: the app's own saved files on any device, and on older or more
+     * permissive devices the whole visible document set. Rows already indexed
+     * from a granted SAF tree are skipped by path so the same file never lands
+     * twice under different URIs. Android 11+ hides other apps' non-media files
+     * here — no permission short of All-Files-Access changes that, which this
+     * app deliberately does not request.
+     */
+    private void scanVisibleStoreDocuments(List<JSObject> items, List<String> warnings) {
+        Set<String> seen = new HashSet<>();
+        for (JSObject item : items) {
+            String title = item.optString("title", "");
+            JSObject metadata = item.getJSObject("metadata");
+            if (metadata == null || title.isEmpty()) continue;
+            seen.add(documentKey(metadata.optString("relativePath", ""), title));
+        }
+        List<String> columnList = new ArrayList<>();
+        Collections.addAll(columnList,
+            MediaStore.MediaColumns._ID,
+            MediaStore.MediaColumns.DISPLAY_NAME,
+            MediaStore.MediaColumns.MIME_TYPE,
+            MediaStore.MediaColumns.SIZE,
+            MediaStore.MediaColumns.DATE_ADDED,
+            MediaStore.MediaColumns.DATE_MODIFIED);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) columnList.add(MediaStore.MediaColumns.RELATIVE_PATH);
+        String[] columns = columnList.toArray(new String[0]);
+        List<Uri> collections = new ArrayList<>();
+        if (Build.VERSION.SDK_INT >= 29) {
+            try {
+                for (String volume : MediaStore.getExternalVolumeNames(getContext())) {
+                    collections.add(MediaStore.Files.getContentUri(volume));
+                }
+            } catch (Exception exception) {
+                warnings.add("Device document volumes are not accessible: " + exception.getMessage());
+            }
+        } else {
+            collections.add(MediaStore.Files.getContentUri("external"));
+        }
+        ContentResolver resolver = getContext().getContentResolver();
+        StringBuilder placeholders = new StringBuilder();
+        for (int index = 0; index < DOCUMENT_MIMES.length; index++) {
+            placeholders.append(index == 0 ? "?" : ",?");
+        }
+        String selection = "mime_type IN (" + placeholders + ")";
+        int added = 0;
+        for (Uri collection : collections) {
+            try (Cursor cursor = resolver.query(collection, columns, selection, DOCUMENT_MIMES, null)) {
+                if (cursor == null) {
+                    warnings.add("Device document location " + collection.getLastPathSegment() + " returned no scan results.");
+                    continue;
+                }
+                int idColumn = cursor.getColumnIndex(MediaStore.MediaColumns._ID);
+                int nameColumn = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME);
+                int mimeColumn = cursor.getColumnIndex(MediaStore.MediaColumns.MIME_TYPE);
+                int sizeColumn = cursor.getColumnIndex(MediaStore.MediaColumns.SIZE);
+                int addedColumn = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_ADDED);
+                int modifiedColumn = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED);
+                int relativePathColumn = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                    ? cursor.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH)
+                    : -1;
+                while (cursor.moveToNext()) {
+                    if (idColumn < 0) continue;
+                    Uri itemUri = ContentUris.withAppendedId(collection, cursor.getLong(idColumn));
+                    String displayName = stringValue(cursor, nameColumn, "Untitled");
+                    String mime = stringValue(cursor, mimeColumn, "application/octet-stream");
+                    String relativePath = stringValue(cursor, relativePathColumn, "");
+                    if (seen.contains(documentKey(relativePath, displayName))) continue;
+                    long size = longValue(cursor, sizeColumn, 0);
+                    long modifiedAt = secondsToMillis(longValue(cursor, modifiedColumn, 0));
+                    long addedAt = secondsToMillis(longValue(cursor, addedColumn, 0));
+                    long createdAt = addedAt > 0 ? addedAt : modifiedAt;
+                    JSObject metadata = new JSObject();
+                    metadata.put("source", "mediaStoreFiles");
+                    metadata.put("createdAtSource", addedAt > 0 ? "dateAdded" : "dateModifiedFallback");
+                    metadata.put("volume", collection.getLastPathSegment());
+                    if (!relativePath.isEmpty()) metadata.put("relativePath", relativePath);
+                    String hiddenReason = hiddenReason(displayName, relativePath, null);
+                    if (hiddenReason != null) metadata.put("hiddenReason", hiddenReason);
+                    items.add(toItem(itemUri, displayName, mime, kindForFile(mime, displayName), size, createdAt, modifiedAt, metadata));
+                    added += 1;
+                    if (added % PROGRESS_STEP == 0) notifyScanProgress("documents", items.size());
+                }
+            } catch (SecurityException ignored) {
+                warnings.add("Device document location " + collection + " became inaccessible during the scan.");
+            } catch (Exception exception) {
+                warnings.add("Device document location " + collection + " could not be scanned: " + exception.getMessage());
+            }
+        }
+    }
+
+    private String documentKey(String relativePath, String title) {
+        String path = relativePath.replace('\\', '/');
+        while (path.endsWith("/")) path = path.substring(0, path.length() - 1);
+        return path.toLowerCase(Locale.ROOT) + "/" + title.toLowerCase(Locale.ROOT);
     }
 
     private void addHiddenDirectory(List<JSObject> items, Uri treeUri, Uri directoryUri, String title, String path, String reason) {
