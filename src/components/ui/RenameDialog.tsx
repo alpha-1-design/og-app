@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Pencil } from 'lucide-react';
+import { useBackClose } from '../../services/backNavigation';
 
 interface RenameDialogProps {
   title: string;
@@ -17,6 +18,8 @@ export function RenameDialog({ title, initialValue, hint, onCancel, onSave }: Re
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const clean = value.trim();
+  // Back must dismiss the dialog itself, not navigate beneath it.
+  useBackClose(() => { if (!busy) onCancel(); }, true);
 
   useEffect(() => {
     inputRef.current?.focus();

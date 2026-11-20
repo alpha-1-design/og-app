@@ -257,6 +257,7 @@ export function NotesModule({ dataSource, initialNoteId, onItemOpened, className
 
   const handleNewNote = useCallback(async () => {
     const note = await createNote({ body: '' });
+    if (!note) return;
     setFilter('all');
     setTagFilter(null);
     setSelection(new Set());
@@ -265,6 +266,7 @@ export function NotesModule({ dataSource, initialNoteId, onItemOpened, className
 
   const handleNewSketch = useCallback(async () => {
     const note = await createNote({ title: 'Sketch', body: '' });
+    if (!note) return;
     setFilter('all');
     setTagFilter(null);
     setSelection(new Set());
@@ -302,6 +304,7 @@ export function NotesModule({ dataSource, initialNoteId, onItemOpened, className
     const title = query.trim();
     if (!title) return;
     const note = await createNote({ title, body: '' });
+    if (!note) return;
     setQuery('');
     setTagFilter(null);
     setFilter('all');
@@ -366,6 +369,7 @@ export function NotesModule({ dataSource, initialNoteId, onItemOpened, className
         return;
       }
       const note = await createNote({ title: trimmed, body: '' });
+      if (!note) return;
       setSelectedId(note.id);
     },
     [items, createNote],
@@ -384,6 +388,7 @@ export function NotesModule({ dataSource, initialNoteId, onItemOpened, className
       body: dailyTemplate(label),
       metadata: { dailyDate: key },
     });
+    if (!note) return;
     setSelectedId(note.id);
   }, [items, createNote]);
 
@@ -416,6 +421,7 @@ export function NotesModule({ dataSource, initialNoteId, onItemOpened, className
           body: `${dailyTemplate(label)}${text}`,
           metadata: { dailyDate: key },
         });
+        if (!note) return;
         setSelectedId(note.id);
         showToast('Daily note created', 'Open', () => setSelectedId(note.id));
         return;
@@ -434,6 +440,7 @@ export function NotesModule({ dataSource, initialNoteId, onItemOpened, className
       }
 
       const note = await createNote({ body: text });
+      if (!note) return;
       setSelectedId(note.id);
       showToast('Saved to Inbox', 'Open', () => setSelectedId(note.id));
     },
@@ -459,11 +466,13 @@ export function NotesModule({ dataSource, initialNoteId, onItemOpened, className
   }, [selectedId, togglePin]);
 
   const handleOpenReminder = useCallback((note: OgItem) => {
+    void getPlatform().alarm.stop().catch(() => undefined);
     setFiringReminders((current) => current.filter((entry) => entry.id !== note.id));
     setSelectedId(note.id);
   }, []);
 
   const handleDismissReminder = useCallback((note: OgItem) => {
+    void getPlatform().alarm.stop().catch(() => undefined);
     dismissNote(note.id);
     cancelReminderForNote(note.id);
     setFiringReminders((current) => current.filter((entry) => entry.id !== note.id));

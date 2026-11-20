@@ -14,6 +14,7 @@ import {
 import type { OgItem } from '../../types/OgItem';
 import { getPlatform } from '../../platform/runtime';
 import { deviceScanner } from '../../platform/capacitor/deviceScanner';
+import { isOgTrashed } from '../../services/trash';
 import { useShareStore } from '../../store/useShareStore';
 import { PhotoEditor, type PhotoEditMode } from './PhotoEditor';
 
@@ -277,17 +278,18 @@ export function PhotoViewer({ photos, initialId, onClose, onDelete, onMoveToTras
           >
             <MenuItem icon={<Info size={17} />} label="Details & description" onClick={() => { setMenuOpen(false); setDetailsOpen(true); }} />
             <MenuItem icon={<FileUp size={17} />} label="Share" onClick={share} />
-            <MenuItem icon={<Pencil size={17} />} label="Draw" onClick={() => { setMenuOpen(false); setEditMode('draw'); }} />
-            <MenuItem icon={<Crop size={17} />} label="Crop" onClick={() => { setMenuOpen(false); setEditMode('crop'); }} />
-            <MenuItem icon={<SlidersHorizontal size={17} />} label="Edit" onClick={() => { setMenuOpen(false); setEditMode('edit'); }} />
-            {onMoveToTrash && (
+            {/* The editors need the decoded bitmap; a failed load has nothing to draw on. */}
+            {src && <MenuItem icon={<Pencil size={17} />} label="Draw" onClick={() => { setMenuOpen(false); setEditMode('draw'); }} />}
+            {src && <MenuItem icon={<Crop size={17} />} label="Crop" onClick={() => { setMenuOpen(false); setEditMode('crop'); }} />}
+            {src && <MenuItem icon={<SlidersHorizontal size={17} />} label="Edit" onClick={() => { setMenuOpen(false); setEditMode('edit'); }} />}
+            {onMoveToTrash && !isOgTrashed(photo) && (
               <MenuItem
                 icon={<Trash2 size={17} />}
                 label="Move to OG Trash"
                 onClick={() => { setMenuOpen(false); setConfirmTrash(true); }}
               />
             )}
-            {onDelete && (
+            {onDelete && getPlatform().kind === 'capacitor' && photo.sourcePath?.startsWith('content://media/') && (
               <MenuItem
                 icon={<Trash2 size={17} />}
                 label="Delete from device"

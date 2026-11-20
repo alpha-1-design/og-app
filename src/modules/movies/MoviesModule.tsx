@@ -18,6 +18,7 @@ import { getPlatform } from '../../platform/runtime';
 import { VideoTrimSheet } from './VideoTrimSheet';
 import { MediaActionsSheet } from '../media/MediaActionsSheet';
 import { RenameDialog } from '../../components/ui/RenameDialog';
+import { useBackClose } from '../../services/backNavigation';
 
 type MovieSort = 'recent' | 'title' | 'year' | 'duration';
 type ViewingFilter = 'all' | 'progress' | 'unwatched' | 'watched' | 'watchlist';
@@ -216,6 +217,7 @@ export function MoviesModule({
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [actionItem, setActionItem] = useState<OgItem | null>(null);
   const [renameItem, setRenameItem] = useState<OgItem | null>(null);
+  useBackClose(() => setDeleteTarget(null), deleteTarget !== null);
   const { organizations, create: createOrganization, remove: removeOrganization } = useMediaOrganizations(organizationStore);
   const organizationError = useStore(organizationStore, (state) => state.error);
   const movies = useMemo(() => visibleMovies(items), [items]);
@@ -307,10 +309,14 @@ export function MoviesModule({
     }
   };
   const deleteOrganization = async (id: string) => {
-    await Promise.all(items.filter((item) => item.organizationIds?.includes(id)).map((item) =>
-      updateItem({ ...item, organizationIds: item.organizationIds?.filter((organizationId) => organizationId !== id) }),
-    ));
-    await removeOrganization(id);
+    try {
+      await Promise.all(items.filter((item) => item.organizationIds?.includes(id)).map((item) =>
+        updateItem({ ...item, organizationIds: item.organizationIds?.filter((organizationId) => organizationId !== id) }),
+      ));
+      await removeOrganization(id);
+    } catch (cause) {
+      setScanError(cause instanceof Error ? cause.message : String(cause));
+    }
   };
   const featuredMovie = continuing[0] ?? filtered[0];
   const scanDevice = async () => {

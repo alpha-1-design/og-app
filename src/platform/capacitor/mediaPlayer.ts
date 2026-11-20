@@ -54,6 +54,7 @@ interface NativeMediaPlayerPlugin {
   next(): Promise<void>;
   previous(): Promise<void>;
   setQueue(options: { queue: string }): Promise<void>;
+  readEmbeddedLyrics(options: { uri: string }): Promise<{ text: string }>;
   listTracks(): Promise<{ tracks: MediaTrackInfo[] }>;
   selectTrack(options: { type: string; groupId: string; trackIndex: number }): Promise<void>;
   clearTrackOverride(options: { type: string }): Promise<void>;
@@ -167,6 +168,16 @@ export const mediaPlayer = {
   setQueue(queue: Array<{ id: string; uri: string; title: string; artist?: string; mime?: string; artwork?: string }>): Promise<void> {
     const serialized = JSON.stringify(queue.map(({ id, uri, title, artist, mime, artwork }) => ({ id, uri, title, ...(artist ? { artist } : {}), ...(mime ? { mime } : {}), ...(artwork ? { artwork } : {}) })));
     return nativeMediaPlayer.setQueue({ queue: serialized });
+  },
+
+  /** Tag-embedded lyrics (ID3 USLT/SYLT, FLAC comments, MP4 ©lyr); null when none. */
+  async readEmbeddedLyrics(uri: string): Promise<string | null> {
+    try {
+      const result = await nativeMediaPlayer.readEmbeddedLyrics({ uri });
+      return result.text && result.text.trim() ? result.text : null;
+    } catch {
+      return null;
+    }
   },
 
   listTracks(): Promise<MediaTrackInfo[]> {

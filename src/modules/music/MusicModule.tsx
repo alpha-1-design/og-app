@@ -475,7 +475,11 @@ export function MusicModule({
                             selectItem(item);
                           }}
                           onPointerDown={(event) => {
-                            if (event.pointerType === 'mouse') return;
+                            // A swallowed mouse click must not leave the flag stuck.
+                            if (event.pointerType === 'mouse') {
+                              longPressFired.current = false;
+                              return;
+                            }
                             beginLongPress(item);
                           }}
                           onPointerUp={cancelLongPress}

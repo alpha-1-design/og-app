@@ -411,8 +411,12 @@ export const usePlayerStore = create<PlayerState>()((set, get) => {
       if (state === 'playing') set({ isPlaying: true });
       else if (state === 'paused') set({ isPlaying: false });
       else if (state === 'ended') {
-        if (repeat === 'one') void get().seekTo(0);
-        else get().next();
+        if (repeat === 'one') {
+          // Web audio stops at the end; rewind and resume or the track stalls
+          // with the store still claiming it is playing. Native repeats itself.
+          get().seekTo(0);
+          void controls().then((api) => api.play()).catch(() => undefined);
+        } else get().next();
       }
     },
   };

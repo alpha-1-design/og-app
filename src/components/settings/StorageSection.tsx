@@ -22,6 +22,7 @@ export function StorageSection({ onNavigate }: StorageSectionProps) {
   const removeItem = useLibraryStore((state) => state.removeItem);
   const [confirming, setConfirming] = useState(false);
   const [clearing, setClearing] = useState(false);
+  const [clearError, setClearError] = useState<string | null>(null);
 
   const { groups, total, trash, largest } = useMemo(() => {
     const live = items.filter((item) => !isTrashedItem(item) && !item.flags.vault);
@@ -47,6 +48,10 @@ export function StorageSection({ onNavigate }: StorageSectionProps) {
     try {
       for (const item of trash.items) await removeItem(item.id);
       setConfirming(false);
+      setClearError(null);
+    } catch (cause) {
+      // A failed removal must not leave the sheet stuck on "clearing".
+      setClearError(cause instanceof Error ? cause.message : 'Could not empty the trash.');
     } finally {
       setClearing(false);
     }
@@ -125,6 +130,7 @@ export function StorageSection({ onNavigate }: StorageSectionProps) {
       )}
 
       <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-3">
+        {clearError && <p className="w-full text-xs text-[var(--danger)]">{clearError}</p>}
         <button
           type="button"
           onClick={() => void emptyTrash()}

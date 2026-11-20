@@ -23,7 +23,7 @@ import { usePlayerStore } from '../../store/usePlayerStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { MediaArtwork } from '../../modules/media/MediaArtwork';
 import { Music2 } from 'lucide-react';
-import { activeLyricLine, parseLyrics, type LyricLine } from '../../services/lyrics';
+import { activeLyricLine, looksLikeLrc, parseLyrics, pseudoTimedLines, resolveLyrics, type LyricLine } from '../../services/lyrics';
 import { getPlatform } from '../../platform/runtime';
 import { mediaPlayer, type MediaTrackInfo } from '../../platform/capacitor/mediaPlayer';
 import { Sheet } from '../ui/Sheet';
@@ -48,6 +48,7 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
   const positionMs = usePlayerStore((state) => state.positionMs);
   const durationMs = usePlayerStore((state) => state.durationMs);
   const speed = usePlayerStore((state) => state.speed);
+  const queueLength = usePlayerStore((state) => state.queue.length);
   const shuffle = usePlayerStore((state) => state.shuffle);
   const repeat = usePlayerStore((state) => state.repeat);
   const sleepAt = usePlayerStore((state) => state.sleepAt);
@@ -139,16 +140,36 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
 
   const loadLyrics = async () => {
     if (lyrics !== null || !current) return;
-    if (getPlatform().kind !== 'capacitor') {
-      setLyrics([]);
-      return;
-    }
-    const lrcPath = current.uri.replace(/\.[a-z0-9]+$/i, '.lrc');
-    try {
-      const bytes = await getPlatform().filesystem.readUriBytes(lrcPath);
-      setLyrics(parseLyrics(new TextDecoder('utf-8', { fatal: false }).decode(bytes)));
-    } catch {
-      setLyrics([]);
+    // The track can change while embedded/online lookups are in flight.
+    const requestedUri = current.uri;
+    const item = useLibraryStore.getState().items.find((entry) => entry.id === current.id);
+    const storedLyrics = typeof item?.metadata.lyrics === 'string' && item.metadata.lyrics.trim() ? item.metadata.lyrics : null;
+    const onCapacitor = getPlatform().kind === 'capacitor';
+    const resolved = await resolveLyrics({
+      uri: requestedUri,
+      title: current.title,
+      artist: current.artist,
+      durationMs: usePlayerStore.getState().durationMs,
+      stored: storedLyrics,
+      readEmbedded: onCapacitor ? () => mediaPlayer.readEmbeddedLyrics(requestedUri) : undefined,
+      readSidecar: onCapacitor
+        ? async () => {
+            const lrcPath = requestedUri.replace(/\.[a-z0-9]+$/i, '.lrc');
+            if (lrcPath === requestedUri) return null;
+            const bytes = await getPlatform().filesystem.readUriBytes(lrcPath);
+            return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+          }
+        : undefined,
+    });
+    if (usePlayerStore.getState().current?.uri !== requestedUri) return;
+    const durationMs = usePlayerStore.getState().durationMs;
+    setLyrics(resolved ? (looksLikeLrc(resolved.text) ? parseLyrics(resolved.text) : pseudoTimedLines(resolved.text, durationMs)) : []);
+    if (resolved && resolved.source !== 'stored' && item) {
+      // Keep fetched and embedded lyrics on the item so the next play is offline.
+      void useLibraryStore
+        .getState()
+        .upsertItem({ ...item, metadata: { ...item.metadata, lyrics: resolved.text } })
+        .catch(() => undefined);
     }
   };
 
@@ -291,7 +312,9 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
               <div className="flex w-full flex-col items-center gap-5">
               <div
                 role="group"
-                aria-label="Album artwork. Swipe left or right to change track, swipe down to close."
+                aria-label={canSwipe
+                  ? 'Album artwork. Swipe left or right to change track, swipe down to close.'
+                  : 'Album artwork. Swipe down to close.'}
                 onPointerDown={(event) => {
                   dragStart.x = event.clientX;
                   dragStart.y = event.clientY;
@@ -347,6 +370,7 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
                     max={Math.max(1, durationMs)}
                     value={Math.min(positionMs, durationMs)}
                     onChange={(event) => void seekTo(Number(event.target.value))}
+                    disabled={durationMs <= 0}
                     aria-label="Seek"
                     className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
                   />
@@ -531,7 +555,7 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
                   }}
                 >
                   <ListMusic size={20} className="shrink-0 text-[var(--muted)]" /> Up next
-                  <span className="ml-auto text-sm text-[var(--muted)]">{usePlayerStore.getState().queue.length}</span>
+                  <span className="ml-auto text-sm text-[var(--muted)]">{queueLength}</span>
                 </button>
               </li>
               <li>
@@ -673,9 +697,11 @@ function QueueSheet({ onClose }: { onClose: () => void }) {
           <button type="button" aria-label={`Move ${entry.title} down`} onClick={() => moveInQueue(entry.id, 1)} className="grid size-11 place-items-center rounded-lg text-[var(--muted)] hover:bg-[var(--hover)]">
             <ChevronDown size={16} />
           </button>
-          <button type="button" aria-label={`Remove ${entry.title} from queue`} onClick={() => removeFromQueue(entry.id)} className="grid size-11 place-items-center rounded-lg text-[var(--muted)] hover:bg-[var(--hover)]">
-            <X size={16} />
-          </button>
+          {current?.id !== entry.id && (
+            <button type="button" aria-label={`Remove ${entry.title} from queue`} onClick={() => removeFromQueue(entry.id)} className="grid size-11 place-items-center rounded-lg text-[var(--muted)] hover:bg-[var(--hover)]">
+              <X size={16} />
+            </button>
+          )}
         </div>
       </li>
     );

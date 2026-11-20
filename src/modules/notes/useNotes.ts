@@ -11,7 +11,7 @@ export interface NotesApi {
   savedAt: number | null;
   reload: () => Promise<void>;
   flush: () => Promise<void>;
-  createNote: (input: NoteInput) => Promise<OgItem>;
+  createNote: (input: NoteInput) => Promise<OgItem | null>;
   saveNote: (id: string, patch: NotePatch) => void;
   removeNote: (id: string) => void;
   restoreNote: (id: string) => void;
@@ -103,9 +103,16 @@ export function useNotes(dataSource: NotesDataSource): NotesApi {
 
   const createNote = useCallback(
     async (input: NoteInput) => {
-      const note = await dataSource.create(input);
-      setItems((current) => [note, ...current]);
-      return note;
+      try {
+        const note = await dataSource.create(input);
+        setItems((current) => [note, ...current]);
+        return note;
+      } catch (cause) {
+        // A failed create/import must surface instead of dying as an
+        // unhandled rejection with no feedback.
+        setError(cause instanceof Error ? cause.message : 'Could not create the note');
+        return null;
+      }
     },
     [dataSource],
   );

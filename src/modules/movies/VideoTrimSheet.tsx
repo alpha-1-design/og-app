@@ -3,6 +3,7 @@ import { Scissors, X } from 'lucide-react';
 import type { OgItem } from '../../types/OgItem';
 import { formatMediaTime, mediaDuration } from '../media/metadata';
 import { deviceScanner } from '../../platform/capacitor/deviceScanner';
+import { useBackClose } from '../../services/backNavigation';
 import { useLibraryStore } from '../../store/useLibraryStore';
 
 interface VideoTrimSheetProps {
@@ -20,6 +21,7 @@ const MIN_CLIP_SECONDS = 1;
  * plainly instead of pretending to be frame-exact.
  */
 export function VideoTrimSheet({ item, onClose, onSaved }: VideoTrimSheetProps) {
+  useBackClose(onClose, true);
   const total = Math.max(0, Math.floor(mediaDuration(item) ?? 0));
   const [start, setStart] = useState(0);
   const [end, setEnd] = useState(total || 0);

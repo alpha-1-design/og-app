@@ -3,6 +3,7 @@ import { ListChecks, MoreVertical, Pin, RotateCcw, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { OgItem } from '../../types/OgItem';
 import { bodyOf, highlightParts, openTaskCount, relativeDate, snippet } from '../../modules/notes/notesUtils';
+import { useBackClose } from '../../services/backNavigation';
 import { IconButton } from './IconButton';
 
 interface NoteRowProps {
@@ -58,6 +59,9 @@ export function NoteRow({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [confirmDestroy]);
+
+  // Back closes the destroy confirmation instead of navigating beneath it.
+  useBackClose(() => setConfirmDestroy(false), confirmDestroy);
 
   const tasks = openTaskCount(bodyOf(item));
   const snippetText = snippet(bodyOf(item));

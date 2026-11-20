@@ -19,6 +19,23 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 public class NativeMediaPlayerPlugin extends Plugin implements MediaPlaybackEventHub.Listener {
     private boolean playerActive;
     private String activeUri;
+    private final java.util.concurrent.ExecutorService lyricsExecutor = java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    @PluginMethod
+    public void readEmbeddedLyrics(PluginCall call) {
+        String uriValue = call.getString("uri");
+        Uri uri = uriValue == null ? null : Uri.parse(uriValue);
+        if (uri == null) {
+            call.reject("Android lyrics extraction requires a readable URI.");
+            return;
+        }
+        lyricsExecutor.execute(() -> {
+            String text = EmbeddedLyrics.extract(getContext(), uri);
+            JSObject response = new JSObject();
+            response.put("text", text == null ? "" : text);
+            call.resolve(response);
+        });
+    }
 
     @PluginMethod
     public void open(PluginCall call) {

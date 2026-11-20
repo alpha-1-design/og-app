@@ -221,6 +221,7 @@ export function FilesModule({
   useBackClose(() => setConfirmTrash(null), confirmTrash !== null);
   useBackClose(() => setMenuOpen(false), menuOpen);
   useBackClose(() => setConfirmSinglePhotoDelete(false), confirmSinglePhotoDelete);
+  useBackClose(() => setActionItem(null), actionItem !== null);
 
   const audit = (action: string, itemId: string, detail: string) =>
     void appendAudit(getPlatform().database, { action, itemId, detail }).catch(() => undefined);
@@ -1023,11 +1024,11 @@ export function FilesModule({
             >
               Cancel
             </button>
-            <span className="text-sm font-medium">{selectionIds.size} selected</span>
+            <span className="text-sm font-medium">{selectedFiles.length} selected</span>
             <div className="ml-auto flex items-center gap-2">
               <button
                 type="button"
-                disabled={selectionIds.size !== 1}
+                disabled={selectedFiles.length !== 1}
                 onClick={() => {
                   const [only] = selectedFiles;
                   if (only) useShareStore.getState().open(only);
@@ -1038,7 +1039,7 @@ export function FilesModule({
               </button>
               <button
                 type="button"
-                disabled={selectionIds.size === 0 || scanning}
+                disabled={selectedFiles.length === 0 || scanning}
                 onClick={() => void deleteSelectedFiles()}
                 className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-[var(--danger)] px-3 text-sm font-semibold text-white disabled:opacity-40"
               >

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { FileUp, Info, Pencil, Play, Scissors, Trash2 } from 'lucide-react';
 import type { OgItem } from '../../types/OgItem';
+import { useBackClose } from '../../services/backNavigation';
 import { useShareStore } from '../../store/useShareStore';
 
 interface MediaActionsSheetProps {
@@ -15,6 +16,7 @@ interface MediaActionsSheetProps {
 
 /** Long-press actions for a media item, matching the Files screen's sheet. */
 export function MediaActionsSheet({ item, onClose, onPlay, onDetails, onRename, onTrim, onDelete }: MediaActionsSheetProps) {
+  useBackClose(onClose, true);
   const run = (action: () => void) => () => {
     onClose();
     action();
