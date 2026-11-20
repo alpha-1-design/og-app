@@ -7,6 +7,13 @@ interface AlarmPlugin {
   isSounding(): Promise<{ sounding: boolean }>;
   schedule(options: { id: string; at: number; uri?: string; title: string }): Promise<void>;
   cancelSchedule(id: string): Promise<void>;
+  prepareSound(options: {
+    id: string;
+    uri: string;
+    startMs?: number;
+    endMs?: number;
+  }): Promise<{ uri?: string; durationMs?: number }>;
+  clearSound(id: string): Promise<void>;
 }
 
 const alarm = registerPlugin<AlarmPlugin>('Alarm');
@@ -30,5 +37,20 @@ export class CapacitorAlarm implements AlarmApi {
 
   async cancelSchedule(id: string): Promise<void> {
     await alarm.cancelSchedule(id);
+  }
+
+  async prepareSound(options: {
+    id: string;
+    uri: string;
+    startMs?: number;
+    endMs?: number;
+  }): Promise<{ uri: string; durationMs: number }> {
+    const result = await alarm.prepareSound(options);
+    if (!result?.uri) throw new Error('The alarm sound snapshot did not return a file.');
+    return { uri: String(result.uri), durationMs: Number(result.durationMs ?? 0) };
+  }
+
+  async clearSound(id: string): Promise<void> {
+    await alarm.clearSound(id);
   }
 }

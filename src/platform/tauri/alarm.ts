@@ -25,4 +25,13 @@ export class TauriAlarm implements AlarmApi {
     void id;
     unavailable();
   }
+
+  async prepareSound(): Promise<{ uri: string; durationMs: number }> {
+    return unavailable();
+  }
+
+  async clearSound(id: string): Promise<void> {
+    void id;
+    unavailable();
+  }
 }

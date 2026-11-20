@@ -613,7 +613,16 @@ export function NotesModule({ dataSource, initialNoteId, onItemOpened, className
                 saveNote(selectedItem.id, { metadata: { reminderAt: at } });
                 if (at !== undefined) clearDismissal(selectedItem.id);
               }}
-              onChangeAlarmSound={(uri) => saveNote(selectedItem.id, { metadata: { alarmSoundUri: uri } })}
+              onChangeAlarmSound={(sound) =>
+                saveNote(selectedItem.id, {
+                  metadata: {
+                    alarmSoundUri: sound?.uri ?? null,
+                    alarmSoundFile: sound?.file ?? null,
+                    alarmSoundStart: sound?.start ?? null,
+                    alarmSoundEnd: sound?.end ?? null,
+                  },
+                })
+              }
               onShare={() => {
                 if (selectedItem) useShareStore.getState().open(selectedItem);
               }}

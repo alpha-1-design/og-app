@@ -17,11 +17,13 @@ import {
   Palette,
   PenLine,
   Pin,
+  Play,
   Quote,
   Keyboard,
   Redo2,
   Search,
   Share2,
+  Square,
   Strikethrough,
   Trash2,
   Undo2,
@@ -32,7 +34,9 @@ import {
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react';
 import type { OgItem } from '../../types/OgItem';
 import { useLibraryStore } from '../../store/useLibraryStore';
-import { ALARM_SOUND_NONE, normalizeAlarmSound } from '../../services/alarmTone';
+import { ALARM_SOUND_NONE, normalizeAlarmSound, type AlarmSoundSelection } from '../../services/alarmTone';
+import { clampPortion, loadPreview, playPreview, releasePreview, stopPreview } from '../../services/alarmPreview';
+import { getPlatform } from '../../platform/runtime';
 import type { FocusScope } from '../../modules/notes/notes.types';
 import { EDITOR_PLACEHOLDER, SLASH_ITEMS, filterSlashItems } from '../../modules/notes/constants';
 import {
@@ -115,7 +119,7 @@ interface NoteEditorProps {
   onChangeBackground: (id: string) => void;
   onChangeAttachments: (attachments: Attachment[]) => void;
   onChangeReminder: (at: number | undefined) => void;
-  onChangeAlarmSound: (uri: string | undefined) => void;
+  onChangeAlarmSound: (sound: AlarmSoundSelection | undefined) => void;
   onShare: () => void;
   onTogglePin: () => void;
   onDelete: () => void;
@@ -135,6 +139,11 @@ interface NoteEditorProps {
 
 function formatTime(ts: number): string {
   return new Date(ts).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+}
+
+function formatSeconds(total: number): string {
+  const safe = Math.max(0, Math.floor(total));
+  return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, '0')}`;
 }
 
 function formatReminderTime(ts: number): string {
@@ -213,6 +222,11 @@ export function NoteEditor({
   const [sketchOpen, setSketchOpen] = useState(() => Boolean(startInSketch) && Boolean(onChangeDrawing));
   const [reminderOpen, setReminderOpen] = useState(false);
   const [reminderInput, setReminderInput] = useState('');
+  const [alarmPortion, setAlarmPortion] = useState({ start: 0, end: 0 });
+  const [alarmDuration, setAlarmDuration] = useState(0);
+  const [alarmPreparing, setAlarmPreparing] = useState(false);
+  const [alarmPrepareError, setAlarmPrepareError] = useState<string | null>(null);
+  const [alarmPreviewing, setAlarmPreviewing] = useState(false);
   const [tagInput, setTagInput] = useState('');
   const [caret, setCaret] = useState({ line: 0, offset: 0 });
 
@@ -223,6 +237,8 @@ export function NoteEditor({
   const menuRef = useRef<HTMLSpanElement>(null);
   const textRef = useRef(text);
   const positionsRef = useRef<number[]>([]);
+  const alarmSoundRef = useRef<string | null>(null);
+  const prepareTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   textRef.current = text;
   positionsRef.current = findPositions(text, findQuery);
 
@@ -283,7 +299,115 @@ export function NoteEditor({
     setMenuOpen(false);
     setReminderInput(datetimeLocalValue(reminderAt ?? Date.now() + 60 * 60 * 1000));
     setReminderOpen(true);
+    if (alarmSound && alarmSound !== ALARM_SOUND_NONE) {
+      alarmSoundRef.current = alarmSound;
+      const metaDuration = typeof item.metadata.duration === 'number' ? item.metadata.duration : 0;
+      const storedStart = typeof item.metadata.alarmSoundStart === 'number' ? item.metadata.alarmSoundStart : 0;
+      const storedEnd = typeof item.metadata.alarmSoundEnd === 'number' ? item.metadata.alarmSoundEnd : metaDuration;
+      setAlarmDuration(metaDuration);
+      setAlarmPortion(clampPortion(storedStart, storedEnd, metaDuration));
+      setAlarmPrepareError(null);
+      void loadPreview(alarmSound).then((loaded) => {
+        if (alarmSoundRef.current !== alarmSound || !loaded) return;
+        setAlarmDuration(loaded.duration);
+        setAlarmPortion((current) =>
+          clampPortion(current.start, current.end || loaded.duration, loaded.duration),
+        );
+      });
+    } else {
+      alarmSoundRef.current = null;
+    }
   };
+
+  /** Asks the native side to snapshot the chosen audio/portion into private storage. */
+  const prepareAlarmSound = (uri: string, portion: { start: number; end: number }, duration: number) => {
+    const { prepareSound: prepare } = getPlatform().alarm;
+    if (!prepare) return;
+    const portioned = portion.start > 0.01 || (duration > 0 && portion.end < duration - 0.05);
+    setAlarmPreparing(true);
+    setAlarmPrepareError(null);
+    prepare({
+      id: item.id,
+      uri,
+      startMs: portioned ? Math.round(portion.start * 1000) : 0,
+      endMs: portioned && duration > 0 ? Math.round(portion.end * 1000) : 0,
+    })
+      .then((snapshot) => {
+        onChangeAlarmSound({
+          uri,
+          file: snapshot.uri,
+          start: portioned ? portion.start : null,
+          end: portioned ? portion.end : null,
+        });
+        setAlarmPrepareError(null);
+      })
+      .catch((error: unknown) => {
+        // Keep the raw selection; the default tone still rings if it fails too.
+        onChangeAlarmSound({ uri, file: null, start: null, end: null });
+        setAlarmPrepareError(error instanceof Error ? error.message : 'Could not prepare this alarm sound.');
+      })
+      .finally(() => setAlarmPreparing(false));
+  };
+
+  const chooseAlarmSound = (value: string) => {
+    stopPreview();
+    setAlarmPreviewing(false);
+    if (prepareTimer.current) clearTimeout(prepareTimer.current);
+    if (!value || value === ALARM_SOUND_NONE) {
+      alarmSoundRef.current = null;
+      setAlarmDuration(0);
+      setAlarmPortion({ start: 0, end: 0 });
+      setAlarmPreparing(false);
+      setAlarmPrepareError(null);
+      void getPlatform().alarm.clearSound?.(item.id).catch(() => undefined);
+      onChangeAlarmSound(undefined);
+      return;
+    }
+    alarmSoundRef.current = value;
+    onChangeAlarmSound({ uri: value, file: null, start: null, end: null });
+    void (async () => {
+      const loaded = await loadPreview(value);
+      if (alarmSoundRef.current !== value) return;
+      if (!loaded) {
+        setAlarmDuration(0);
+        setAlarmPortion({ start: 0, end: 0 });
+        setAlarmPrepareError('Could not audition this file; it may still ring unprepared.');
+        return;
+      }
+      setAlarmDuration(loaded.duration);
+      const portion = clampPortion(0, loaded.duration, loaded.duration);
+      setAlarmPortion(portion);
+      prepareAlarmSound(value, portion, loaded.duration);
+    })();
+  };
+
+  const moveAlarmPortion = (start: number, end: number) => {
+    const portion = clampPortion(start, end, alarmDuration);
+    setAlarmPortion(portion);
+    if (alarmPreviewing) playPreview(portion.start, portion.end);
+    if (prepareTimer.current) clearTimeout(prepareTimer.current);
+    prepareTimer.current = setTimeout(() => {
+      if (alarmSoundRef.current) prepareAlarmSound(alarmSoundRef.current, portion, alarmDuration);
+    }, 600);
+  };
+
+  const toggleAlarmPreview = () => {
+    if (alarmPreviewing) {
+      stopPreview();
+      setAlarmPreviewing(false);
+      return;
+    }
+    playPreview(alarmPortion.start, alarmPortion.end);
+    setAlarmPreviewing(true);
+  };
+
+  useEffect(() => {
+    if (reminderOpen) return;
+    stopPreview();
+    setAlarmPreviewing(false);
+    if (prepareTimer.current) clearTimeout(prepareTimer.current);
+  }, [reminderOpen]);
+  useEffect(() => () => releasePreview(), []);
 
   const saveReminder = () => {
     const at = Date.parse(reminderInput);
@@ -796,7 +920,7 @@ return (
                       Sound
                       <select
                         value={alarmSound ?? ''}
-                        onChange={(event) => onChangeAlarmSound(event.target.value === '' ? undefined : event.target.value)}
+                        onChange={(event) => chooseAlarmSound(event.target.value)}
                         className="w-full rounded-[var(--r-sm)] border border-[var(--og-border)] bg-[var(--og-surface-2)] px-2 py-1.5 text-xs font-sans normal-case tracking-normal text-[var(--og-text)] outline-none"
                       >
                         <option value="">Default alarm tone</option>
@@ -809,6 +933,70 @@ return (
                         ))}
                       </select>
                     </label>
+                    {alarmSound && alarmSound !== ALARM_SOUND_NONE && alarmDuration > 0 && (
+                      <div className="mb-2 flex flex-col gap-1.5 rounded-[var(--r-sm)] border border-[var(--og-border)] bg-[var(--og-surface-2)] p-2">
+                        <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wide text-[var(--og-muted-2)]">
+                          <span>
+                            {formatSeconds(alarmPortion.start)}–{formatSeconds(alarmPortion.end)} of{' '}
+                            {formatSeconds(alarmDuration)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={toggleAlarmPreview}
+                            className="flex items-center gap-1 rounded-[var(--r-sm)] border border-[var(--og-border)] px-1.5 py-0.5 text-[10px] normal-case tracking-normal text-[var(--og-text)]"
+                          >
+                            {alarmPreviewing ? <Square size={11} /> : <Play size={11} />}
+                            {alarmPreviewing ? 'Stop' : 'Preview'}
+                          </button>
+                        </div>
+                        <label className="flex flex-col gap-0.5">
+                          <span className="font-mono text-[10px] uppercase tracking-wide text-[var(--og-muted-2)]">
+                            From
+                          </span>
+                          <input
+                            type="range"
+                            min={0}
+                            max={alarmDuration}
+                            step={0.5}
+                            value={alarmPortion.start}
+                            onChange={(event) => moveAlarmPortion(Number(event.target.value), alarmPortion.end)}
+                            className="w-full accent-[var(--og-accent)]"
+                          />
+                        </label>
+                        <label className="flex flex-col gap-0.5">
+                          <span className="font-mono text-[10px] uppercase tracking-wide text-[var(--og-muted-2)]">
+                            To
+                          </span>
+                          <input
+                            type="range"
+                            min={0}
+                            max={alarmDuration}
+                            step={0.5}
+                            value={alarmPortion.end}
+                            onChange={(event) => moveAlarmPortion(alarmPortion.start, Number(event.target.value))}
+                            className="w-full accent-[var(--og-accent)]"
+                          />
+                        </label>
+                        {(alarmPortion.start > 0.01 || alarmPortion.end < alarmDuration - 0.05) && (
+                          <button
+                            type="button"
+                            onClick={() => moveAlarmPortion(0, alarmDuration)}
+                            className="self-start text-[10px] normal-case text-[var(--og-muted-2)] underline underline-offset-2"
+                          >
+                            Use whole track
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    <p className="mb-1.5 text-[10px] text-[var(--og-muted-2)]">
+                      {alarmPreparing
+                        ? 'Preparing your alarm sound…'
+                        : alarmPrepareError
+                          ? alarmPrepareError
+                          : alarmSound && alarmSound !== ALARM_SOUND_NONE
+                            ? 'Rings with this selection even after a restart.'
+                            : 'Rings on this device, even when OG is closed.'}
+                    </p>
                     <div className="flex gap-1.5">
                       <button type="button" className="btn-primary flex-1 justify-center px-2 py-1.5 text-xs" onClick={saveReminder}>
                         Set reminder
@@ -817,9 +1005,6 @@ return (
                         Clear
                       </button>
                     </div>
-                    <p className="mt-1.5 text-[10px] text-[var(--og-muted-2)]">
-                      Rings on this device, even when OG is closed.
-                    </p>
             </Popover>
           </div>
 

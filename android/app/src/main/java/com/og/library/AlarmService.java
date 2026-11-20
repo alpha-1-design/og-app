@@ -35,6 +35,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.IOException;
 import java.util.Date;
 import java.util.Map;
 
@@ -506,5 +507,40 @@ public class AlarmService extends Service {
             AlarmService.cancelTrigger(getContext(), call.getString("id"));
             call.resolve();
         }
+
+        /** Snapshots the chosen audio (optionally a portion) into private storage. */
+        @PluginMethod
+        public void prepareSound(PluginCall call) {
+            String id = call.getString("id");
+            String uri = call.getString("uri");
+            if (id == null || uri == null) {
+                call.reject("Missing alarm sound id or source.");
+                return;
+            }
+            long startMs = call.getDouble("startMs", 0d).longValue();
+            long endMs = call.getDouble("endMs", 0d).longValue();
+            prepareExecutor.execute(() -> {
+                try {
+                    long producedMs = AlarmSoundStore.prepare(getContext(), id, uri, startMs, endMs);
+                    JSObject result = new JSObject();
+                    result.put("uri", Uri.fromFile(AlarmSoundStore.soundFile(getContext(), id)).toString());
+                    result.put("durationMs", producedMs);
+                    call.resolve(result);
+                } catch (IOException error) {
+                    call.reject(error.getMessage(), error);
+                }
+            });
+        }
+
+        /** Deletes the snapshot when the note switches back to the default tone or None. */
+        @PluginMethod
+        public void clearSound(PluginCall call) {
+            AlarmSoundStore.clear(getContext(), call.getString("id"));
+            call.resolve();
+        }
     }
+
+    /** One clip at a time keeps the codec pipeline simple and predictable. */
+    private static final java.util.concurrent.ExecutorService prepareExecutor =
+        java.util.concurrent.Executors.newSingleThreadExecutor();
 }

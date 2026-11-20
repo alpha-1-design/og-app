@@ -42,6 +42,19 @@ export interface AlarmApi {
   isSounding?(): Promise<boolean>;
   schedule(options: { id: string; at: Date; uri?: string; title: string }): Promise<void>;
   cancelSchedule(id: string): Promise<void>;
+  /**
+   * Snapshots the chosen audio (optionally a portion) into app-private
+   * storage and returns the stable URI the alarm should play. The original
+   * content:// grant can expire; the snapshot cannot.
+   */
+  prepareSound?(options: {
+    id: string;
+    uri: string;
+    startMs?: number;
+    endMs?: number;
+  }): Promise<{ uri: string; durationMs: number }>;
+  /** Deletes the snapshot when the note switches back to the default tone or None. */
+  clearSound?(id: string): Promise<void>;
 }
 
 export interface ExposureWarnings {

@@ -143,6 +143,9 @@ export function scheduleReminderForNote(note: OgItem): Promise<void> {
   saveScheduled();
   const title = note.title.trim() || 'Untitled note';
   const soundUri = normalizeAlarmSound(note.metadata.alarmSoundUri);
+  // The snapshot (alarmSoundFile) survives reboots and expired content://
+  // grants, which is why it wins over the raw device URI when present.
+  const alarmUri = normalizeAlarmSound(note.metadata.alarmSoundFile) ?? soundUri;
   enqueueReminderOperation(note.id, async () => {
     if (scheduleVersions.get(note.id) !== version) return;
     try {
@@ -151,13 +154,13 @@ export function scheduleReminderForNote(note: OgItem): Promise<void> {
         title,
         body: notificationBody(note),
         at: new Date(at),
-        soundUri,
+        soundUri: alarmUri,
       });
     } catch {
       // Notifications are best-effort; the alarm trigger below still fires.
     }
     try {
-      await getPlatform().alarm.schedule({ id: note.id, at: new Date(at), uri: soundUri, title });
+      await getPlatform().alarm.schedule({ id: note.id, at: new Date(at), uri: alarmUri, title });
     } catch {
       // The notification still fires; only the loud alarm is skipped.
     }

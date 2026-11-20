@@ -16,4 +16,14 @@ export class WebAlarm implements AlarmApi {
   async cancelSchedule(id: string): Promise<void> {
     void id;
   }
+
+  async prepareSound(options: { id: string; uri: string }): Promise<{ uri: string; durationMs: number }> {
+    // Web alarms go through the in-app watcher with the original URI; no snapshot.
+    void options.id;
+    return { uri: options.uri, durationMs: 0 };
+  }
+
+  async clearSound(id: string): Promise<void> {
+    void id;
+  }
 }

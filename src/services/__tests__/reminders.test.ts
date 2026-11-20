@@ -140,6 +140,38 @@ describe('reminder scheduling', () => {
     });
     expect(alarmStop).not.toHaveBeenCalled();
   });
+
+  it('rings the prepared snapshot file instead of the raw device URI', async () => {
+    const platform = getPlatform();
+    const alarmSchedule = vi.spyOn(platform.alarm, 'schedule').mockResolvedValue(undefined);
+    const notifySchedule = vi.spyOn(platform.notifications, 'schedule').mockResolvedValue(undefined);
+    const at = Date.now() + 60_000;
+    const snapshotNote = {
+      ...note('snapshot', at),
+      metadata: {
+        reminderAt: at,
+        alarmSoundUri: 'content://media/music/track-42',
+        alarmSoundFile: 'file:///data/user/0/com.og.library/files/alarm-sounds/snapshot.m4a',
+        alarmSoundStart: 12.5,
+        alarmSoundEnd: 30,
+      },
+    };
+    const rawNote = {
+      ...note('raw-uri', at + 1),
+      metadata: { reminderAt: at + 1, alarmSoundUri: 'content://media/music/track-42' },
+    };
+
+    syncReminderNotifications([snapshotNote, rawNote]);
+
+    await vi.waitFor(() => expect(alarmSchedule).toHaveBeenCalledTimes(2));
+    const snapshot = alarmSchedule.mock.calls.find((call) => call[0]?.id === 'snapshot')?.[0];
+    const raw = alarmSchedule.mock.calls.find((call) => call[0]?.id === 'raw-uri')?.[0];
+    expect(snapshot?.uri).toBe('file:///data/user/0/com.og.library/files/alarm-sounds/snapshot.m4a');
+    expect(notifySchedule).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'snapshot', soundUri: 'file:///data/user/0/com.og.library/files/alarm-sounds/snapshot.m4a' }),
+    );
+    expect(raw?.uri).toBe('content://media/music/track-42');
+  });
 });
 
 describe('dismissals', () => {

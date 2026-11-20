@@ -28,3 +28,14 @@ export function normalizeAlarmSound(value: unknown): string | undefined {
   const trimmed = value.trim();
   return trimmed || undefined;
 }
+
+/** The alarm sound a user picked for a note: where it came from, what to ring. */
+export interface AlarmSoundSelection {
+  /** The chosen library audio URI (sourcePath) — keeps the picker selection. */
+  uri: string;
+  /** Snapshot file URI written by the native prepareSound; null until ready. */
+  file?: string | null;
+  /** Portion bounds in seconds; null means the whole track rings. */
+  start?: number | null;
+  end?: number | null;
+}
