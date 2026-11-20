@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ArrowUpDown, Disc3, Heart, Music2, Play, Search, Shuffle } from 'lucide-react';
 import { clsx } from 'clsx';
 import { EmptyState } from '../../components/ui/EmptyState';
@@ -18,6 +18,10 @@ import { AudioBars } from '../../components/player/AudioBars';
 import { TrackQueueActions } from '../../components/player/TrackQueueActions';
 import { artworkForItem } from '../../services/coverArt';
 import { fallbackPalette, paletteForArtwork, type ArtworkPalette } from '../../services/artworkPalette';
+import { deviceScanner } from '../../platform/capacitor/deviceScanner';
+import { getPlatform } from '../../platform/runtime';
+import { MediaActionsSheet } from '../media/MediaActionsSheet';
+import { RenameDialog } from '../../components/ui/RenameDialog';
 
 type MusicSort = 'recent' | 'title' | 'artist' | 'album' | 'duration';
 
@@ -74,6 +78,28 @@ export function MusicModule({
   const [scanCount, setScanCount] = useState<number | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
   const [itemSaveError, setItemSaveError] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<OgItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [actionItem, setActionItem] = useState<OgItem | null>(null);
+  const [renameItem, setRenameItem] = useState<OgItem | null>(null);
+  const longPressTimer = useRef<number | null>(null);
+  const longPressFired = useRef(false);
+  const cancelLongPress = () => {
+    if (longPressTimer.current !== null) {
+      window.clearTimeout(longPressTimer.current);
+      longPressTimer.current = null;
+    }
+  };
+  const beginLongPress = (item: OgItem) => {
+    longPressFired.current = false;
+    cancelLongPress();
+    longPressTimer.current = window.setTimeout(() => {
+      longPressTimer.current = null;
+      longPressFired.current = true;
+      setActionItem(item);
+    }, 450);
+  };
   const { organizations, create: createOrganization, remove: removeOrganization } = useMediaOrganizations(organizationStore);
   const organizationError = useStore(organizationStore, (state) => state.error);
   const audio = useMemo(() => visibleAudio(items), [items]);
@@ -439,7 +465,30 @@ export function MusicModule({
                             index + 1
                           )}
                         </span>
-                        <button type="button" onClick={() => selectItem(item)} aria-label={`View details for ${item.title}`} className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-left focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--accent-music)]">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (longPressFired.current) {
+                              longPressFired.current = false;
+                              return;
+                            }
+                            selectItem(item);
+                          }}
+                          onPointerDown={(event) => {
+                            if (event.pointerType === 'mouse') return;
+                            beginLongPress(item);
+                          }}
+                          onPointerUp={cancelLongPress}
+                          onPointerMove={cancelLongPress}
+                          onPointerLeave={cancelLongPress}
+                          onPointerCancel={cancelLongPress}
+                          onContextMenu={(event) => {
+                            event.preventDefault();
+                            setActionItem(item);
+                          }}
+                          aria-label={`View details for ${item.title}`}
+                          className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-left focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--accent-music)]"
+                        >
                           <span className="h-11 w-11 shrink-0">
                             <MediaArtwork item={item} />
                           </span>
@@ -487,7 +536,113 @@ export function MusicModule({
         )}
       </div>
 
-      {selected && <MediaItemDetail item={selected} kind="audio" onClose={() => setSelected(null)} onPlay={onPlay ? (item) => { setSelected(null); onPlay(item, audio); } : undefined} organizations={organizations} organizationError={itemSaveError} onOrganizationChange={(item, id, assigned) => void assignOrganization(item, id, assigned)} />}
+      {actionNotice && (
+        <p role="status" className="fixed inset-x-4 bottom-[calc(var(--safe-area-bottom)+96px)] z-[70] mx-auto max-w-md rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-center text-xs text-[var(--muted)] shadow-lg">
+          {actionNotice}
+          <button type="button" onClick={() => setActionNotice(null)} className="ml-2 font-medium text-[var(--accent-ink)]">Dismiss</button>
+        </p>
+      )}
+      {selected && (
+        <MediaItemDetail
+          item={selected}
+          kind="audio"
+          onClose={() => setSelected(null)}
+          onPlay={onPlay ? (item) => { setSelected(null); onPlay(item, audio); } : undefined}
+          organizations={organizations}
+          organizationError={itemSaveError}
+          onOrganizationChange={(item, id, assigned) => void assignOrganization(item, id, assigned)}
+          onDelete={
+            getPlatform().kind === 'capacitor' && selected.sourcePath?.startsWith('content://media/')
+              ? () => setDeleteTarget(selected)
+              : undefined
+          }
+          onRename={() => setRenameItem(selected)}
+        />
+      )}
+      {actionItem && (
+        <MediaActionsSheet
+          item={actionItem}
+          onClose={() => setActionItem(null)}
+          onPlay={onPlay ? () => onPlay(actionItem, audio) : undefined}
+          onDetails={() => selectItem(actionItem)}
+          onRename={() => setRenameItem(actionItem)}
+          onDelete={
+            getPlatform().kind === 'capacitor' && actionItem.sourcePath?.startsWith('content://media/')
+              ? () => setDeleteTarget(actionItem)
+              : undefined
+          }
+        />
+      )}
+      {renameItem && (
+        <RenameDialog
+          title="Rename track"
+          initialValue={renameItem.title}
+          hint="Changes the name inside OG. The audio file on your device keeps its own name."
+          onCancel={() => setRenameItem(null)}
+          onSave={async (name) => {
+            const next = {
+              ...renameItem,
+              title: name,
+              metadata: { ...renameItem.metadata, originalName: renameItem.metadata.originalName ?? renameItem.title },
+            };
+            await useLibraryStore.getState().upsertItem(next);
+            setSelected((current) => (current?.id === next.id ? next : current));
+            setRenameItem(null);
+            setActionNotice('Renamed.');
+          }}
+        />
+      )}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-[60] bg-[var(--scrim)]" role="presentation" onClick={() => setDeleteTarget(null)}>
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-track-title"
+            onClick={(event) => event.stopPropagation()}
+            className="absolute inset-x-4 bottom-4 mx-auto max-w-lg rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xl"
+          >
+            <h2 id="delete-track-title" className="text-lg font-semibold">Delete this track?</h2>
+            <p className="mt-2 text-sm text-[var(--muted)]">
+              Android will ask for confirmation, and the track leaves OG only after it approves. This removes the audio file from the device.
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" onClick={() => setDeleteTarget(null)} className="min-h-11 rounded-lg border border-[var(--border)] px-4 text-sm">
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => {
+                  const target = deleteTarget;
+                  if (!target.sourcePath) return;
+                  setDeleting(true);
+                  void deviceScanner
+                    .requestMediaDelete({ uris: [target.sourcePath] })
+                    .then(async (result) => {
+                      if (!result.deleted) {
+                        setActionNotice('Android canceled the request. The track is still here.');
+                        return;
+                      }
+                      await useLibraryStore.getState().removeItem(target.id);
+                      setSelected((current) => (current?.id === target.id ? null : current));
+                      setActionNotice('Track deleted after Android confirmation.');
+                    })
+                    .catch((cause: unknown) =>
+                      setActionNotice(cause instanceof Error ? cause.message : 'The track could not be deleted.'),
+                    )
+                    .finally(() => {
+                      setDeleting(false);
+                      setDeleteTarget(null);
+                    });
+                }}
+                className="min-h-11 rounded-lg bg-[var(--danger)] px-4 text-sm font-semibold text-white disabled:opacity-60"
+              >
+                {deleting ? 'Deleting…' : 'Continue'}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
     </section>
   );
 }

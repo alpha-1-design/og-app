@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUpDown, Bookmark, Check, Clapperboard, Play, Search } from 'lucide-react';
 import { clsx } from 'clsx';
 import { EmptyState } from '../../components/ui/EmptyState';
@@ -13,6 +13,11 @@ import { MediaOrganizationBar } from '../media/MediaOrganizationBar';
 import { useMediaOrganizations } from '../media/useMediaOrganizations';
 import { useMediaOrganizationStore, type MediaOrganizationState } from '../../store/useMediaOrganizationStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
+import { deviceScanner } from '../../platform/capacitor/deviceScanner';
+import { getPlatform } from '../../platform/runtime';
+import { VideoTrimSheet } from './VideoTrimSheet';
+import { MediaActionsSheet } from '../media/MediaActionsSheet';
+import { RenameDialog } from '../../components/ui/RenameDialog';
 
 type MovieSort = 'recent' | 'title' | 'year' | 'duration';
 type ViewingFilter = 'all' | 'progress' | 'unwatched' | 'watched' | 'watchlist';
@@ -57,9 +62,28 @@ interface MovieGridProps {
   onSelect: (item: OgItem) => void;
   onPlay?: (item: OgItem) => void;
   onToggleWatchlist?: (item: OgItem) => void;
+  onLongPress?: (item: OgItem) => void;
 }
 
-function MovieGrid({ items, onSelect, onPlay, onToggleWatchlist }: MovieGridProps) {
+function MovieGrid({ items, onSelect, onPlay, onToggleWatchlist, onLongPress }: MovieGridProps) {
+  const timer = useRef<number | null>(null);
+  const fired = useRef(false);
+  const cancel = () => {
+    if (timer.current !== null) {
+      window.clearTimeout(timer.current);
+      timer.current = null;
+    }
+  };
+  const begin = (item: OgItem) => {
+    if (!onLongPress) return;
+    fired.current = false;
+    cancel();
+    timer.current = window.setTimeout(() => {
+      timer.current = null;
+      fired.current = true;
+      onLongPress(item);
+    }, 450);
+  };
   return (
     <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4 lg:grid-cols-6">
       {items.map((item) => {
@@ -71,7 +95,31 @@ function MovieGrid({ items, onSelect, onPlay, onToggleWatchlist }: MovieGridProp
         return (
           <li key={item.id} className="min-w-0">
             <div className="relative">
-            <button type="button" onClick={() => onSelect(item)} aria-label={`View details for ${item.title}`} className="group relative block w-full overflow-hidden rounded-lg text-left [&_img]:transition-transform [&_img]:duration-500 [&_img]:ease-out hover:[&_img]:scale-[1.04] focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--accent-movies)]">
+            <button
+              type="button"
+              onClick={() => {
+                if (fired.current) {
+                  fired.current = false;
+                  return;
+                }
+                onSelect(item);
+              }}
+              onPointerDown={(event) => {
+                if (event.pointerType === 'mouse') return;
+                begin(item);
+              }}
+              onPointerUp={cancel}
+              onPointerMove={cancel}
+              onPointerLeave={cancel}
+              onPointerCancel={cancel}
+              onContextMenu={(event) => {
+                if (!onLongPress) return;
+                event.preventDefault();
+                onLongPress(item);
+              }}
+              aria-label={`View details for ${item.title}`}
+              className="group relative block w-full overflow-hidden rounded-lg text-left [&_img]:transition-transform [&_img]:duration-500 [&_img]:ease-out hover:[&_img]:scale-[1.04] focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--accent-movies)]"
+            >
               <MediaArtwork item={item} shape="poster" />
               {progress !== undefined && progress > 0 && duration !== undefined && duration > 0 && (
                 <span
@@ -162,6 +210,12 @@ export function MoviesModule({
   const [scanCount, setScanCount] = useState<number | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
   const [itemSaveError, setItemSaveError] = useState<string | null>(null);
+  const [trimItem, setTrimItem] = useState<OgItem | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<OgItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [actionItem, setActionItem] = useState<OgItem | null>(null);
+  const [renameItem, setRenameItem] = useState<OgItem | null>(null);
   const { organizations, create: createOrganization, remove: removeOrganization } = useMediaOrganizations(organizationStore);
   const organizationError = useStore(organizationStore, (state) => state.error);
   const movies = useMemo(() => visibleMovies(items), [items]);
@@ -188,6 +242,33 @@ export function MoviesModule({
   const selectItem = (item: OgItem) => {
     onSelect?.(item);
     setSelected(item);
+  };
+
+  const canDeleteFromDevice = (item: OgItem) =>
+    getPlatform().kind === 'capacitor' && Boolean(item.sourcePath?.startsWith('content://media/'));
+
+  const deleteVideo = async (target: OgItem) => {
+    if (!target.sourcePath?.startsWith('content://media/')) {
+      setActionNotice('Only videos from the device gallery can be deleted with Android’s confirmation.');
+      setDeleteTarget(null);
+      return;
+    }
+    setDeleting(true);
+    try {
+      const result = await deviceScanner.requestMediaDelete({ uris: [target.sourcePath] });
+      if (!result.deleted) {
+        setActionNotice('Android canceled the request. The video is still here.');
+        return;
+      }
+      await useLibraryStore.getState().removeItem(target.id);
+      setSelected((current) => (current?.id === target.id ? null : current));
+      setActionNotice('Video deleted after Android confirmation.');
+    } catch (cause) {
+      setActionNotice(cause instanceof Error ? cause.message : 'The video could not be deleted.');
+    } finally {
+      setDeleting(false);
+      setDeleteTarget(null);
+    }
   };
   useEffect(() => {
     if (!initialItemId) return;
@@ -460,7 +541,7 @@ export function MoviesModule({
             {continuing.length > 0 && (
               <section aria-labelledby="movies-continue-heading">
                 <h2 id="movies-continue-heading" className="mb-3 text-lg font-semibold">Continue watching</h2>
-                <MovieGrid items={continuing} onSelect={selectItem} onPlay={onPlay} onToggleWatchlist={toggleWatchlist} />
+                <MovieGrid items={continuing} onSelect={selectItem} onPlay={onPlay} onToggleWatchlist={toggleWatchlist} onLongPress={setActionItem} />
               </section>
             )}
             {showSeries && episodeGroups.length > 0 && (
@@ -473,7 +554,7 @@ export function MoviesModule({
                         {group.series}
                         {group.season !== null ? ` · Season ${group.season}` : ''} · {group.episodes.length} episodes
                       </h3>
-                      <MovieGrid items={group.episodes} onSelect={selectItem} onPlay={onPlay} onToggleWatchlist={toggleWatchlist} />
+                      <MovieGrid items={group.episodes} onSelect={selectItem} onPlay={onPlay} onToggleWatchlist={toggleWatchlist} onLongPress={setActionItem} />
                     </div>
                   ))}
                 </div>
@@ -481,17 +562,26 @@ export function MoviesModule({
             )}
             <section aria-labelledby="movies-library-heading">
               <h2 id="movies-library-heading" className="mb-3 text-lg font-semibold">All movies</h2>
-              <MovieGrid items={filtered} onSelect={selectItem} onPlay={onPlay} onToggleWatchlist={toggleWatchlist} />
+              <MovieGrid items={filtered} onSelect={selectItem} onPlay={onPlay} onToggleWatchlist={toggleWatchlist} onLongPress={setActionItem} />
             </section>
           </div>
         )}
       </div>
 
+      {actionNotice && (
+        <p role="status" className="fixed inset-x-4 bottom-[calc(var(--safe-area-bottom)+96px)] z-[70] mx-auto max-w-md rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-center text-xs text-[var(--muted)] shadow-lg">
+          {actionNotice}
+          <button type="button" onClick={() => setActionNotice(null)} className="ml-2 font-medium text-[var(--accent-ink)]">Dismiss</button>
+        </p>
+      )}
       {selected && (
         <MediaItemDetail
           item={selected}
           kind="video"
           onClose={() => setSelected(null)}
+          onTrim={selected.sourcePath && canDeleteFromDevice(selected) ? () => setTrimItem(selected) : undefined}
+          onDelete={canDeleteFromDevice(selected) ? () => setDeleteTarget(selected) : undefined}
+          onRename={() => setRenameItem(selected)}
           onPlay={onPlay ? (item) => { setSelected(null); onPlay(item); } : undefined}
           organizations={organizations}
           organizationError={itemSaveError}
@@ -506,6 +596,76 @@ export function MoviesModule({
             );
           }}
         />
+      )}
+      {actionItem && (
+        <MediaActionsSheet
+          item={actionItem}
+          onClose={() => setActionItem(null)}
+          onPlay={onPlay ? () => onPlay(actionItem) : undefined}
+          onDetails={() => selectItem(actionItem)}
+          onRename={() => setRenameItem(actionItem)}
+          onTrim={actionItem.sourcePath && canDeleteFromDevice(actionItem) ? () => setTrimItem(actionItem) : undefined}
+          onDelete={canDeleteFromDevice(actionItem) ? () => setDeleteTarget(actionItem) : undefined}
+        />
+      )}
+      {renameItem && (
+        <RenameDialog
+          title="Rename video"
+          initialValue={renameItem.title}
+          hint="Changes the name inside OG. The file on your device keeps its own name."
+          onCancel={() => setRenameItem(null)}
+          onSave={async (name) => {
+            const next = {
+              ...renameItem,
+              title: name,
+              metadata: { ...renameItem.metadata, originalName: renameItem.metadata.originalName ?? renameItem.title },
+            };
+            await useLibraryStore.getState().upsertItem(next);
+            setSelected((current) => (current?.id === next.id ? next : current));
+            setRenameItem(null);
+            setActionNotice('Renamed.');
+          }}
+        />
+      )}
+      {trimItem && (
+        <VideoTrimSheet
+          item={trimItem}
+          onClose={() => setTrimItem(null)}
+          onSaved={(trimmed) => {
+            setTrimItem(null);
+            setSelected(trimmed);
+            setActionNotice('Saved a trimmed copy to Movies/OG.');
+          }}
+        />
+      )}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-[60] bg-[var(--scrim)]" role="presentation" onClick={() => setDeleteTarget(null)}>
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-video-title"
+            onClick={(event) => event.stopPropagation()}
+            className="absolute inset-x-4 bottom-4 mx-auto max-w-lg rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xl"
+          >
+            <h2 id="delete-video-title" className="text-lg font-semibold">Delete this video?</h2>
+            <p className="mt-2 text-sm text-[var(--muted)]">
+              Android will ask for confirmation, and the video leaves OG only after it approves. This removes the file from the device.
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" onClick={() => setDeleteTarget(null)} className="min-h-11 rounded-lg border border-[var(--border)] px-4 text-sm">
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => void deleteVideo(deleteTarget)}
+                className="min-h-11 rounded-lg bg-[var(--danger)] px-4 text-sm font-semibold text-white disabled:opacity-60"
+              >
+                {deleting ? 'Deleting…' : 'Continue'}
+              </button>
+            </div>
+          </section>
+        </div>
       )}
     </section>
   );

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useBackClose } from '../../services/backNavigation';
-import { ChevronLeft, ChevronRight, Minus, Plus, Search, Volume2, VolumeX, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Minus, Palette, Plus, Search, Volume2, VolumeX, X } from 'lucide-react';
 import type { OgItem } from '../../types/OgItem';
 import { extractPageText, findInPdf, loadPdf, renderPage, type LoadedPdf } from '../../services/pdfDocument';
 import {
@@ -10,6 +10,7 @@ import {
   type CitationStyle,
 } from '../../services/citations';
 import type { ReadingMark } from './readingMarks';
+import { READER_THEME_ORDER, READER_THEMES, loadReaderTheme, saveReaderTheme, type ReaderThemeId } from './readerThemes';
 
 interface DocumentReaderProps {
   item: OgItem;
@@ -51,6 +52,12 @@ export function DocumentReader({
   const [citeOpen, setCiteOpen] = useState(false);
   const [citeStyle, setCiteStyle] = useState<CitationStyle>('abnt');
   const [speaking, setSpeaking] = useState(false);
+  const [themeId, setThemeId] = useState<ReaderThemeId>(() => loadReaderTheme());
+  const [themeOpen, setThemeOpen] = useState(false);
+  const [chromeVisible, setChromeVisible] = useState(true);
+  const [dragDx, setDragDx] = useState(0);
+  const [flipOffset, setFlipOffset] = useState(0);
+  const dragRef = useRef<{ startX: number; startY: number; axis: 'x' | 'y' | null } | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const pageRef = useRef(initialPage);
@@ -162,6 +169,19 @@ export function DocumentReader({
 
   const close = () => onClose(pageRef.current, marksRef.current, citationsRef.current);
   useBackClose(close);
+  useBackClose(() => setThemeOpen(false), themeOpen);
+
+  const theme = READER_THEMES[themeId];
+
+  /** Turn a page with a short slide so the sheet reads as a page, not a reload. */
+  const goToPage = (target: number, direction: 1 | -1) => {
+    if (!pdf) return;
+    const clamped = Math.min(pdf.numPages, Math.max(1, target));
+    if (clamped === page) return;
+    setFlipOffset(direction === 1 ? 48 : -48);
+    setPage(clamped);
+    window.requestAnimationFrame(() => setFlipOffset(0));
+  };
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -169,8 +189,8 @@ export function DocumentReader({
       if (!pdf || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       const target = event.target;
       if (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select, [role="textbox"]'))) return;
-      if (event.key === 'ArrowRight') setPage((current) => Math.min(pdf.numPages, current + 1));
-      if (event.key === 'ArrowLeft') setPage((current) => Math.max(1, current - 1));
+      if (event.key === 'ArrowRight' || event.key === 'PageDown') void goToPage(pageRef.current + 1, 1);
+      if (event.key === 'ArrowLeft' || event.key === 'PageUp') void goToPage(pageRef.current - 1, -1);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -247,7 +267,7 @@ export function DocumentReader({
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col pt-[var(--safe-area-top)] pb-[var(--safe-area-bottom)] pl-[var(--safe-area-left)] pr-[var(--safe-area-right)] bg-[var(--bg)]">
-      <header className="flex h-14 flex-none items-center gap-2 border-b border-[var(--border)] px-3">
+      <header className={`flex-none items-center gap-2 border-b border-[var(--border)] px-3 ${chromeVisible ? 'flex h-14' : 'hidden'}`}>
         <h1 className="min-w-0 flex-1 truncate text-sm font-semibold">{item.title || 'Document'}</h1>
         <button
           type="button"
@@ -331,6 +351,15 @@ export function DocumentReader({
           className="min-h-11 rounded-lg border border-[var(--border)] px-3 text-xs hover:bg-[var(--hover)]"
         >
           Copy quote
+        </button>
+        <button
+          type="button"
+          onClick={() => setThemeOpen(true)}
+          aria-label="Page style"
+          aria-haspopup="dialog"
+          className="flex h-11 w-11 flex-none items-center justify-center rounded-lg border border-[var(--border)] hover:bg-[var(--hover)]"
+        >
+          <Palette size={16} />
         </button>
         <button
           type="button"
@@ -430,22 +459,94 @@ export function DocumentReader({
             </ul>
           </aside>
         )}
-        <div ref={containerRef} className="flex flex-1 items-start justify-center overflow-auto p-3">
+        <div
+          ref={containerRef}
+          className="relative flex flex-1 touch-pan-y items-start justify-center overflow-auto p-3"
+          style={{ background: theme.backdrop, perspective: '1600px' }}
+          onPointerDown={(event) => {
+            if (zoom !== 1) return;
+            dragRef.current = { startX: event.clientX, startY: event.clientY, axis: null };
+          }}
+          onPointerMove={(event) => {
+            const drag = dragRef.current;
+            if (!drag) return;
+            const dx = event.clientX - drag.startX;
+            const dy = event.clientY - drag.startY;
+            if (!drag.axis) {
+              if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+              drag.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+            }
+            if (drag.axis !== 'x') return;
+            setDragDx(Math.max(-160, Math.min(160, dx)));
+          }}
+          onPointerUp={(event) => {
+            const drag = dragRef.current;
+            dragRef.current = null;
+            const dx = dragDx;
+            setDragDx(0);
+            if (!drag || zoom !== 1) return;
+            if (Math.abs(dx) > 56) {
+              const forward = dx < 0;
+              goToPage(page + (forward ? 1 : -1), forward ? 1 : -1);
+              return;
+            }
+            if (Math.abs(dx) > 8) return;
+            // Tap the outer thirds to turn pages, the middle to clear the chrome.
+            const rect = event.currentTarget.getBoundingClientRect();
+            const ratio = (event.clientX - rect.left) / rect.width;
+            if (ratio < 0.3) goToPage(page - 1, -1);
+            else if (ratio > 0.7) goToPage(page + 1, 1);
+            else setChromeVisible((visible) => !visible);
+          }}
+          onPointerCancel={() => {
+            dragRef.current = null;
+            setDragDx(0);
+          }}
+        >
           {status === 'loading' && <p className="text-sm text-[var(--muted)]">Rendering…</p>}
           {status === 'error' && <p className="max-w-sm text-center text-sm text-[var(--danger)]">{error}</p>}
           {status === 'ready' && (
-            <canvas ref={canvasRef} className="rounded shadow-[var(--shadow)]" aria-label={`Page ${page}`} />
+            <div
+              className="relative inline-block shrink-0"
+              style={{
+                transform: `translateX(${dragDx + flipOffset}px) rotateY(${dragDx / 45}deg)`,
+                transformOrigin: dragDx < 0 ? 'right center' : 'left center',
+                transition: dragRef.current ? 'none' : 'transform 320ms cubic-bezier(0.22, 0.61, 0.36, 1)',
+                boxShadow: theme.shadow,
+              }}
+            >
+              <canvas ref={canvasRef} className="block rounded" style={{ filter: theme.filter }} aria-label={`Page ${page}`} />
+              {theme.texture && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 rounded"
+                  style={{ backgroundImage: theme.texture, mixBlendMode: 'multiply' }}
+                />
+              )}
+              {/* Spine shading on the leading edge, so a page reads as a sheet. */}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 left-0 w-5 rounded-l"
+                style={{ background: 'linear-gradient(90deg, rgba(0,0,0,0.18), transparent)' }}
+              />
+            </div>
           )}
         </div>
       </div>
 
-      <footer className="flex h-14 flex-none items-center justify-between border-t border-[var(--border)] px-3">
+      <div className="h-0.5 flex-none bg-[var(--border)]" aria-hidden="true">
+        <div
+          className="h-full bg-[var(--accent-ink)] transition-[width] duration-300"
+          style={{ width: `${pdf ? Math.min(100, (page / pdf.numPages) * 100) : 0}%` }}
+        />
+      </div>
+      <footer className={`flex-none items-center justify-between border-t border-[var(--border)] px-3 ${chromeVisible ? 'flex h-14' : 'hidden'}`}>
         <div className="flex items-center gap-1">
           <button
             type="button"
             aria-label="Previous page"
             disabled={!pdf || page <= 1}
-            onClick={() => setPage((current) => Math.max(1, current - 1))}
+            onClick={() => goToPage(page - 1, -1)}
             className="flex h-11 w-11 items-center justify-center rounded-lg hover:bg-[var(--hover)] disabled:opacity-40"
           >
             <ChevronLeft size={18} />
@@ -457,7 +558,7 @@ export function DocumentReader({
             type="button"
             aria-label="Next page"
             disabled={!pdf || page >= pdf.numPages}
-            onClick={() => setPage((current) => Math.min(pdf?.numPages ?? 1, current + 1))}
+            onClick={() => goToPage(page + 1, 1)}
             className="flex h-11 w-11 items-center justify-center rounded-lg hover:bg-[var(--hover)] disabled:opacity-40"
           >
             <ChevronRight size={18} />
@@ -490,6 +591,53 @@ export function DocumentReader({
           </button>
         </div>
       </footer>
+
+      {themeOpen && (
+        <div className="fixed inset-0 z-[60] bg-[var(--scrim)]" role="presentation" onClick={() => setThemeOpen(false)}>
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-label="Page style"
+            onClick={(event) => event.stopPropagation()}
+            className="absolute inset-x-3 bottom-3 mx-auto max-w-md rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 pb-[calc(var(--safe-area-bottom)+16px)] shadow-xl"
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-base font-semibold">Page style</h2>
+              <button type="button" aria-label="Close page style" onClick={() => setThemeOpen(false)} className="grid size-10 place-items-center rounded-lg text-[var(--muted)] hover:bg-[var(--hover)]">
+                <X size={16} />
+              </button>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {READER_THEME_ORDER.map((id) => {
+                const option = READER_THEMES[id];
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={themeId === id}
+                    onClick={() => {
+                      setThemeId(id);
+                      saveReaderTheme(id);
+                    }}
+                    className={`rounded-xl border p-1.5 text-left transition-colors ${themeId === id ? 'border-[var(--accent-ink)]' : 'border-[var(--border)] hover:bg-[var(--hover)]'}`}
+                  >
+                    <span className="relative block h-20 overflow-hidden rounded-lg" style={{ background: option.backdrop }}>
+                      <span className="absolute inset-x-2 inset-y-2 block rounded" style={{ background: '#fdfbf4', filter: option.filter, boxShadow: option.shadow }} />
+                      {option.texture && (
+                        <span aria-hidden="true" className="absolute inset-0" style={{ backgroundImage: option.texture, mixBlendMode: 'multiply' }} />
+                      )}
+                    </span>
+                    <span className="mt-1.5 block truncate text-xs font-medium">{option.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-3 text-xs leading-relaxed text-[var(--muted)]">
+              Swipe sideways, or tap the left or right third of the page, to turn it. Tap the middle to hide the controls. The style only changes how the page is shown — the document itself is untouched.
+            </p>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

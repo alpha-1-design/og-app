@@ -8,6 +8,8 @@ interface NativeDeviceScannerPlugin {
   chooseDocumentFolder(): Promise<{ added: boolean }>;
   scanDocuments(): Promise<{ items: OgItem[] }>;
   requestMediaDelete(options: { uris: string[] }): Promise<{ deleted: boolean; ids: string[] }>;
+  saveImage(options: { dataUrl: string; name?: string }): Promise<{ id: string; uri: string; name: string; size: number }>;
+  trimVideo(options: { uri: string; startMs: number; endMs: number; name?: string }): Promise<{ id: string; uri: string; name: string; size: number; durationMs: number }>;
   getArtwork(options: { uri: string }): Promise<{ dataUrl: string | null }>;
   getThumbnail(options: { uri: string; mime: string; maxPx?: number }): Promise<{ dataUrl: string | null }>;
   addListener(
@@ -23,6 +25,10 @@ interface DeviceScannerPlugin {
   chooseDocumentFolder(): Promise<{ added: boolean }>;
   scanDocuments(): Promise<{ items: OgItem[] }>;
   requestMediaDelete(options: { uris: string[] }): Promise<{ deleted: boolean; ids: string[] }>;
+  /** Writes an edited photo copy into Pictures/OG and returns its MediaStore location. */
+  saveImage(dataUrl: string, name?: string): Promise<{ id: string; uri: string; name: string; size: number }>;
+  /** Remuxes a slice of a device video into Movies/OG; no re-encode. */
+  trimVideo(uri: string, startMs: number, endMs: number, name?: string): Promise<{ id: string; uri: string; name: string; size: number; durationMs: number }>;
   getArtwork(uri: string): Promise<string | null>;
   /** `maxPx` picks the decode size: 512 for tiles, larger for the photo viewer. */
   getThumbnail(uri: string, mime: string, maxPx?: number): Promise<string | null>;
@@ -77,6 +83,14 @@ export const deviceScanner: DeviceScannerPlugin = {
   },
   async requestMediaDelete(options) {
     return nativeDeviceScanner.requestMediaDelete(options);
+  },
+  async saveImage(dataUrl: string, name?: string) {
+    if (!dataUrl.startsWith('data:image/')) throw new Error('The edited photo must be an image payload.');
+    return nativeDeviceScanner.saveImage({ dataUrl, ...(name ? { name } : {}) });
+  },
+  async trimVideo(uri: string, startMs: number, endMs: number, name?: string) {
+    if (!uri.startsWith('content://')) throw new Error('Trimming requires a readable device video.');
+    return nativeDeviceScanner.trimVideo({ uri, startMs, endMs, ...(name ? { name } : {}) });
   },
   async shareFile(uri: string, title: string, mime: string): Promise<void> {
     if (!uri.startsWith('content://')) throw new Error('Android sharing requires a readable device file URI.');

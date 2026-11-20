@@ -1,4 +1,4 @@
-import { Check, CheckCheck, Play, Share2, X } from 'lucide-react';
+import { Check, CheckCheck, Pencil, Play, Scissors, Share2, Trash2, X } from 'lucide-react';
 import type { OgItem } from '../../types/OgItem';
 import { useShareStore } from '../../store/useShareStore';
 import { formatMediaTime, mediaDuration, mediaSize, mediaYear, metadataList, metadataText } from './metadata';
@@ -17,6 +17,10 @@ interface MediaItemDetailProps {
   watched?: boolean;
   onToggleWatched?: (item: OgItem, watched: boolean) => void;
   stats?: string;
+  /** Actions offered by the module that owns the item. */
+  onTrim?: () => void;
+  onDelete?: () => void;
+  onRename?: () => void;
 }
 
 const FORMAT_NAMES: Record<string, string> = {
@@ -56,6 +60,9 @@ export function MediaItemDetail({
   watched,
   onToggleWatched,
   stats,
+  onTrim,
+  onDelete,
+  onRename,
 }: MediaItemDetailProps) {
   const duration = mediaDuration(item);
   const progress = item.progress && item.progress.pos > 0 ? item.progress.pos : undefined;
@@ -165,6 +172,37 @@ export function MediaItemDetail({
           <p id="media-playback-status" className="mt-2 text-xs text-[var(--muted)]">
             Playback is unavailable until a player is connected.
           </p>
+        )}
+        {(onTrim || onDelete || onRename) && (
+          <div className="mt-2 flex flex-wrap gap-2">
+            {onRename && (
+              <button
+                type="button"
+                onClick={onRename}
+                className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-2xl border border-[var(--border)] text-sm font-medium transition-colors hover:bg-[var(--hover)]"
+              >
+                <Pencil size={16} aria-hidden="true" /> Rename
+              </button>
+            )}
+            {onTrim && (
+              <button
+                type="button"
+                onClick={onTrim}
+                className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-2xl border border-[var(--border)] text-sm font-medium transition-colors hover:bg-[var(--hover)]"
+              >
+                <Scissors size={16} aria-hidden="true" /> Trim
+              </button>
+            )}
+            {onDelete && (
+              <button
+                type="button"
+                onClick={onDelete}
+                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl border border-[var(--danger)] text-sm font-medium text-[var(--danger)] transition-colors hover:bg-[var(--danger-soft)]"
+              >
+                <Trash2 size={16} aria-hidden="true" /> Delete
+              </button>
+            )}
+          </div>
         )}
 
         {details.length > 0 && (

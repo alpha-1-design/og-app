@@ -42,18 +42,35 @@ export function onScanProgress(listener: (progress: ScanProgress) => void): () =
   };
 }
 
+function changedSinceScan(previous: OgItem, scanned: OgItem): boolean {
+  if (previous.modifiedAt !== scanned.modifiedAt) return true;
+  if (previous.size !== scanned.size) return true;
+  if (previous.title !== scanned.title) return true;
+  if (previous.kind !== scanned.kind) return true;
+  if (previous.mime !== scanned.mime) return true;
+  if (previous.sourcePath !== scanned.sourcePath) return true;
+  if (previous.metadata.relativePath !== scanned.metadata.relativePath) return true;
+  if (previous.metadata.volume !== scanned.metadata.volume) return true;
+  return false;
+}
+
 async function saveItems(items: OgItem[]): Promise<number> {
   const store = useLibraryStore.getState();
-  // Scanned items carry fresh MediaStore metadata; keep the artwork already
-  // decoded for each item so a rescan does not wipe cached covers.
+  // A rescan mostly returns the files we already have. Writing every row back
+  // was the reason opening Files felt heavy on a library of thousands, so only
+  // new or actually changed items reach the database.
   const existing = new Map(store.items.map((item) => [item.id, item]));
   const merged = items.map((item) => {
-    const artwork = existing.get(item.id)?.metadata.artwork;
-    if (!artwork || item.metadata.artwork) return item;
-    return { ...item, metadata: { ...item.metadata, artwork } };
+    const previous = existing.get(item.id);
+    const artwork = previous?.metadata.artwork;
+    const decorated = !artwork || item.metadata.artwork
+      ? item
+      : { ...item, metadata: { ...item.metadata, artwork } };
+    return { item: decorated, changed: !previous || changedSinceScan(previous, decorated) };
   });
-  for (let index = 0; index < merged.length; index += SAVE_CHUNK) {
-    await store.upsertItems(merged.slice(index, index + SAVE_CHUNK));
+  const pending = merged.filter((entry) => entry.changed).map((entry) => entry.item);
+  for (let index = 0; index < pending.length; index += SAVE_CHUNK) {
+    await store.upsertItems(pending.slice(index, index + SAVE_CHUNK));
   }
   return merged.length;
 }

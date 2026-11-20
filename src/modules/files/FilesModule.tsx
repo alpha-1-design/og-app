@@ -21,8 +21,10 @@ import {
   X,
   Clapperboard,
   CopyCheck,
+  Check,
   ChevronRight,
   FileUp,
+  Pencil,
   Trash2,
   RotateCcw,
 } from 'lucide-react';
@@ -51,6 +53,7 @@ import { useBackClose } from '../../services/backNavigation';
 import { diffLines, type DiffLine } from '../../services/documentCompare';
 import type { OgItem } from '../../types/OgItem';
 import { isOgTrashed, moveToOgTrash, restoreFromOgTrash } from '../../services/trash';
+import { RenameDialog } from '../../components/ui/RenameDialog';
 
 type FileFilter = 'all' | 'image' | 'video' | 'audio' | 'document' | 'folders' | 'hidden' | 'duplicates' | 'trash';
 type FileSort = 'recent' | 'name' | 'size';
@@ -147,6 +150,14 @@ export function FilesModule({
   const [confirmTrash, setConfirmTrash] = useState<OgItem | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [chipsHidden, setChipsHidden] = useState(false);
+  const [actionItem, setActionItem] = useState<FileItem | null>(null);
+  const [renameItem, setRenameItem] = useState<FileItem | null>(null);
+  const [selecting, setSelecting] = useState(false);
+  const [selectionIds, setSelectionIds] = useState<Set<string>>(() => new Set());
+  const [renderLimit, setRenderLimit] = useState(60);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+  const longPressTimer = useRef<number | null>(null);
+  const longPressFired = useRef(false);
   const lastScrollTop = useRef(0);
   const [removalMessage, setRemovalMessage] = useState<string | null>(null);
   const [readerDocument, setReaderDocument] = useState<{ item: OgItem; bytes: ArrayBuffer | null } | null>(null);
@@ -300,7 +311,10 @@ export function FilesModule({
     if (!item.sourcePath) return;
     setViewerId(item.id);
   };
-  const selectedVisiblePhotoId = filter === 'image' && view === 'grid' && selectedId && visibleFiles.some((item) => item.id === selectedId) ? selectedId : null;
+  // Rendering every device photo at once is what made the whole app crawl on a
+  // library of thousands; the grid grows in pages as the user scrolls.
+  const PAGE_SIZE = 60;
+  const shownFiles = useMemo(() => visibleFiles.slice(0, renderLimit), [visibleFiles, renderLimit]);
   const updateSelected = (item: OgItem) => void useLibraryStore.getState().upsertItem(item).catch((error: unknown) => {
     setScanError(error instanceof Error ? error.message : 'The file could not be updated.');
   });
@@ -368,7 +382,7 @@ export function FilesModule({
       if (result.deleted) {
         await useLibraryStore.getState().removeItem(selectedItem.id);
         setSelectedId(null);
-        setRemovalMessage('Photo removed after Android confirmation.');
+        setRemovalMessage('Deleted after Android confirmation.');
       } else {
         setRemovalMessage('Android canceled the request. No photos were removed.');
       }
@@ -378,6 +392,105 @@ export function FilesModule({
       setScanning(false);
       setConfirmSinglePhotoDelete(false);
     }
+  };
+
+  const toggleSelection = (item: FileItem) => {
+    setSelectionIds((current) => {
+      const next = new Set(current);
+      if (next.has(item.id)) next.delete(item.id);
+      else next.add(item.id);
+      return next;
+    });
+  };
+
+  const selectedFiles = visibleFiles.filter((item) => selectionIds.has(item.id));
+
+  const deleteSelectedFiles = async () => {
+    if (selectedFiles.length === 0) return;
+    const media = selectedFiles.filter((item) => item.sourcePath?.startsWith('content://media/'));
+    const kept = selectedFiles.filter((item) => !media.includes(item));
+    setScanning(true);
+    setScanError(null);
+    try {
+      if (media.length > 0) {
+        const result = await deviceScanner.requestMediaDelete({ uris: media.map((item) => item.sourcePath!) });
+        if (!result.deleted) {
+          setRemovalMessage('Android canceled the request. Nothing was removed.');
+          return;
+        }
+      }
+      for (const item of media) await useLibraryStore.getState().removeItem(item.id);
+      for (const item of kept) await useLibraryStore.getState().upsertItem(moveToOgTrash(item));
+      setSelectionIds(new Set());
+      setSelecting(false);
+      setRemovalMessage(
+        `Removed ${media.length} from the device${kept.length > 0 ? ` and moved ${kept.length} to OG Trash` : ''}.`,
+      );
+    } catch (error) {
+      setScanError(getErrorMessage(error));
+    } finally {
+      setScanning(false);
+    }
+  };
+
+  const cancelLongPress = () => {
+    if (longPressTimer.current !== null) {
+      window.clearTimeout(longPressTimer.current);
+      longPressTimer.current = null;
+    }
+  };
+
+  const beginLongPress = (item: FileItem) => {
+    longPressFired.current = false;
+    cancelLongPress();
+    longPressTimer.current = window.setTimeout(() => {
+      longPressTimer.current = null;
+      longPressFired.current = true;
+      setActionItem(item);
+    }, 450);
+  };
+
+  const canDeleteFromDevice = (item: OgItem | undefined) =>
+    getPlatform().kind === 'capacitor' && Boolean(item?.sourcePath?.startsWith('content://media/'));
+
+  /** Runs the Android-confirmed delete for a single device file. */
+  const deleteDeviceFile = async (item: OgItem): Promise<boolean> => {
+    if (!item.sourcePath?.startsWith('content://media/')) {
+      throw new Error('Only files from the device gallery can be deleted with Android’s confirmation.');
+    }
+    const result = await deviceScanner.requestMediaDelete({ uris: [item.sourcePath] });
+    if (!result.deleted) return false;
+    await useLibraryStore.getState().removeItem(item.id);
+    setSelectedId((current) => (current === item.id ? null : current));
+    setRemovalMessage('Deleted after Android confirmation.');
+    return true;
+  };
+
+  /** Writes an edited copy into Pictures/OG and adds it to the library. */
+  const saveEditedCopy = async (dataUrl: string, original: OgItem): Promise<OgItem | null> => {
+    if (getPlatform().kind !== 'capacitor') return null;
+    const base = (original.title || 'photo').replace(/\.[^.]+$/, '').slice(0, 40) || 'photo';
+    const saved = await deviceScanner.saveImage(dataUrl, `OG_${base}_${Date.now()}.jpg`);
+    const now = Date.now();
+    const item: OgItem = {
+      id: saved.id,
+      kind: 'image',
+      title: saved.name,
+      mime: 'image/jpeg',
+      size: saved.size,
+      blobKey: null,
+      sourcePath: saved.uri,
+      sourceDevice: original.sourceDevice || 'device',
+      createdAt: now,
+      modifiedAt: now,
+      tags: [...original.tags],
+      collections: [],
+      flags: { pinned: false, hidden: false, vault: false },
+      metadata: { relativePath: 'Pictures/OG', volume: 'external_primary', editedFrom: original.id, description: original.metadata.description },
+    };
+    await useLibraryStore.getState().upsertItem(item);
+    setRemovalMessage('Saved a copy to Pictures/OG.');
+    return item;
   };
 
   const removeSelectedDuplicates = async () => {
@@ -443,8 +556,32 @@ export function FilesModule({
   };
 
   useEffect(() => {
+    setRenderLimit(PAGE_SIZE);
+  }, [filter, query, folderFilter, volumeFilter, sort, view]);
+
+  useEffect(() => {
+    const node = loadMoreRef.current;
+    if (!node || renderLimit >= visibleFiles.length) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setRenderLimit((value) => value + PAGE_SIZE);
+      },
+      { rootMargin: '800px 0px' },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [renderLimit, visibleFiles.length]);
+
+  // Scanning on every visit made entering Files slow on the whole device; the
+  // session scan already refreshes the library, so only an empty library asks
+  // for a fresh scan here.
+  const scannedFor = useRef<unknown>(null);
+  useEffect(() => {
+    if (loading || allFiles.length > 0 || !onScanDevice) return;
+    if (scannedFor.current === onScanDevice) return;
+    scannedFor.current = onScanDevice;
     void scanDevice();
-  }, [scanDevice]);
+  }, [allFiles.length, loading, onScanDevice, scanDevice]);
 
   useEffect(() => {
     if (!initialItemId || loading || scanning) return;
@@ -522,9 +659,12 @@ export function FilesModule({
         <button type="button" onClick={() => useShareStore.getState().open(selectedItem)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--border)] px-3 text-sm">
           <FileUp aria-hidden size={15} /> Share
         </button>
-        {selectedItem.kind === 'image' && getPlatform().kind === 'capacitor' && selectedItem.sourcePath?.startsWith('content://media/') && (
+        <button type="button" onClick={() => setRenameItem(selectedItem)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--border)] px-3 text-sm">
+          <Pencil aria-hidden size={15} /> Rename
+        </button>
+        {canDeleteFromDevice(selectedItem) && !isOgTrashed(selectedItem) && (
           <button type="button" onClick={() => setConfirmSinglePhotoDelete(true)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--danger)] px-3 text-sm text-[var(--danger)]">
-            <Trash2 aria-hidden size={15} /> Delete photo
+            <Trash2 aria-hidden size={15} /> Delete {KIND_LABEL[selectedItem.kind].toLowerCase()}
           </button>
         )}
         {isOgTrashed(selectedItem) ? (
@@ -536,7 +676,9 @@ export function FilesModule({
               <Trash2 aria-hidden size={15} /> Delete permanently
             </button>
           </>
-        ) : (
+        ) : canDeleteFromDevice(selectedItem) ? null : (
+          /* Media the device can delete outright gets one action; the reversible
+             OG Trash step is only offered for files Android will not remove. */
           <button type="button" onClick={() => setConfirmTrash(selectedItem)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--border)] px-3 text-sm">
             <Trash2 aria-hidden size={15} /> Move to OG Trash
           </button>
@@ -863,6 +1005,44 @@ export function FilesModule({
         </div>
       </header>
 
+      {selecting && (
+        <div className="flex-none border-b border-[var(--border)] bg-[var(--surface)] px-4 py-2">
+          <div className="mx-auto flex w-full max-w-6xl items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setSelecting(false);
+                setSelectionIds(new Set());
+              }}
+              className="min-h-11 rounded-lg px-2 text-sm font-medium text-[var(--accent-ink)]"
+            >
+              Cancel
+            </button>
+            <span className="text-sm font-medium">{selectionIds.size} selected</span>
+            <div className="ml-auto flex items-center gap-2">
+              <button
+                type="button"
+                disabled={selectionIds.size !== 1}
+                onClick={() => {
+                  const [only] = selectedFiles;
+                  if (only) useShareStore.getState().open(only);
+                }}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 text-sm disabled:opacity-40"
+              >
+                <FileUp aria-hidden size={15} /> Share
+              </button>
+              <button
+                type="button"
+                disabled={selectionIds.size === 0 || scanning}
+                onClick={() => void deleteSelectedFiles()}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-[var(--danger)] px-3 text-sm font-semibold text-white disabled:opacity-40"
+              >
+                <Trash2 aria-hidden size={15} /> Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       <div className="mx-auto flex min-h-0 w-full max-w-6xl flex-1">
         <div className="min-w-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6" onScroll={handleContentScroll}>
           {(scanError || removalMessage) && (
@@ -1087,9 +1267,9 @@ export function FilesModule({
             </div>
           ) : (
             <ul className={clsx(view === 'grid' ? (filter === 'image' ? 'grid grid-cols-2 gap-2 min-[420px]:grid-cols-3 sm:grid-cols-4 xl:grid-cols-6' : 'grid grid-cols-1 gap-4 min-[480px]:grid-cols-2 sm:grid-cols-3 xl:grid-cols-4') : 'flex flex-col gap-2')}>
-              {visibleFiles.map((item) => {
+              {shownFiles.map((item) => {
                 const Icon = KIND_ICON[item.kind];
-                const selected = selectedId === item.id;
+                const selected = selecting ? selectionIds.has(item.id) : selectedId === item.id;
                 return (
                   <li key={item.id}>
                     <button
@@ -1097,19 +1277,41 @@ export function FilesModule({
                       aria-pressed={selected}
                       aria-label={`${item.title || 'Untitled file'}, ${KIND_LABEL[item.kind]}`}
                       onClick={() => {
+                        if (longPressFired.current) {
+                          longPressFired.current = false;
+                          return;
+                        }
+                        // In selection mode a tap only toggles the item.
+                        if (selecting) {
+                          toggleSelection(item);
+                          return;
+                        }
                         if (item.mime === 'application/pdf' && item.sourcePath) {
                           void openInReader(item);
                           return;
                         }
+                        // A photo opens itself. Details and destructive actions live
+                        // in the viewer menu and the long-press sheet.
+                        if (item.kind === 'image' && item.sourcePath) {
+                          openPhoto(item);
+                          return;
+                        }
                         setSelectedId(selected ? null : item.id);
                       }}
-                      onDoubleClick={() => {
-                        if (!item.sourcePath) return;
-                        if (item.kind === 'image') openPhoto(item);
-                        else void openInReader(item);
+                      onPointerDown={(event) => {
+                        if (event.pointerType === 'mouse') return;
+                        beginLongPress(item);
+                      }}
+                      onPointerUp={cancelLongPress}
+                      onPointerMove={cancelLongPress}
+                      onPointerLeave={cancelLongPress}
+                      onPointerCancel={cancelLongPress}
+                      onContextMenu={(event) => {
+                        event.preventDefault();
+                        setActionItem(item);
                       }}
                       className={clsx(
-                        'group w-full rounded-xl border text-left transition-colors focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--focus-ring-color)]',
+                        'group relative w-full rounded-xl border text-left transition-colors focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--focus-ring-color)]',
                         selected ? 'border-[var(--accent-files)] bg-[var(--selected)]' : 'border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--hover)]',
                         view === 'grid' ? 'p-3' : 'flex min-h-16 items-center gap-3 px-3 py-2',
                       )}
@@ -1123,6 +1325,16 @@ export function FilesModule({
                           <Icon aria-hidden size={view === 'grid' ? 30 : 21} strokeWidth={1.6} />
                         </span>
                       )}
+                      {selecting && (
+                        <span
+                          aria-hidden="true"
+                          className={`absolute right-2 top-2 grid size-6 place-items-center rounded-full border ${
+                            selected ? 'border-[var(--accent-files)] bg-[var(--accent-files)] text-white' : 'border-[var(--border-2)] bg-[var(--surface)]'
+                          }`}
+                        >
+                          {selected && <Check size={14} />}
+                        </span>
+                      )}
                       <span className={clsx('min-w-0', view === 'list' && 'flex-1')}>
                         <span className="block truncate text-sm font-medium">{item.title || 'Untitled file'}</span>
                         <span className="mt-1 flex items-center gap-2 text-xs text-[var(--muted)]">
@@ -1134,19 +1346,21 @@ export function FilesModule({
                       </span>
                       {view === 'list' && <span className="hidden shrink-0 text-xs text-[var(--muted)] sm:block">{formatDate(item.modifiedAt)}</span>}
                     </button>
-                    {view === 'grid' && filter === 'image' && selectedVisiblePhotoId === item.id && (
-                      <div className="flex gap-1 px-1 pt-1">
-                        <button type="button" onClick={() => openPhoto(item)} className="min-h-11 flex-1 rounded-lg text-xs font-medium text-[var(--accent-ink)] hover:bg-[var(--hover)]">View photo</button>
-                        <button type="button" onClick={() => useShareStore.getState().open(item)} className="min-h-11 w-11 rounded-lg text-[var(--accent-ink)] hover:bg-[var(--hover)]" aria-label={`Share ${item.title}`}><FileUp size={16} /></button>
-                        {getPlatform().kind === 'capacitor' && item.sourcePath?.startsWith('content://media/') && (
-                          <button type="button" onClick={() => setConfirmSinglePhotoDelete(true)} className="min-h-11 w-11 rounded-lg text-[var(--danger)] hover:bg-[var(--danger-soft)]" aria-label={`Delete ${item.title}`}><Trash2 size={16} /></button>
-                        )}
-                      </div>
-                    )}
                   </li>
                 );
               })}
             </ul>
+          )}
+          {visibleFiles.length > shownFiles.length && (
+            <div ref={loadMoreRef} className="flex justify-center py-4">
+              <button
+                type="button"
+                onClick={() => setRenderLimit((value) => value + PAGE_SIZE)}
+                className="min-h-11 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 text-sm text-[var(--muted)]"
+              >
+                Show more ({visibleFiles.length - shownFiles.length} left)
+              </button>
+            </div>
           )}
         </div>
         <div className="hidden min-h-0 lg:block">{detailPanel}</div>
@@ -1164,8 +1378,125 @@ export function FilesModule({
           </div>
         </div>
       )}
+      {actionItem && (
+        <div className="fixed inset-0 z-50 bg-[var(--scrim)]" role="presentation" onClick={() => setActionItem(null)}>
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Actions for ${actionItem.title || 'file'}`}
+            onClick={(event) => event.stopPropagation()}
+            className="absolute inset-x-3 bottom-3 mx-auto max-w-md overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-2 shadow-xl"
+          >
+            <p className="truncate px-3 py-2 text-xs font-medium uppercase tracking-wide text-[var(--muted)]">
+              {actionItem.title || 'Untitled file'}
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                const target = actionItem;
+                setActionItem(null);
+                if (target.kind === 'image' && target.sourcePath) openPhoto(target);
+                else if (target.mime === 'application/pdf') void openInReader(target);
+                else setSelectedId(target.id);
+              }}
+              className="flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left text-sm hover:bg-[var(--hover)]"
+            >
+              <Image aria-hidden size={17} className="text-[var(--accent-files)]" />
+              {actionItem.kind === 'image' ? 'View photo' : 'Open details'}
+            </button>
+            {actionItem.sourcePath && (
+              <button
+                type="button"
+                onClick={() => {
+                  const target = actionItem;
+                  setActionItem(null);
+                  useShareStore.getState().open(target);
+                }}
+                className="flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left text-sm hover:bg-[var(--hover)]"
+              >
+                <FileUp aria-hidden size={17} className="text-[var(--muted)]" /> Share
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                const target = actionItem;
+                setActionItem(null);
+                setRenameItem(target);
+              }}
+              className="flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left text-sm hover:bg-[var(--hover)]"
+            >
+              <Pencil aria-hidden size={17} className="text-[var(--muted)]" /> Rename
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const target = actionItem;
+                setActionItem(null);
+                setSelecting(true);
+                setSelectionIds(new Set([target.id]));
+              }}
+              className="flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left text-sm hover:bg-[var(--hover)]"
+            >
+              <Check aria-hidden size={17} className="text-[var(--muted)]" /> Select multiple
+            </button>
+            {canDeleteFromDevice(actionItem) && !isOgTrashed(actionItem) ? (
+              <button
+                type="button"
+                onClick={() => {
+                  const target = actionItem;
+                  setActionItem(null);
+                  setSelectedId(target.id);
+                  setConfirmSinglePhotoDelete(true);
+                }}
+                className="flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left text-sm text-[var(--danger)] hover:bg-[var(--danger-soft)]"
+              >
+                <Trash2 aria-hidden size={17} /> Delete {KIND_LABEL[actionItem.kind].toLowerCase()}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  const target = actionItem;
+                  setActionItem(null);
+                  setSelectedId(target.id);
+                  setConfirmTrash(target);
+                }}
+                className="flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left text-sm hover:bg-[var(--hover)]"
+              >
+                <Trash2 aria-hidden size={17} className="text-[var(--muted)]" /> Move to OG Trash
+              </button>
+            )}
+          </section>
+        </div>
+      )}
+      {renameItem && (
+        <RenameDialog
+          title="Rename file"
+          initialValue={renameItem.title}
+          hint="Changes the name inside OG. The original file on your device is not renamed."
+          onCancel={() => setRenameItem(null)}
+          onSave={async (name) => {
+            const next = {
+              ...renameItem,
+              title: name,
+              metadata: { ...renameItem.metadata, originalName: renameItem.metadata.originalName ?? renameItem.title },
+            };
+            await useLibraryStore.getState().upsertItem(next);
+            setSelectedId((current) => (current === next.id ? next.id : current));
+            setRenameItem(null);
+            setRemovalMessage('Renamed.');
+          }}
+        />
+      )}
       {viewerId && (
-        <PhotoViewer photos={viewerPhotos} initialId={viewerId} onClose={() => setViewerId(null)} />
+        <PhotoViewer
+          photos={viewerPhotos}
+          initialId={viewerId}
+          onClose={() => setViewerId(null)}
+          onDelete={deleteDeviceFile}
+          onSaveEdit={saveEditedCopy}
+        />
       )}
       {readerDocument && (
         <DocumentReader
@@ -1217,7 +1548,7 @@ export function FilesModule({
       {confirmSinglePhotoDelete && selectedItem && (
         <div className="fixed inset-0 z-[60] bg-[var(--scrim)]" role="presentation" onClick={() => setConfirmSinglePhotoDelete(false)}>
           <section role="dialog" aria-modal="true" aria-labelledby="delete-photo-title" className="absolute inset-x-4 bottom-4 mx-auto max-w-lg rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xl" onClick={(event) => event.stopPropagation()}>
-            <h2 id="delete-photo-title" className="text-lg font-semibold">Delete photo?</h2>
+            <h2 id="delete-photo-title" className="text-lg font-semibold">Delete this file?</h2>
             <p className="mt-2 text-sm text-[var(--muted)]">Android will ask for confirmation. The photo is removed from OG only after Android confirms deletion.</p>
             <div className="mt-5 flex justify-end gap-2">
               <button type="button" onClick={() => setConfirmSinglePhotoDelete(false)} className="min-h-11 rounded-lg border border-[var(--border)] px-4 text-sm">Cancel</button>

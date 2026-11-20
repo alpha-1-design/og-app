@@ -2,18 +2,24 @@ package com.og.library;
 
 import android.Manifest;
 import android.app.PendingIntent;
-import android.content.ContentUris;
 import android.content.ContentResolver;
+import android.content.ContentUris;
+import android.content.ContentValues;
 import android.content.ClipData;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.media.MediaCodec;
+import android.media.MediaExtractor;
+import android.media.MediaFormat;
 import android.media.MediaMetadataRetriever;
+import android.media.MediaMuxer;
 import android.net.Uri;
 import android.graphics.pdf.PdfRenderer;
 import android.os.Build;
+import android.os.Environment;
 import android.os.ParcelFileDescriptor;
 import android.provider.DocumentsContract;
 import android.provider.MediaStore;
@@ -36,6 +42,9 @@ import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.io.IOException;
 import java.io.InputStream;
@@ -374,6 +383,227 @@ public class DeviceScannerPlugin extends Plugin {
         } catch (Exception exception) {
             call.reject("Android could not open the file share chooser.", exception);
         }
+    }
+
+    /**
+     * Writes an edited photo (base64 JPEG from the canvas editor) into
+     * Pictures/OG through MediaStore, so the copy shows up in the gallery and
+     * carries a normal content:// URI that sharing understands.
+     */
+    @PluginMethod
+    public void saveImage(PluginCall call) {
+        String dataUrl = call.getString("dataUrl");
+        if (dataUrl == null || !dataUrl.startsWith("data:image/")) {
+            call.reject("Saving an edited photo requires a base64 image payload.");
+            return;
+        }
+        int comma = dataUrl.indexOf(',');
+        if (comma < 0) {
+            call.reject("The edited photo payload is invalid.");
+            return;
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            call.reject("Saving edited photos needs Android 10 or later.");
+            return;
+        }
+        String requested = call.getString("name", "");
+        String name = requested == null || requested.trim().isEmpty()
+            ? "OG_" + System.currentTimeMillis() + ".jpg"
+            : requested.trim().replaceAll("[^A-Za-z0-9_.-]", "_");
+        if (!name.toLowerCase(Locale.ROOT).endsWith(".jpg")) name = name + ".jpg";
+
+        byte[] bytes;
+        try {
+            bytes = Base64.decode(dataUrl.substring(comma + 1), Base64.DEFAULT);
+        } catch (IllegalArgumentException exception) {
+            call.reject("The edited photo could not be decoded.", exception);
+            return;
+        }
+        if (bytes.length == 0) {
+            call.reject("The edited photo was empty.");
+            return;
+        }
+
+        ContentResolver resolver = getContext().getContentResolver();
+        ContentValues values = new ContentValues();
+        values.put(MediaStore.Images.Media.DISPLAY_NAME, name);
+        values.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+        values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/OG");
+        values.put(MediaStore.Images.Media.IS_PENDING, 1);
+
+        Uri target = null;
+        try {
+            target = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+            if (target == null) {
+                call.reject("Android could not create the edited photo.");
+                return;
+            }
+            try (java.io.OutputStream out = resolver.openOutputStream(target)) {
+                if (out == null) throw new IOException("No output stream for " + target);
+                out.write(bytes);
+            }
+            ContentValues finished = new ContentValues();
+            finished.put(MediaStore.Images.Media.IS_PENDING, 0);
+            resolver.update(target, finished, null, null);
+
+            JSObject result = new JSObject();
+            result.put("id", stableId(target));
+            result.put("uri", target.toString());
+            result.put("name", name);
+            result.put("size", bytes.length);
+            call.resolve(result);
+        } catch (Exception exception) {
+            if (target != null) {
+                try {
+                    resolver.delete(target, null, null);
+                } catch (Exception ignored) {
+                    // The insert is already failing; leave the partial row alone.
+                }
+            }
+            call.reject("The edited photo could not be saved.", exception);
+        }
+    }
+
+    /**
+     * Trims a video without re-encoding: samples between the two times are
+     * remuxed into a new MP4 under Movies/OG through MediaStore. The cut starts
+     * at the closest keyframe before the requested point, which is why the UI
+     * reports the exact start it used.
+     */
+    @PluginMethod
+    public void trimVideo(PluginCall call) {
+        String uriValue = call.getString("uri");
+        Uri source = uriValue == null ? null : Uri.parse(uriValue);
+        double startMs = call.getDouble("startMs", 0.0);
+        double endMs = call.getDouble("endMs", 0.0);
+        if (source == null || !"content".equals(source.getScheme())) {
+            call.reject("Trimming needs a readable device video.");
+            return;
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            call.reject("Trimming videos needs Android 10 or later.");
+            return;
+        }
+        if (startMs < 0 || endMs <= startMs + 500) {
+            call.reject("Choose a range at least half a second long.");
+            return;
+        }
+        String requested = call.getString("name", "");
+        String name = requested == null || requested.trim().isEmpty()
+            ? "OG_trim_" + System.currentTimeMillis() + ".mp4"
+            : requested.trim().replaceAll("[^A-Za-z0-9_.-]", "_");
+        if (!name.toLowerCase(Locale.ROOT).endsWith(".mp4")) name = name + ".mp4";
+        final String outputName = name;
+
+        scanner.execute(() -> {
+            File temp = new File(getContext().getCacheDir(), "og-trim-" + System.currentTimeMillis() + ".mp4");
+            MediaExtractor extractor = new MediaExtractor();
+            MediaMuxer muxer = null;
+            try {
+                extractor.setDataSource(getContext(), source, null);
+                int trackCount = extractor.getTrackCount();
+                muxer = new MediaMuxer(temp.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+                int[] muxerTrack = new int[trackCount];
+                for (int index = 0; index < trackCount; index++) muxerTrack[index] = -1;
+                int usedTracks = 0;
+                for (int index = 0; index < trackCount; index++) {
+                    MediaFormat format = extractor.getTrackFormat(index);
+                    String mime = format.getString(MediaFormat.KEY_MIME);
+                    if (mime == null) continue;
+                    if (!mime.startsWith("video/") && !mime.startsWith("audio/")) continue;
+                    extractor.selectTrack(index);
+                    muxerTrack[index] = muxer.addTrack(format);
+                    usedTracks++;
+                }
+                if (usedTracks == 0) {
+                    rejectOnMainThread(call, "This video has no audio or video track to trim", new IllegalStateException("No muxable tracks"));
+                    return;
+                }
+
+                long startUs = Math.round(startMs * 1000.0);
+                long endUs = Math.round(endMs * 1000.0);
+                muxer.start();
+                extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+
+                ByteBuffer buffer = ByteBuffer.allocateDirect(4 * 1024 * 1024);
+                MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+                long baseUs = -1;
+                while (true) {
+                    int size = extractor.readSampleData(buffer, 0);
+                    if (size < 0) break;
+                    long time = extractor.getSampleTime();
+                    if (time < 0) break;
+                    if (time >= endUs) break;
+                    if (time < startUs) {
+                        extractor.advance();
+                        continue;
+                    }
+                    int trackIndex = extractor.getSampleTrackIndex();
+                    if (trackIndex < 0 || trackIndex >= trackCount || muxerTrack[trackIndex] < 0) {
+                        extractor.advance();
+                        continue;
+                    }
+                    if (baseUs < 0) baseUs = time;
+                    int flags = extractor.getSampleFlags();
+                    info.offset = 0;
+                    info.size = size;
+                    info.presentationTimeUs = time - baseUs;
+                    info.flags = (flags & MediaExtractor.SAMPLE_FLAG_SYNC) != 0 ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
+                    muxer.writeSampleData(muxerTrack[trackIndex], buffer, info);
+                    extractor.advance();
+                }
+                long producedMs = baseUs < 0 ? 0 : Math.max(0, (endUs - baseUs) / 1000);
+                muxer.stop();
+                muxer.release();
+                muxer = null;
+                extractor.release();
+                extractor = null;
+
+                if (temp.length() == 0) {
+                    rejectOnMainThread(call, "The trimmed video came out empty", new IllegalStateException("Empty output"));
+                    return;
+                }
+
+                ContentResolver resolver = getContext().getContentResolver();
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Video.Media.DISPLAY_NAME, outputName);
+                values.put(MediaStore.Video.Media.MIME_TYPE, "video/mp4");
+                values.put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/OG");
+                values.put(MediaStore.Video.Media.IS_PENDING, 1);
+                Uri target = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values);
+                if (target == null) {
+                    rejectOnMainThread(call, "Android could not create the trimmed video", new IllegalStateException("Insert failed"));
+                    return;
+                }
+                try (InputStream in = new FileInputStream(temp); java.io.OutputStream out = resolver.openOutputStream(target)) {
+                    if (out == null) throw new IOException("No output stream for " + target);
+                    byte[] chunk = new byte[64 * 1024];
+                    int read;
+                    while ((read = in.read(chunk)) > 0) out.write(chunk, 0, read);
+                }
+                ContentValues finished = new ContentValues();
+                finished.put(MediaStore.Video.Media.IS_PENDING, 0);
+                resolver.update(target, finished, null, null);
+
+                JSObject result = new JSObject();
+                result.put("id", stableId(target));
+                result.put("uri", target.toString());
+                result.put("name", outputName);
+                result.put("size", temp.length());
+                result.put("durationMs", producedMs);
+                call.resolve(result);
+            } catch (Exception exception) {
+                rejectOnMainThread(call, "The video could not be trimmed", exception);
+            } finally {
+                if (muxer != null) {
+                    try { muxer.release(); } catch (Exception ignored) { /* already failing */ }
+                }
+                if (extractor != null) {
+                    try { extractor.release(); } catch (Exception ignored) { /* already failing */ }
+                }
+                if (temp.exists() && !temp.delete()) temp.deleteOnExit();
+            }
+        });
     }
 
     @PluginMethod
