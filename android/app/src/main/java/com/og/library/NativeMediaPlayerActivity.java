@@ -25,6 +25,7 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
+import android.util.Log;
 import android.util.Size;
 import android.content.pm.ActivityInfo;
 import android.view.GestureDetector;
@@ -72,6 +73,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class NativeMediaPlayerActivity extends AppCompatActivity {
+    private static final String TAG = "OGPlayer";
     static final String EXTRA_URI = "mediaUri";
     static final String EXTRA_TITLE = "mediaTitle";
     static final String EXTRA_ARTIST = "mediaArtist";
@@ -122,6 +124,7 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
     private boolean boundToService;
     private View rootView;
     private SurfaceView surfaceView;
+    private TextView videoStatusView;
     private ImageButton qualityButton;
     private SeekBar seekBar;
     private TextView elapsedView;
@@ -162,12 +165,19 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
             player = binder.getPlayer();
             boundToService = true;
             if (player != null) {
-                if (surfaceView != null) player.setVideoSurfaceView(surfaceView);
-                player.addListener(uiListener);
-                updateControls();
-                updateQualityLabel();
-                updateVideoSurfaceSize(player.getVideoSize());
-                publishPosition();
+                try {
+                    if (surfaceView != null) player.setVideoSurfaceView(surfaceView);
+                    player.addListener(uiListener);
+                    updateControls();
+                    updateQualityLabel();
+                    updateVideoSurfaceSize(player.getVideoSize());
+                    publishPosition();
+                } catch (RuntimeException error) {
+                    // A rejected surface must not take the whole app down; the
+                    // error panel explains the failure and Retry rebuilds it.
+                    Log.w(TAG, "Player UI could not attach to the playback service", error);
+                    showPlaybackError(error);
+                }
             }
         }
 
@@ -232,6 +242,11 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
         }
 
         @Override
+        public void onRenderedFirstFrame() {
+            setVideoStatus(null);
+        }
+
+        @Override
         public void onTracksChanged(Tracks tracks) {
             updateQualityLabel();
         }
@@ -239,6 +254,12 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
         @Override
         public void onPlaybackStateChanged(int playbackState) {
             updateControls();
+            if (playbackState == Player.STATE_BUFFERING) {
+                setVideoStatus("Preparing video…");
+            } else if (playbackState == Player.STATE_READY && !hasSelectedVideoTrack()) {
+                // Audio-only content opened as video: nothing will ever draw.
+                setVideoStatus(null);
+            }
             if (playbackState == Player.STATE_ENDED && mediaUri != null) {
                 MediaPlaybackEventHub.publishState(mediaUri.toString(), "ended");
             }
@@ -254,8 +275,13 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
         @Override
         public void run() {
             if (released) return;
-            updateControls();
-            publishPosition();
+            try {
+                updateControls();
+                publishPosition();
+            } catch (RuntimeException error) {
+                // A transient media session failure must not kill playback.
+                Log.w(TAG, "Position update failed", error);
+            }
             handler.postDelayed(this, POSITION_INTERVAL_MS);
         }
     };
@@ -550,6 +576,24 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
         artworkFrame.setLayoutParams(params);
     }
 
+    /**
+     * Reattaches the video surface after a rotation, PiP round trip or a trip
+     * to another app. Without this the player keeps playing audio into a
+     * surface it no longer owns, which looks like a black video.
+     */
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (player != null && surfaceView != null) {
+            try {
+                player.setVideoSurfaceView(surfaceView);
+                updateVideoSurfaceSize(player.getVideoSize());
+            } catch (RuntimeException error) {
+                Log.w(TAG, "Could not reattach the video surface", error);
+            }
+        }
+    }
+
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
@@ -684,6 +728,15 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
     private void buildVideoLayout(FrameLayout root) {
         surfaceView = new SurfaceView(this);
         root.addView(surfaceView, new FrameLayout.LayoutParams(MATCH, MATCH));
+
+        // Audio can start seconds before the first video frame; without a
+        // status the screen looks broken instead of loading.
+        videoStatusView = new TextView(this);
+        videoStatusView.setTextColor(0xCCFFFFFF);
+        videoStatusView.setTextSize(14);
+        videoStatusView.setGravity(Gravity.CENTER);
+        videoStatusView.setText("Preparing video…");
+        root.addView(videoStatusView, new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER));
 
         final LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
@@ -1053,6 +1106,29 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
         root.addView(errorPanel, new FrameLayout.LayoutParams(MATCH, MATCH));
     }
 
+    /** Shows or clears the centred loading note drawn over the video surface. */
+    private void setVideoStatus(String message) {
+        if (videoStatusView == null) return;
+        if (message == null || message.isEmpty()) {
+            videoStatusView.setVisibility(View.GONE);
+        } else {
+            videoStatusView.setText(message);
+            videoStatusView.setVisibility(View.VISIBLE);
+        }
+    }
+
+    /** True when the current item has a video track that will render frames. */
+    private boolean hasSelectedVideoTrack() {
+        if (player == null) return false;
+        for (Tracks.Group group : player.getCurrentTracks().getGroups()) {
+            if (group.getType() != C.TRACK_TYPE_VIDEO) continue;
+            for (int index = 0; index < group.length; index++) {
+                if (group.isTrackSelected(index)) return true;
+            }
+        }
+        return false;
+    }
+
     private void togglePlayback() {
         if (player == null) return;
         if (player.isPlaying()) player.pause();
@@ -1279,8 +1355,9 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
             message = "Playback failed. Make sure the file is still on your device, then try again.";
         }
 
-        errorMessageView.setText(message);
-        errorPanel.setVisibility(View.VISIBLE);
+        setVideoStatus(null);
+        if (errorMessageView != null) errorMessageView.setText(message);
+        if (errorPanel != null) errorPanel.setVisibility(View.VISIBLE);
     }
 
     private void retryPlayback() {
@@ -1364,13 +1441,16 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
         if (player == null || elapsedView == null || durationView == null || seekBar == null || playPauseButton == null) {
             return;
         }
-        long duration = Math.max(0, player.getDuration());
+        long reportedDuration = player.getDuration();
+        // C.TIME_UNSET means "not known yet"; showing 0:00 there made a
+        // playing video look broken on both ends of the timeline.
+        long duration = reportedDuration > 0 ? reportedDuration : 0;
         long position = Math.max(0, player.getCurrentPosition());
         if (!seeking) {
             seekBar.setProgress(duration > 0 ? (int) Math.min(seekBar.getMax(), position * seekBar.getMax() / duration) : 0);
             elapsedView.setText(formatTime(position));
         }
-        durationView.setText(formatTime(duration));
+        durationView.setText(duration > 0 ? formatTime(duration) : "--:--");
         boolean playing = player.isPlaying();
         if (!iconInitialized || playing != showingPause) {
             iconInitialized = true;

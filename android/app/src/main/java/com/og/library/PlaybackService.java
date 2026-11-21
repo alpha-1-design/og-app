@@ -36,6 +36,7 @@ import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.Player;
 import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.Tracks;
+import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 
 import java.io.File;
@@ -136,7 +137,13 @@ public class PlaybackService extends Service {
         };
         createChannel();
         MediaSessionHolder.getOrCreate(getApplicationContext());
-        player = new ExoPlayer.Builder(getApplicationContext()).build();
+        // Vendor hardware decoders sometimes fail to initialise for a single
+        // file. Without a fallback ExoPlayer keeps the audio renderer running
+        // and leaves the picture black; with it the video is retried on the
+        // next available decoder instead of dying silently.
+        DefaultRenderersFactory renderers = new DefaultRenderersFactory(getApplicationContext())
+            .setEnableDecoderFallback(true);
+        player = new ExoPlayer.Builder(getApplicationContext(), renderers).build();
         playerListener = new Player.Listener() {
             @Override
             public void onMediaMetadataChanged(MediaMetadata mediaMetadata) {
