@@ -76,6 +76,53 @@ export async function extractReadingText(pdf: LoadedPdf, pageNumber: number): Pr
   return text;
 }
 
+export interface PdfOutlineEntry {
+  title: string;
+  page: number;
+  level: number;
+}
+
+/**
+ * PDF bookmarks/outline become the reader's table of contents. Entries whose
+ * destination cannot be resolved are skipped rather than shown as dead rows.
+ */
+export async function loadPdfOutline(pdf: LoadedPdf): Promise<PdfOutlineEntry[]> {
+  let outline: unknown;
+  try {
+    outline = await pdf.doc.getOutline();
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(outline)) return [];
+
+  const entries: PdfOutlineEntry[] = [];
+  const visit = async (nodes: unknown[], level: number): Promise<void> => {
+    for (const raw of nodes) {
+      if (!raw || typeof raw !== 'object') continue;
+      const node = raw as Record<string, unknown>;
+      let page = 0;
+      try {
+        const destination = typeof node.dest === 'string'
+          ? await pdf.doc.getDestination(node.dest)
+          : node.dest;
+        if (Array.isArray(destination) && destination.length > 0) {
+          const target = destination[0];
+          if (typeof target === 'number') page = target + 1;
+          else if (target) page = (await pdf.doc.getPageIndex(target as never)) + 1;
+        }
+      } catch {
+        /* an unresolved outline entry is worse than no entry */
+      }
+      if (typeof node.title === 'string' && page > 0) {
+        entries.push({ title: node.title, page, level });
+      }
+      if (Array.isArray(node.items)) await visit(node.items, level + 1);
+    }
+  };
+  await visit(outline, 0);
+  return entries;
+}
+
 /** Finds a matching page from `fromPage`, wrapping once; page numbers are 1-based. */
 export async function findInPdf(
   pdf: LoadedPdf,

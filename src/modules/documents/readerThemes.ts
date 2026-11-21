@@ -16,7 +16,7 @@ export type ReaderThemeId =
   | 'ancient'
   | 'dusk';
 
-export type ReaderViewMode = 'page' | 'reading';
+export type ReaderViewMode = 'page' | 'reading' | 'continuous';
 export type ReaderTypeface = 'classic' | 'ancient' | 'modern' | 'mono';
 export type ReaderFitMode = 'page' | 'width';
 
@@ -256,7 +256,9 @@ export function loadReaderPreferences(): ReaderPreferences {
           typeof parsed.themeId === 'string' && parsed.themeId in READER_THEMES
             ? (parsed.themeId as ReaderThemeId)
             : fallback.themeId,
-        viewMode: parsed.viewMode === 'reading' ? 'reading' : 'page',
+        viewMode: parsed.viewMode === 'reading' || parsed.viewMode === 'continuous'
+          ? parsed.viewMode
+          : 'page',
         typeface:
           typeof parsed.typeface === 'string' && parsed.typeface in READER_TYPEFACES
             ? (parsed.typeface as ReaderTypeface)

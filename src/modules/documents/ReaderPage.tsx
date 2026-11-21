@@ -113,6 +113,7 @@ export function ReaderTextPage({
   preferences,
   label,
   className = '',
+  text: suppliedText,
 }: {
   pdf: LoadedPdf;
   pageNumber: number;
@@ -120,10 +121,15 @@ export function ReaderTextPage({
   preferences: ReaderPreferences;
   label: string;
   className?: string;
+  text?: string | null;
 }) {
-  const [text, setText] = useState<string | null>(null);
+  const [text, setText] = useState<string | null>(suppliedText ?? null);
 
   useEffect(() => {
+    if (suppliedText !== undefined) {
+      setText(suppliedText);
+      return undefined;
+    }
     let cancelled = false;
     setText(null);
     extractReadingText(pdf, pageNumber)
@@ -136,7 +142,7 @@ export function ReaderTextPage({
     return () => {
       cancelled = true;
     };
-  }, [pdf, pageNumber]);
+  }, [pdf, pageNumber, suppliedText]);
 
   const face = READER_TYPEFACES[preferences.typeface];
   const fontFamily =
@@ -150,6 +156,7 @@ export function ReaderTextPage({
   return (
     <div
       aria-label={label}
+      data-reader-text="true"
       className={clsx('relative shrink-0 overflow-hidden rounded', className)}
       style={{ background: theme.surface, color: theme.text, boxShadow: theme.shadow }}
     >
@@ -193,6 +200,120 @@ export function ReaderTextPage({
           ))
         )}
       </div>
+    </div>
+  );
+}
+
+const CONTINUOUS_PAGE_LIMIT = 120;
+
+/**
+ * Continuous reading: one scrollable stream of reflowed pages. It is capped
+ * so a very large PDF cannot trigger thousands of worker text requests at
+ * once; page view remains the honest fallback for the full document.
+ */
+export function ReaderContinuousView({
+  pdf,
+  theme,
+  preferences,
+  startPage,
+  onPageChange,
+}: {
+  pdf: LoadedPdf;
+  theme: ReaderTheme;
+  preferences: ReaderPreferences;
+  startPage: number;
+  onPageChange: (page: number) => void;
+}) {
+  const [texts, setTexts] = useState<Record<number, string>>({});
+  const [readyPages, setReadyPages] = useState(0);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const onPageChangeRef = useRef(onPageChange);
+  const limit = Math.min(pdf.numPages, CONTINUOUS_PAGE_LIMIT);
+
+  useEffect(() => {
+    onPageChangeRef.current = onPageChange;
+  }, [onPageChange]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setTexts({});
+    setReadyPages(0);
+    const load = async () => {
+      for (let number = 1; number <= limit; number += 1) {
+        try {
+          const value = await extractReadingText(pdf, number);
+          if (cancelled) return;
+          setTexts((current) => ({ ...current, [number]: value }));
+          setReadyPages(number);
+        } catch {
+          if (cancelled) return;
+          setTexts((current) => ({ ...current, [number]: '' }));
+          setReadyPages(number);
+        }
+      }
+    };
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [pdf, limit]);
+
+  useEffect(() => {
+    const target = Math.min(startPage, limit);
+    if (readyPages < target) return;
+    const node = scrollRef.current?.querySelector(`[data-reader-page="${target}"]`);
+    node?.scrollIntoView({ block: 'start' });
+  }, [readyPages, startPage, limit]);
+
+  useEffect(() => {
+    const root = scrollRef.current;
+    if (!root || readyPages === 0) return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        let bestPage = 0;
+        let bestRatio = 0;
+        for (const entry of entries) {
+          if (!entry.isIntersecting || entry.intersectionRatio <= bestRatio) continue;
+          const value = Number((entry.target as HTMLElement).dataset.readerPage);
+          if (Number.isFinite(value)) {
+            bestPage = value;
+            bestRatio = entry.intersectionRatio;
+          }
+        }
+        if (bestPage > 0) onPageChangeRef.current(bestPage);
+      },
+      { root, threshold: [0.1, 0.3, 0.6] },
+    );
+    root.querySelectorAll('[data-reader-page]').forEach((node) => observer.observe(node));
+    return () => observer.disconnect();
+  }, [readyPages]);
+
+  return (
+    <div
+      ref={scrollRef}
+      className="absolute inset-0 overflow-y-auto overscroll-contain p-3"
+      style={{ background: theme.backdrop, color: theme.text }}
+    >
+      {Array.from({ length: limit }, (_, index) => index + 1).map((number) => (
+        <section key={number} data-reader-page={number} className="mx-auto mb-4 max-w-[720px]">
+          <p className="mb-1 px-1 text-[11px] uppercase tracking-wide opacity-60">Page {number}</p>
+          <ReaderTextPage
+            pdf={pdf}
+            pageNumber={number}
+            theme={theme}
+            preferences={preferences}
+            label={`Continuous page ${number}`}
+            text={texts[number] ?? null}
+            className="w-full"
+          />
+        </section>
+      ))}
+      {pdf.numPages > limit ? (
+        <p className="mx-auto max-w-md rounded-lg p-4 text-center text-xs opacity-70">
+          Continuous view covers the first {limit} pages so large documents stay responsive.
+          Switch to Original page for the full document.
+        </p>
+      ) : null}
     </div>
   );
 }

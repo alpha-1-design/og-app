@@ -19,6 +19,11 @@ describe('reader preferences', () => {
     expect(loadReaderPreferences()).toEqual({ ...DEFAULT_READER_PREFERENCES, themeId: 'scroll' });
   });
 
+  it('restores continuous reading mode', () => {
+    window.localStorage.setItem('og.readerPreferences', JSON.stringify({ viewMode: 'continuous' }));
+    expect(loadReaderPreferences().viewMode).toBe('continuous');
+  });
+
   it('clamps stored preferences to safe values', () => {
     window.localStorage.setItem('og.readerPreferences', JSON.stringify({
       themeId: 'unknown',

@@ -42,7 +42,17 @@ import { useLibraryStore } from '../../store/useLibraryStore';
 import { useShareStore } from '../../store/useShareStore';
 import { PhotoViewer } from './PhotoViewer';
 import { MediaArtwork } from '../media/MediaArtwork';
-import { marksFrom, withReadingState, type ReadingMark } from '../documents/readingMarks';
+import {
+  bookmarksFrom,
+  highlightsFrom,
+  marksFrom,
+  withBookmarks,
+  withHighlights,
+  withReadingState,
+  type ReadingBookmark,
+  type ReadingHighlight,
+  type ReadingMark,
+} from '../documents/readingMarks';
 import { citationsFrom, withCitation, type CitationEntry } from '../../services/citations';
 import { inspectBytes, type IntegrityReport } from '../../services/integrity';
 import {
@@ -259,7 +269,14 @@ export function FilesModule({
     void openExternally(item);
   };
 
-  const persistReading = (item: OgItem, page: number, marks: ReadingMark[], citations: CitationEntry[]) => {
+  const persistReading = (
+    item: OgItem,
+    page: number,
+    marks: ReadingMark[],
+    citations: CitationEntry[],
+    bookmarks: ReadingBookmark[],
+    highlights: ReadingHighlight[],
+  ) => {
     const save = readingSaveQueue.current.catch(() => undefined).then(async () => {
       const latest = useLibraryStore.getState().items.find((entry) => entry.id === item.id) ?? item;
       const mergedCitations = citationsFrom(latest);
@@ -268,7 +285,9 @@ export function FilesModule({
           mergedCitations.push(citation);
         }
       }
-      const stored = mergedCitations.reduce(withCitation, withReadingState(latest, page, marks));
+      const withBookmarkState = withBookmarks(latest, bookmarks);
+      const withHighlightState = withHighlights(withBookmarkState, highlights);
+      const stored = mergedCitations.reduce(withCitation, withReadingState(withHighlightState, page, marks));
       await useLibraryStore.getState().upsertItem(stored);
     });
     readingSaveQueue.current = save.catch(() => undefined);
@@ -1911,12 +1930,14 @@ export function FilesModule({
             initialPage={Number(readerDocument.item.metadata.readerPage) || 1}
             initialMarks={marksFrom(readerDocument.item)}
             initialCitations={citationsFrom(readerDocument.item)}
-            onProgress={(page, marks, citations) => {
-              void persistReading(readerDocument.item, page, marks, citations);
+            initialBookmarks={bookmarksFrom(readerDocument.item)}
+            initialHighlights={highlightsFrom(readerDocument.item)}
+            onProgress={(page, marks, citations, bookmarks, highlights) => {
+              void persistReading(readerDocument.item, page, marks, citations, bookmarks, highlights);
             }}
-            onClose={(page, marks, citations) => {
+            onClose={(page, marks, citations, bookmarks, highlights) => {
               setReaderDocument(null);
-              void persistReading(readerDocument.item, page, marks, citations);
+              void persistReading(readerDocument.item, page, marks, citations, bookmarks, highlights);
             }}
           />
         </Suspense>

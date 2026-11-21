@@ -117,7 +117,39 @@ with sync_playwright() as p:
           "page rotation follows the finger during a drag")
     pg.mouse.up()
     pg.wait_for_timeout(800)
-    check("2 / 2" in pg.locator("footer").inner_text(), "edge swipe still turns pages after zooming")
+    footer_text = pg.locator("footer").inner_text()
+    check("2 / 3" in footer_text, "edge swipe still turns pages after zooming")
+    check("left" in footer_text, "reading pace produces a human time-left estimate")
+
+    print("\n== reader: contents, bookmarks and scrubber ==")
+    pg.get_by_role("button", name="Reset zoom to fit").first.click()
+    pg.wait_for_timeout(400)
+    pg.get_by_role("button", name="Navigate book").first.click()
+    pg.wait_for_timeout(300)
+    nav = pg.locator("aside").filter(has_text="Navigate").first
+    check(nav.count() > 0, "navigation panel opens")
+    check("The Quiet Middle" in nav.inner_text(), "PDF outline becomes a table of contents")
+    nav.get_by_text("The Quiet Middle").click()
+    pg.wait_for_timeout(800)
+    check("2 / 3" in pg.locator("footer").inner_text(), "outline jumps to its page")
+
+    pg.get_by_role("button", name="Bookmark this page").first.click()
+    pg.wait_for_timeout(300)
+    pg.get_by_role("button", name="Navigate book").first.click()
+    pg.get_by_role("button", name="Bookmarks (1)").click()
+    pg.wait_for_timeout(250)
+    check("Page 2" in pg.locator("aside").filter(has_text="Navigate").inner_text(),
+          "bookmark is retrievable from the navigation panel")
+    pg.get_by_role("button", name="Close navigation").click()
+    pg.wait_for_timeout(200)
+
+    slider = pg.locator("input[aria-label='Reading position']")
+    check(slider.count() > 0, "page scrubber is present")
+    if slider.count():
+        slider.first.focus()
+        pg.keyboard.press("End")
+        pg.wait_for_timeout(700)
+        check("3 / 3" in pg.locator("footer").inner_text(), "scrubber jumps to the chosen page")
 
     print("\n== reader: immersive reading theme ==")
     pg.get_by_role("button", name="Page style").first.click()
@@ -125,7 +157,7 @@ with sync_playwright() as p:
     dialog = pg.get_by_role("dialog", name="Page style")
     check(dialog.count() > 0, "page style panel opens")
     if dialog.count():
-        dialog.get_by_role("button", name="Reading view").click()
+        dialog.get_by_role("button", name="Reading", exact=True).click()
         dialog.locator("button[title='Papyrus and old ink']").click()
         pg.wait_for_timeout(300)
         check(dialog.locator("button[title='Papyrus and old ink']").get_attribute("aria-pressed") == "true",
@@ -138,11 +170,44 @@ with sync_playwright() as p:
       return node ? getComputedStyle(node).fontFamily : '';
     }""")
     check("Palatino" in text_font, f"reading view applies the ancient typeface ({text_font[:38]})")
-    check(pg.get_by_role("button", name="Switch to page view").count() > 0,
-          "reading view can return to the original page")
+    check(pg.get_by_role("button", name="Switch to continuous view").count() > 0,
+          "reading view can advance to continuous mode")
     stored = pg.evaluate("() => window.localStorage.getItem('og.readerPreferences') || ''")
     check("\"viewMode\":\"reading\"" in stored and "\"themeId\":\"ancient\"" in stored,
           "reading view and theme persist")
+
+    print("\n== reader: highlights and continuous stream ==")
+    paragraph = pg.locator("p").filter(has_text="reader should fit").first
+    if paragraph.count():
+        rect = paragraph.bounding_box()
+        if rect:
+            y = rect["y"] + min(12, rect["height"] / 2)
+            pg.mouse.move(rect["x"] + 4, y)
+            pg.mouse.down()
+            pg.mouse.move(rect["x"] + min(220, rect["width"] - 8), y, steps=10)
+            pg.mouse.up()
+            pg.wait_for_timeout(300)
+            check(pg.get_by_role("toolbar", name="Highlight selection").count() > 0,
+                  "selecting text offers a highlight action")
+            if pg.get_by_role("button", name="Highlight in gold").count():
+                pg.get_by_role("button", name="Highlight in gold").first.click()
+                pg.wait_for_timeout(300)
+                pg.get_by_role("button", name="Navigate book").first.click()
+                pg.get_by_role("button", name="Notes (1)").click()
+                pg.wait_for_timeout(250)
+                check("gold" in pg.locator("aside").filter(has_text="Navigate").inner_text(),
+                      "coloured highlight is retrievable with its excerpt")
+                pg.get_by_role("button", name="Close navigation").click()
+
+    pg.get_by_role("button", name="Page style").first.click()
+    pg.wait_for_timeout(250)
+    dialog = pg.get_by_role("dialog", name="Page style")
+    if dialog.count():
+        dialog.get_by_role("button", name="Stream", exact=True).click()
+        pg.get_by_role("button", name="Close page style").click()
+    pg.wait_for_timeout(1200)
+    check(pg.locator("[data-reader-page='3']").count() > 0, "continuous mode streams multiple pages")
+    check(pg.locator("canvas").count() == 0, "continuous mode replaces canvas pages with reflowed text")
 
     check(not errors, "no page errors")
     passed = sum(results)

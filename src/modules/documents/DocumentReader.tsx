@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { useBackClose } from '../../services/backNavigation';
-import { BookOpen, Bookmark, ChevronLeft, ChevronRight, Copy, Minus, Palette, Plus, Quote, Search, Volume2, VolumeX, X } from 'lucide-react';
+import { BookOpen, Bookmark, ChevronLeft, ChevronRight, Copy, ListTree, Minus, Palette, Plus, Quote, Search, Volume2, VolumeX, X } from 'lucide-react';
 import type { OgItem } from '../../types/OgItem';
-import { extractPageText, findInPdf, loadPdf, type LoadedPdf } from '../../services/pdfDocument';
-import { ReaderCanvasPage, ReaderTextPage } from './ReaderPage';
+import { extractPageText, findInPdf, loadPdf, loadPdfOutline, type LoadedPdf, type PdfOutlineEntry } from '../../services/pdfDocument';
+import { ReaderCanvasPage, ReaderContinuousView, ReaderTextPage } from './ReaderPage';
 import {
   canPanHorizontally,
   clampPage,
@@ -19,7 +19,13 @@ import {
   type CitationEntry,
   type CitationStyle,
 } from '../../services/citations';
-import type { ReadingMark } from './readingMarks';
+import {
+  highlightColorValue,
+  type HighlightColor,
+  type ReadingBookmark,
+  type ReadingHighlight,
+  type ReadingMark,
+} from './readingMarks';
 import {
   READER_THEME_ORDER,
   READER_THEMES,
@@ -28,6 +34,7 @@ import {
   loadReaderPreferences,
   saveReaderPreferences,
   type ReaderPreferences,
+  type ReaderViewMode,
 } from './readerThemes';
 
 interface DocumentReaderProps {
@@ -36,19 +43,42 @@ interface DocumentReaderProps {
   initialPage?: number;
   initialMarks?: ReadingMark[];
   initialCitations?: CitationEntry[];
-  onProgress?: (page: number, marks: ReadingMark[], citations: CitationEntry[]) => void;
-  onClose: (page: number, marks: ReadingMark[], citations: CitationEntry[]) => void;
+  initialBookmarks?: ReadingBookmark[];
+  initialHighlights?: ReadingHighlight[];
+  onProgress?: (
+    page: number,
+    marks: ReadingMark[],
+    citations: CitationEntry[],
+    bookmarks: ReadingBookmark[],
+    highlights: ReadingHighlight[],
+  ) => void;
+  onClose: (
+    page: number,
+    marks: ReadingMark[],
+    citations: CitationEntry[],
+    bookmarks: ReadingBookmark[],
+    highlights: ReadingHighlight[],
+  ) => void;
 }
 
 type ReaderStatus = 'loading' | 'ready' | 'error';
+type NavTab = 'contents' | 'bookmarks' | 'notes';
+const HIGHLIGHT_COLORS: HighlightColor[] = ['gold', 'mint', 'rose', 'blue'];
+const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 interface ReaderDrag {
   startX: number;
   startY: number;
   startScrollLeft: number;
   axis: 'x' | 'y' | null;
-  mode: 'turn' | 'pan' | null;
+  mode: 'turn' | 'pan' | 'selection' | null;
   pointerId: number;
+}
+
+interface TextSelection {
+  text: string;
+  x: number;
+  y: number;
 }
 
 export function DocumentReader({
@@ -57,6 +87,8 @@ export function DocumentReader({
   initialPage = 1,
   initialMarks = [],
   initialCitations = [],
+  initialBookmarks = [],
+  initialHighlights = [],
   onProgress,
   onClose,
 }: DocumentReaderProps) {
@@ -77,7 +109,12 @@ export function DocumentReader({
   const lastSearch = useRef<{ query: string; direction: 1 | -1; page: number } | null>(null);
   const [marks, setMarks] = useState<ReadingMark[]>(initialMarks);
   const [markDraft, setMarkDraft] = useState('');
-  const [marksOpen, setMarksOpen] = useState(false);
+  const [bookmarks, setBookmarks] = useState<ReadingBookmark[]>(initialBookmarks);
+  const [highlights, setHighlights] = useState<ReadingHighlight[]>(initialHighlights);
+  const [selection, setSelection] = useState<TextSelection | null>(null);
+  const [outline, setOutline] = useState<PdfOutlineEntry[]>([]);
+  const [navOpen, setNavOpen] = useState(false);
+  const [navTab, setNavTab] = useState<NavTab>('contents');
   const [citations, setCitations] = useState<CitationEntry[]>(initialCitations);
   const [citeOpen, setCiteOpen] = useState(false);
   const [citeStyle, setCiteStyle] = useState<CitationStyle>('abnt');
@@ -85,16 +122,34 @@ export function DocumentReader({
   const [themeOpen, setThemeOpen] = useState(false);
   const [chromeVisible, setChromeVisible] = useState(true);
   const [turn, setTurn] = useState<ReaderTurn | null>(null);
+  const [continuousStart, setContinuousStart] = useState(initialPage);
+  const [paceSeconds, setPaceSeconds] = useState(45);
+  const [turnCount, setTurnCount] = useState(0);
   const dragRef = useRef<ReaderDrag | null>(null);
   const turnTimer = useRef<number | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const pageRef = useRef(initialPage);
+  const previousPageRef = useRef(initialPage);
+  const pageTimes = useRef<number[]>([]);
+  const sessionStart = useRef(Date.now());
   const marksRef = useRef(initialMarks);
+  const bookmarksRef = useRef(initialBookmarks);
+  const highlightsRef = useRef(initialHighlights);
   const citationsRef = useRef(initialCitations);
   const onProgressRef = useRef(onProgress);
 
   const theme = READER_THEMES[preferences.themeId];
   const effectiveScale = Math.min(6, Math.max(0.12, fitScale * zoom));
+  const remainingPages = pdf ? Math.max(0, pdf.numPages - page) : 0;
+  const timeLeft = remainingPages === 0
+    ? 'Finished'
+    : (() => {
+        const minutes = Math.ceil((remainingPages * paceSeconds) / 60);
+        if (minutes < 1) return 'under 1 min left';
+        if (minutes >= 60) return `~${Math.floor(minutes / 60)}h ${minutes % 60}m left`;
+        return `~${minutes} min left`;
+      })();
+  const sessionMinutes = Math.max(1, Math.round((Date.now() - sessionStart.current) / 60000));
 
   const updatePreferences = (patch: Partial<ReaderPreferences>) => {
     setPreferences((current) => {
@@ -102,6 +157,13 @@ export function DocumentReader({
       saveReaderPreferences(next);
       return next;
     });
+  };
+
+  const changeViewMode = (mode: ReaderViewMode) => {
+    if (mode === preferences.viewMode) return;
+    if (mode === 'continuous') setContinuousStart(pageRef.current);
+    setSelection(null);
+    updatePreferences({ viewMode: mode });
   };
 
   const clearTurnTimer = () => {
@@ -117,7 +179,6 @@ export function DocumentReader({
     return Math.min(viewportSize.width || 360, 720);
   };
 
-  /** Animate to the turning point, then swap the underlying PDF page. */
   const settleTurn = (target: number, direction: 1 | -1) => {
     clearTurnTimer();
     const width = turnWidth();
@@ -135,28 +196,50 @@ export function DocumentReader({
   };
 
   const goToPage = (target: number, direction?: 1 | -1) => {
-    if (!pdf || dragRef.current?.mode === 'turn') return;
+    if (!pdf || dragRef.current?.mode === 'turn' || preferences.viewMode === 'continuous') return;
     const clamped = clampPage(target, pdf.numPages);
     if (clamped === pageRef.current) return;
+    setSelection(null);
     settleTurn(clamped, direction ?? (clamped > pageRef.current ? 1 : -1));
   };
 
-  /** Search and mark jumps should not perform a theatrical turn. */
   const jumpToPage = (target: number) => {
     if (!pdf) return;
     clearTurnTimer();
     setTurn(null);
+    setSelection(null);
     setPage(clampPage(target, pdf.numPages));
   };
 
-  const close = () => onClose(pageRef.current, marksRef.current, citationsRef.current);
+  const close = () => onClose(
+    pageRef.current,
+    marksRef.current,
+    citationsRef.current,
+    bookmarksRef.current,
+    highlightsRef.current,
+  );
   useBackClose(close);
   useBackClose(() => setThemeOpen(false), themeOpen);
   useBackClose(() => setCiteOpen(false), citeOpen);
-  useBackClose(() => setMarksOpen(false), marksOpen);
+  useBackClose(() => setNavOpen(false), navOpen);
 
   useEffect(() => {
     pageRef.current = page;
+  }, [page]);
+
+  useEffect(() => {
+    const previous = previousPageRef.current;
+    if (previous === page) return;
+    previousPageRef.current = page;
+    if (Math.abs(page - previous) > 2) return;
+    const times = [...pageTimes.current, Date.now()].slice(-20);
+    pageTimes.current = times;
+    setTurnCount(times.length);
+    if (times.length >= 2) {
+      const gaps = times.slice(1).map((time, index) => time - times[index]);
+      const average = gaps.reduce((sum, gap) => sum + gap, 0) / gaps.length;
+      setPaceSeconds(clamp(average / 1000, 8, 240));
+    }
   }, [page]);
 
   useEffect(() => {
@@ -168,21 +251,41 @@ export function DocumentReader({
   }, [marks]);
 
   useEffect(() => {
+    bookmarksRef.current = bookmarks;
+  }, [bookmarks]);
+
+  useEffect(() => {
+    highlightsRef.current = highlights;
+  }, [highlights]);
+
+  useEffect(() => {
     citationsRef.current = citations;
   }, [citations]);
 
   useEffect(() => {
     if (!pdf) return;
     const timer = window.setTimeout(() => {
-      onProgressRef.current?.(pageRef.current, marksRef.current, citationsRef.current);
+      onProgressRef.current?.(
+        pageRef.current,
+        marksRef.current,
+        citationsRef.current,
+        bookmarksRef.current,
+        highlightsRef.current,
+      );
     }, 500);
     return () => window.clearTimeout(timer);
-  }, [pdf, page, marks, citations]);
+  }, [pdf, page, marks, citations, bookmarks, highlights]);
 
   useEffect(() => () => {
     clearTurnTimer();
     window.speechSynthesis?.cancel();
-    onProgressRef.current?.(pageRef.current, marksRef.current, citationsRef.current);
+    onProgressRef.current?.(
+      pageRef.current,
+      marksRef.current,
+      citationsRef.current,
+      bookmarksRef.current,
+      highlightsRef.current,
+    );
   }, []);
 
   useEffect(() => {
@@ -197,7 +300,10 @@ export function DocumentReader({
       .then((loaded) => {
         if (cancelled) return;
         setPdf(loaded);
-        setPage(Math.min(Math.max(initialPage, 1), loaded.numPages));
+        const start = Math.min(Math.max(initialPage, 1), loaded.numPages);
+        setPage(start);
+        previousPageRef.current = start;
+        setContinuousStart(start);
         setStatus('ready');
       })
       .catch((cause: unknown) => {
@@ -211,6 +317,21 @@ export function DocumentReader({
   }, [bytes, initialPage]);
 
   useEffect(() => {
+    if (!pdf) return;
+    let cancelled = false;
+    loadPdfOutline(pdf)
+      .then((entries) => {
+        if (!cancelled) setOutline(entries);
+      })
+      .catch(() => {
+        if (!cancelled) setOutline([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pdf]);
+
+  useEffect(() => {
     const box = containerRef.current;
     if (!box) return undefined;
     const measure = () => setViewportSize({ width: box.clientWidth, height: box.clientHeight });
@@ -220,8 +341,6 @@ export function DocumentReader({
     return () => observer.disconnect();
   }, [status]);
 
-  // Page fit is the default. Width fit remains available for people who read
-  // a wide page by scrolling vertically through it.
   useEffect(() => {
     if (!pdf || !viewportSize.width || !viewportSize.height) return;
     let cancelled = false;
@@ -267,7 +386,7 @@ export function DocumentReader({
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') close();
-      if (!pdf || turn || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (!pdf || turn || preferences.viewMode === 'continuous' || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       const target = event.target;
       if (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select, [role="textbox"]'))) return;
       if (event.key === 'ArrowRight' || event.key === 'PageDown') goToPage(pageRef.current + 1, 1);
@@ -346,21 +465,59 @@ export function DocumentReader({
       .catch(() => undefined);
   };
 
+  const isBookmarked = bookmarks.some((bookmark) => bookmark.page === page);
+
+  const toggleBookmark = () => {
+    setBookmarks((current) => current.some((bookmark) => bookmark.page === page)
+      ? current.filter((bookmark) => bookmark.page !== page)
+      : [...current, { page, createdAt: Date.now() }].sort((a, b) => a.page - b.page));
+  };
+
+  const captureSelection = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (preferences.viewMode === 'page') return;
+    if (!(event.target instanceof HTMLElement) || !event.target.closest('[data-reader-text]')) return;
+    const selected = window.getSelection();
+    const text = selected?.toString().trim() ?? '';
+    if (text.length < 2 || !selected?.rangeCount) {
+      setSelection(null);
+      return;
+    }
+    const rect = selected.getRangeAt(0).getBoundingClientRect();
+    setSelection({
+      text: text.slice(0, 800),
+      x: clamp(rect.left + rect.width / 2, 100, Math.max(100, viewportSize.width - 100)),
+      y: clamp(rect.top - 8, 80, Math.max(80, viewportSize.height - 120)),
+    });
+  };
+
+  const saveHighlight = (color: HighlightColor) => {
+    if (!selection) return;
+    setHighlights((current) => [...current, {
+      page: pageRef.current,
+      text: selection.text,
+      color,
+      createdAt: Date.now(),
+    }]);
+    setSelection(null);
+    window.getSelection()?.removeAllRanges();
+  };
+
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!pdf || turn?.dragging) return;
+    if (!pdf || preferences.viewMode === 'continuous' || navOpen || citeOpen || themeOpen) return;
+    const onText = event.target instanceof HTMLElement && Boolean(event.target.closest('[data-reader-text]'));
     dragRef.current = {
       startX: event.clientX,
       startY: event.clientY,
       startScrollLeft: event.currentTarget.scrollLeft,
       axis: null,
-      mode: null,
+      mode: preferences.viewMode !== 'page' && onText ? 'selection' : null,
       pointerId: event.pointerId,
     };
   };
 
   const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
-    if (!drag || !pdf) return;
+    if (!drag || !pdf || drag.mode === 'selection') return;
     const dx = event.clientX - drag.startX;
     const dy = event.clientY - drag.startY;
     if (!drag.axis) {
@@ -397,9 +554,10 @@ export function DocumentReader({
   };
 
   const onPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    captureSelection(event);
     const drag = dragRef.current;
     dragRef.current = null;
-    if (!drag) return;
+    if (!drag || drag.mode === 'selection') return;
 
     if (drag.mode === 'turn' && turn?.dragging) {
       const dx = event.clientX - drag.startX;
@@ -417,7 +575,6 @@ export function DocumentReader({
     }
     if (drag.axis !== null) return;
 
-    // A tap on the outer thirds turns the page; the middle hides the chrome.
     const rect = event.currentTarget.getBoundingClientRect();
     const ratio = (event.clientX - rect.left) / Math.max(1, rect.width);
     if (ratio < 0.3) goToPage(pageRef.current - 1, -1);
@@ -472,6 +629,11 @@ export function DocumentReader({
   const fitLabel = zoom !== 1
     ? `${Math.round(zoom * 100)}%`
     : preferences.fitMode === 'page' ? 'Page fit' : 'Width fit';
+  const viewLabel = preferences.viewMode === 'page'
+    ? 'Switch to reading view'
+    : preferences.viewMode === 'reading' ? 'Switch to continuous view' : 'Switch to page view';
+  const nextView: ReaderViewMode = preferences.viewMode === 'page'
+    ? 'reading' : preferences.viewMode === 'reading' ? 'continuous' : 'page';
 
   return (
     <div
@@ -535,14 +697,14 @@ export function DocumentReader({
         </button>
         <button
           type="button"
-          onClick={() => setMarksOpen((open) => !open)}
-          aria-pressed={marksOpen}
+          onClick={() => { setNavTab('notes'); setNavOpen(true); }}
+          aria-pressed={navOpen && navTab === 'notes'}
           aria-label={`Marks (${marks.length})`}
-          title={`Marks (${marks.length})`}
-          className={`flex h-11 w-11 flex-none items-center justify-center rounded-lg border sm:w-auto sm:gap-1 sm:px-3 sm:text-xs ${marksOpen ? 'border-[var(--accent)] text-[var(--accent-ink)]' : 'border-[var(--border)] hover:bg-[var(--hover)]'}`}
+          title={`Marks and highlights (${marks.length + highlights.length})`}
+          className={`flex h-11 w-11 flex-none items-center justify-center rounded-lg border sm:w-auto sm:gap-1 sm:px-3 sm:text-xs ${navOpen && navTab === 'notes' ? 'border-[var(--accent)] text-[var(--accent-ink)]' : 'border-[var(--border)] hover:bg-[var(--hover)]'}`}
         >
           <Bookmark size={15} aria-hidden="true" />
-          <span className="hidden sm:inline">Marks ({marks.length})</span>
+          <span className="hidden sm:inline">Marks ({marks.length + highlights.length})</span>
         </button>
         <button
           type="button"
@@ -648,57 +810,144 @@ export function DocumentReader({
             )}
           </aside>
         )}
-        {marksOpen && (
-          <aside className="fixed inset-x-0 bottom-0 z-40 flex max-h-[62dvh] flex-col overflow-y-auto border-t border-[var(--border)] bg-[var(--surface)] p-4 pb-[calc(1rem+var(--safe-area-bottom))] text-[var(--text)] shadow-xl sm:static sm:z-auto sm:w-64 sm:max-h-none sm:border-r sm:border-t-0 sm:bg-transparent sm:p-3 sm:shadow-none">
-            <div className="mb-2 flex items-center justify-between sm:hidden">
-              <h2 className="text-sm font-semibold">Page marks</h2>
-              <button type="button" aria-label="Close marks" onClick={() => setMarksOpen(false)} className="grid size-9 place-items-center rounded-lg text-[var(--muted)]">
+
+        {navOpen && (
+          <aside className="fixed inset-x-0 bottom-0 z-40 flex max-h-[70dvh] flex-col overflow-hidden rounded-t-2xl border-t border-[var(--border)] bg-[var(--surface)] text-[var(--text)] shadow-xl">
+            <div className="flex items-center justify-between border-b border-[var(--border)] px-4 py-3">
+              <h2 className="text-sm font-semibold">Navigate</h2>
+              <button type="button" aria-label="Close navigation" onClick={() => setNavOpen(false)} className="grid size-9 place-items-center rounded-lg text-[var(--muted)]">
                 <X size={16} />
               </button>
             </div>
-            <div className="flex gap-2">
-              <input
-                value={markDraft}
-                onChange={(event) => setMarkDraft(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') saveMark();
-                }}
-                placeholder={`Mark on page ${page}`}
-                aria-label="Mark note"
-                className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-2 py-1.5 text-xs outline-none focus:border-[var(--accent)]"
-              />
-              <button
-                type="button"
-                onClick={saveMark}
-                disabled={!markDraft.trim()}
-                className="rounded-lg border border-[var(--border)] px-3 text-xs hover:bg-[var(--hover)] disabled:opacity-50"
-              >
-                Save
-              </button>
+            <div className="flex gap-1 border-b border-[var(--border)] px-3 py-2">
+              {([
+                ['contents', `Contents (${outline.length})`],
+                ['bookmarks', `Bookmarks (${bookmarks.length})`],
+                ['notes', `Notes (${marks.length + highlights.length})`],
+              ] as const).map(([tab, label]) => (
+                <button
+                  key={tab}
+                  type="button"
+                  aria-pressed={navTab === tab}
+                  onClick={() => setNavTab(tab)}
+                  className={`rounded-lg px-3 py-1.5 text-xs ${navTab === tab ? 'bg-[var(--accent-soft)] text-[var(--accent-ink)]' : 'text-[var(--muted)]'}`}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
-            <ul className="mt-3 min-h-0 flex-1 space-y-2 overflow-y-auto">
-              {marks.length === 0 && <li className="text-xs text-[var(--muted)]">No marks yet.</li>}
-              {marks.map((mark, index) => (
-                <li key={`${mark.createdAt}-${index}`} className="rounded-lg border border-[var(--border)] p-2">
-                  <p className="line-clamp-3 text-xs">{mark.text}</p>
-                  <div className="mt-2 flex items-center justify-between text-[11px] text-[var(--muted)]">
-                    <button type="button" onClick={() => jumpToPage(mark.page)} className="hover:text-[var(--accent-ink)]">
-                      Page {mark.page}
-                    </button>
-                    <button
-                      type="button"
-                      aria-label="Delete mark"
-                      onClick={() => setMarks((current) => current.filter((_, entry) => entry !== index))}
-                      className="hover:text-[var(--danger)]"
-                    >
-                      <X size={12} />
+            <div className="min-h-0 flex-1 overflow-y-auto p-3">
+              {navTab === 'contents' ? (
+                outline.length === 0 ? (
+                  <p className="py-8 text-center text-xs text-[var(--muted)]">
+                    This document has no embedded contents. Use the page slider, search, or bookmarks instead.
+                  </p>
+                ) : (
+                  <ul className="space-y-1">
+                    {outline.map((entry, index) => (
+                      <li key={`${entry.title}-${index}`}>
+                        <button
+                          type="button"
+                          onClick={() => { jumpToPage(entry.page); setNavOpen(false); }}
+                          className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm hover:bg-[var(--hover)]"
+                          style={{ paddingLeft: `${8 + entry.level * 16}px` }}
+                        >
+                          <span className="min-w-0 flex-1 truncate">{entry.title}</span>
+                          <span className="shrink-0 text-[11px] tabular-nums text-[var(--muted)]">{entry.page}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )
+              ) : null}
+              {navTab === 'bookmarks' ? (
+                bookmarks.length === 0 ? (
+                  <p className="py-8 text-center text-xs text-[var(--muted)]">
+                    Bookmark a page with the ribbon in the footer to return here quickly.
+                  </p>
+                ) : (
+                  <ul className="space-y-2">
+                    {[...bookmarks].sort((a, b) => a.page - b.page).map((bookmark) => (
+                      <li key={bookmark.createdAt} className="flex items-center gap-2 rounded-lg border border-[var(--border)] p-2">
+                        <button
+                          type="button"
+                          onClick={() => { jumpToPage(bookmark.page); setNavOpen(false); }}
+                          className="flex min-w-0 flex-1 items-center gap-2 text-left text-sm"
+                        >
+                          <Bookmark size={14} className="text-[var(--accent)]" />
+                          <span>Page {bookmark.page}</span>
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Remove bookmark on page ${bookmark.page}`}
+                          onClick={() => setBookmarks((current) => current.filter((entry) => entry.createdAt !== bookmark.createdAt))}
+                          className="text-[var(--muted)] hover:text-[var(--danger)]"
+                        >
+                          <X size={13} />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )
+              ) : null}
+              {navTab === 'notes' ? (
+                <div className="space-y-4">
+                  <div className="rounded-lg bg-[var(--surface-2)] p-3 text-xs text-[var(--muted)]">
+                    {sessionMinutes} min in this session · {turnCount} pages turned · {paceSeconds}s per page
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      value={markDraft}
+                      onChange={(event) => setMarkDraft(event.target.value)}
+                      onKeyDown={(event) => { if (event.key === 'Enter') saveMark(); }}
+                      placeholder={`Mark on page ${page}`}
+                      aria-label="Mark note"
+                      className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-2 py-1.5 text-xs outline-none focus:border-[var(--accent)]"
+                    />
+                    <button type="button" onClick={saveMark} disabled={!markDraft.trim()} className="rounded-lg border border-[var(--border)] px-3 text-xs hover:bg-[var(--hover)] disabled:opacity-50">
+                      Save
                     </button>
                   </div>
-                </li>
-              ))}
-            </ul>
+                  {marks.length + highlights.length === 0 ? (
+                    <p className="py-6 text-center text-xs text-[var(--muted)]">No notes or highlights yet.</p>
+                  ) : (
+                    <ul className="space-y-2">
+                      {marks.map((mark, index) => (
+                        <li key={`mark-${mark.createdAt}-${index}`} className="rounded-lg border border-[var(--border)] p-2">
+                          <p className="line-clamp-3 text-xs">{mark.text}</p>
+                          <div className="mt-2 flex items-center justify-between text-[11px] text-[var(--muted)]">
+                            <button type="button" onClick={() => { jumpToPage(mark.page); setNavOpen(false); }} className="hover:text-[var(--accent-ink)]">
+                              Page {mark.page}
+                            </button>
+                            <button type="button" aria-label="Delete mark" onClick={() => setMarks((current) => current.filter((_, entry) => entry !== index))} className="hover:text-[var(--danger)]">
+                              <X size={12} />
+                            </button>
+                          </div>
+                        </li>
+                      ))}
+                      {highlights.map((highlight, index) => (
+                        <li key={`highlight-${highlight.createdAt}-${index}`} className="rounded-lg border border-[var(--border)] p-2">
+                          <p className="line-clamp-3 border-l-2 pl-2 text-xs" style={{ borderColor: highlightColorValue(highlight.color) }}>
+                            {highlight.text}
+                          </p>
+                          <div className="mt-2 flex items-center justify-between text-[11px] text-[var(--muted)]">
+                            <button type="button" onClick={() => { jumpToPage(highlight.page); setNavOpen(false); }} className="hover:text-[var(--accent-ink)]">
+                              Page {highlight.page} · {highlight.color}
+                            </button>
+                            <button type="button" aria-label="Delete highlight" onClick={() => setHighlights((current) => current.filter((_, entry) => entry !== index))} className="hover:text-[var(--danger)]">
+                              <X size={12} />
+                            </button>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              ) : null}
+            </div>
           </aside>
         )}
+
         <div
           ref={containerRef}
           className="relative flex min-h-0 flex-1 touch-pan-y items-start justify-center overflow-auto overscroll-x-contain p-3"
@@ -710,7 +959,18 @@ export function DocumentReader({
         >
           {status === 'loading' && <p className="mx-auto mt-24 text-sm opacity-70">Rendering…</p>}
           {status === 'error' && <p className="mx-auto mt-24 max-w-sm text-center text-sm text-[var(--danger)]">{error}</p>}
-          {status === 'ready' && pdf && (
+          {status === 'ready' && pdf && preferences.viewMode === 'continuous' ? (
+            <ReaderContinuousView
+              pdf={pdf}
+              theme={theme}
+              preferences={preferences}
+              startPage={continuousStart}
+              onPageChange={(next) => {
+                if (next !== pageRef.current) setPage(next);
+              }}
+            />
+          ) : null}
+          {status === 'ready' && pdf && preferences.viewMode !== 'continuous' && (
             <div className="relative shrink-0" style={{ ...surfaceStyle, perspective: '1600px' }}>
               {turn && underlayPage && underlayPage !== page
                 ? renderPageSurface(underlayPage, 'absolute inset-0') : null}
@@ -736,47 +996,70 @@ export function DocumentReader({
         </div>
       </div>
 
-      <div className="h-0.5 flex-none" style={{ background: 'rgba(127, 112, 84, 0.28)' }} aria-hidden="true">
-        <div
-          className="h-full transition-[width] duration-300"
-          style={{ width: `${pdf ? Math.min(100, (page / pdf.numPages) * 100) : 0}%`, background: theme.ink }}
-        />
-      </div>
+      <input
+        type="range"
+        min={1}
+        max={pdf?.numPages ?? 1}
+        value={page}
+        aria-label="Reading position"
+        onChange={(event) => jumpToPage(Number(event.target.value))}
+        className="h-1.5 w-full cursor-pointer appearance-none bg-transparent"
+        style={{ accentColor: theme.ink }}
+      />
       <footer
         className={`flex-none items-center justify-between border-t px-2 ${chromeVisible ? 'flex h-14' : 'hidden'}`}
         style={{ background: theme.backdrop, borderColor: 'rgba(127, 112, 84, 0.28)' }}
       >
-        <div className="flex items-center gap-0.5">
+        <div className="flex items-center gap-0 sm:gap-0.5">
+          <button
+            type="button"
+            aria-label="Navigate book"
+            title="Contents, bookmarks and notes"
+            onClick={() => { setNavTab('contents'); setNavOpen(true); }}
+            className="flex h-10 w-10 items-center justify-center rounded-lg hover:bg-[var(--hover)] sm:h-11 sm:w-11"
+          >
+            <ListTree size={17} />
+          </button>
           <button
             type="button"
             aria-label="Previous page"
             disabled={!pdf || page <= 1}
             onClick={() => goToPage(page - 1, -1)}
-            className="flex h-11 w-11 items-center justify-center rounded-lg hover:bg-[var(--hover)] disabled:opacity-40"
+            className="flex h-10 w-10 items-center justify-center rounded-lg hover:bg-[var(--hover)] disabled:opacity-40 sm:h-11 sm:w-11"
           >
             <ChevronLeft size={18} />
           </button>
-          <span className="min-w-14 text-center text-xs tabular-nums opacity-70">
-            {pdf ? `${page} / ${pdf.numPages}` : '—'}
-          </span>
+          <div className="min-w-[4rem] text-center sm:min-w-[5.5rem]">
+            <p className="text-xs tabular-nums opacity-80">{pdf ? `${page} / ${pdf.numPages}` : '—'}</p>
+            <p className="text-[10px] tabular-nums opacity-55">{timeLeft}</p>
+          </div>
           <button
             type="button"
             aria-label="Next page"
             disabled={!pdf || page >= pdf.numPages}
             onClick={() => goToPage(page + 1, 1)}
-            className="flex h-11 w-11 items-center justify-center rounded-lg hover:bg-[var(--hover)] disabled:opacity-40"
+            className="flex h-10 w-10 items-center justify-center rounded-lg hover:bg-[var(--hover)] disabled:opacity-40 sm:h-11 sm:w-11"
           >
             <ChevronRight size={18} />
           </button>
         </div>
-        <div className="flex items-center gap-0.5">
+        <div className="flex items-center gap-0 sm:gap-0.5">
           <button
             type="button"
-            aria-label={preferences.viewMode === 'page' ? 'Switch to reading view' : 'Switch to page view'}
-            aria-pressed={preferences.viewMode === 'reading'}
-            title={preferences.viewMode === 'page' ? 'Reflow text for reading' : 'Show the original page'}
-            onClick={() => updatePreferences({ viewMode: preferences.viewMode === 'page' ? 'reading' : 'page' })}
-            className="flex h-11 w-11 items-center justify-center rounded-lg hover:bg-[var(--hover)]"
+            aria-label={isBookmarked ? 'Remove bookmark on this page' : 'Bookmark this page'}
+            aria-pressed={isBookmarked}
+            onClick={toggleBookmark}
+            className={`flex h-10 w-10 items-center justify-center rounded-lg hover:bg-[var(--hover)] sm:h-11 sm:w-11 ${isBookmarked ? 'text-[var(--accent-ink)]' : ''}`}
+          >
+            <Bookmark size={16} fill={isBookmarked ? 'currentColor' : 'none'} />
+          </button>
+          <button
+            type="button"
+            aria-label={viewLabel}
+            aria-pressed={preferences.viewMode !== 'page'}
+            title="Cycle original page, reading view and continuous reading"
+            onClick={() => changeViewMode(nextView)}
+            className="flex h-10 w-10 items-center justify-center rounded-lg hover:bg-[var(--hover)] sm:h-11 sm:w-11"
           >
             <BookOpen size={16} />
           </button>
@@ -784,7 +1067,7 @@ export function DocumentReader({
             type="button"
             aria-label="Zoom out"
             onClick={() => setZoom((current) => Math.max(0.5, Number((current - 0.25).toFixed(2))))}
-            className="flex h-11 w-11 items-center justify-center rounded-lg hover:bg-[var(--hover)]"
+            className="flex h-10 w-10 items-center justify-center rounded-lg hover:bg-[var(--hover)] sm:h-11 sm:w-11"
           >
             <Minus size={16} />
           </button>
@@ -801,7 +1084,7 @@ export function DocumentReader({
               ? `Currently ${preferences.fitMode} fit. Switch fit mode.`
               : 'Reset zoom to fit'}
             title="Tap to switch between full-page and width fit"
-            className="min-h-11 min-w-[4.5rem] rounded-lg px-1 text-center text-xs tabular-nums opacity-70 hover:bg-[var(--hover)]"
+            className="min-h-10 min-w-12 rounded-lg px-1 text-center text-[11px] tabular-nums opacity-70 hover:bg-[var(--hover)] sm:min-h-11 sm:min-w-16 sm:text-xs"
           >
             {fitLabel}
           </button>
@@ -809,12 +1092,41 @@ export function DocumentReader({
             type="button"
             aria-label="Zoom in"
             onClick={() => setZoom((current) => Math.min(4, Number((current + 0.25).toFixed(2))))}
-            className="flex h-11 w-11 items-center justify-center rounded-lg hover:bg-[var(--hover)]"
+            className="flex h-10 w-10 items-center justify-center rounded-lg hover:bg-[var(--hover)] sm:h-11 sm:w-11"
           >
             <Plus size={16} />
           </button>
         </div>
       </footer>
+
+      {selection && preferences.viewMode !== 'page' && (
+        <div
+          role="toolbar"
+          aria-label="Highlight selection"
+          className="fixed z-[55] flex -translate-x-1/2 -translate-y-full items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-xl"
+          style={{ left: selection.x, top: selection.y }}
+        >
+          {HIGHLIGHT_COLORS.map((color) => (
+            <button
+              key={color}
+              type="button"
+              aria-label={`Highlight in ${color}`}
+              title={`Highlight in ${color}`}
+              onClick={() => saveHighlight(color)}
+              className="size-7 rounded-full border border-black/10"
+              style={{ background: highlightColorValue(color) }}
+            />
+          ))}
+          <button
+            type="button"
+            aria-label="Dismiss selection"
+            onClick={() => { setSelection(null); window.getSelection()?.removeAllRanges(); }}
+            className="grid size-7 place-items-center rounded-full text-[var(--muted)] hover:bg-[var(--hover)]"
+          >
+            <X size={13} />
+          </button>
+        </div>
+      )}
 
       {themeOpen && (
         <div className="fixed inset-0 z-[60] bg-[var(--scrim)]" role="presentation" onClick={() => setThemeOpen(false)}>
@@ -834,15 +1146,19 @@ export function DocumentReader({
 
             <div className="grid grid-cols-2 gap-2">
               <div className="flex rounded-xl border border-[var(--border)] p-1">
-                {(['page', 'reading'] as const).map((mode) => (
+                {([
+                  ['page', 'Original'],
+                  ['reading', 'Reading'],
+                  ['continuous', 'Stream'],
+                ] as const).map(([mode, label]) => (
                   <button
                     key={mode}
                     type="button"
                     aria-pressed={preferences.viewMode === mode}
-                    onClick={() => updatePreferences({ viewMode: mode })}
-                    className={`flex-1 rounded-lg px-2 py-1.5 text-xs font-medium capitalize ${preferences.viewMode === mode ? 'bg-[var(--accent-soft)] text-[var(--accent-ink)]' : 'text-[var(--muted)]'}`}
+                    onClick={() => changeViewMode(mode)}
+                    className={`flex-1 rounded-lg px-1 py-1.5 text-[11px] font-medium ${preferences.viewMode === mode ? 'bg-[var(--accent-soft)] text-[var(--accent-ink)]' : 'text-[var(--muted)]'}`}
                   >
-                    {mode === 'page' ? 'Original page' : 'Reading view'}
+                    {label}
                   </button>
                 ))}
               </div>
@@ -923,7 +1239,7 @@ export function DocumentReader({
 
             <p className="mt-3 text-xs leading-relaxed text-[var(--muted)]">
               Swipe or tap the page edges to turn, even after zooming. A zoomed page pans until its edge, then turns.
-              Tap the middle to hide the controls. Scroll, Ancient and text sizing come alive in Reading view.
+              Reading reflows one page; Stream reads continuously. Select text in either mode to highlight it in four colours.
             </p>
           </section>
         </div>
