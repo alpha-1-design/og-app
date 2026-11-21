@@ -60,6 +60,22 @@ export async function extractPageText(pdf: LoadedPdf, pageNumber: number): Promi
   return content.items.map((item) => ('str' in item ? item.str : '')).join(' ');
 }
 
+/** Text for the reflowed reading view, keeping the PDF's line breaks. */
+export async function extractReadingText(pdf: LoadedPdf, pageNumber: number): Promise<string> {
+  const page = await pdf.doc.getPage(pageNumber);
+  const content = await page.getTextContent();
+  const text = content.items
+    .map((item) => {
+      if (!('str' in item)) return '';
+      const hasEol = 'hasEOL' in item && item.hasEOL === true;
+      return `${item.str}${hasEol ? '\n' : ''}`;
+    })
+    .join('')
+    .replace(/[ \t]+\n/g, '\n')
+    .trim();
+  return text;
+}
+
 /** Finds a matching page from `fromPage`, wrapping once; page numbers are 1-based. */
 export async function findInPdf(
   pdf: LoadedPdf,

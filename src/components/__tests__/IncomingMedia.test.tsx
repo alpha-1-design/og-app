@@ -7,7 +7,7 @@ import type { OgItem } from '../../types/OgItem';
 const mocks = vi.hoisted(() => ({
   platform: 'capacitor' as 'web' | 'capacitor',
   consume: vi.fn(async (): Promise<IncomingPayload | null> => null),
-  subscribe: vi.fn(() => () => undefined),
+  subscribe: vi.fn(),
   play: vi.fn(() => undefined),
 }));
 
@@ -35,7 +35,9 @@ vi.mock('../../store/usePlayerStore', () => ({
 }));
 
 vi.mock('../../modules/files/PhotoViewer', () => ({
-  PhotoViewer: () => <div aria-label="photo viewer" />,
+  PhotoViewer: ({ photos }: { photos: OgItem[] }) => (
+    <div aria-label="photo viewer" data-title={photos[0]?.title ?? ''} />
+  ),
 }));
 
 vi.mock('../../modules/files/TextViewer', () => ({
@@ -127,6 +129,23 @@ describe('IncomingMedia', () => {
     mocks.consume.mockResolvedValue({ action: 'view', uri: 'content://files/6', mime: 'text/plain', title: 'notes.txt' });
     await mount();
     expect(container.querySelector('[aria-label="text viewer"]')).not.toBeNull();
+  });
+
+  it('replaces the open viewer when another file is shared', async () => {
+    let incoming: ((media: IncomingPayload) => void) | null = null;
+    mocks.subscribe.mockImplementation((handler: (media: IncomingPayload) => void) => {
+      incoming = handler;
+      return () => undefined;
+    });
+    await mount();
+    expect(incoming).not.toBeNull();
+
+    act(() => incoming!({ action: 'view', uri: 'content://images/10', mime: 'image/jpeg', title: 'first.jpg' }));
+    act(() => incoming!({ action: 'view', uri: 'content://images/11', mime: 'image/jpeg', title: 'second.jpg' }));
+
+    const viewers = container.querySelectorAll('[aria-label="photo viewer"]');
+    expect(viewers).toHaveLength(1);
+    expect(viewers[0].getAttribute('data-title')).toBe('second.jpg');
   });
 
   it('does nothing on the web platform', async () => {

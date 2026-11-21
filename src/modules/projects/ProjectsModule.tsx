@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react';
-import { AlertTriangle, FolderKanban, Layers, ScrollText } from 'lucide-react';
+import { AlertTriangle, Check, FolderKanban, Layers, ScrollText } from 'lucide-react';
 import { EmptyState } from '../../components/ui/EmptyState';
 import type { OgItem } from '../../types/OgItem';
 import type { AttentionEntry } from '../../services/discovery/inbox';
@@ -84,7 +84,9 @@ export function ProjectsModule({ items }: ProjectsModuleProps) {
         <div className="space-y-6">
         <section aria-labelledby="attention-heading">
           <h2 id="attention-heading" className="mb-3 flex items-center gap-2 text-base font-semibold">
-            <AlertTriangle size={15} className="text-[var(--accent)]" /> Needs attention
+            {attention.length === 0
+              ? <><Check size={15} className="text-[var(--accent)]" /> All clear</>
+              : <><AlertTriangle size={15} className="text-[var(--accent)]" /> Needs attention</>}
           </h2>
           {attention.length === 0 ? (
             <p className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm text-[var(--muted)]">

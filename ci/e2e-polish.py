@@ -28,6 +28,14 @@ def vnav(pg):
     for node in pg.locator("nav[aria-label='Primary navigation']").all():
         if node.is_visible():
             return node
+    # Music/Movies collapse the bar into a floating restore button by design.
+    restore = pg.get_by_role("button", name="Show navigation")
+    if restore.count() and restore.first.is_visible():
+        restore.first.click()
+        pg.wait_for_timeout(200)
+    for node in pg.locator("nav[aria-label='Primary navigation']").all():
+        if node.is_visible():
+            return node
     return pg.locator("nav[aria-label='Primary navigation']").last
 
 
@@ -82,7 +90,7 @@ with sync_playwright() as p:
     check("flex-wrap" in chip_class, "filter chips wrap so none are hidden off-screen")
     chip_buttons = chips.locator("button").all()
     chips_box = chips.bounding_box()
-    all_inside = bool(chips_box) and len(chip_buttons) == 7
+    all_inside = bool(chips_box) and len(chip_buttons) == 10
     if all_inside:
         for chip in chip_buttons:
             box = chip.bounding_box()
@@ -90,11 +98,11 @@ with sync_playwright() as p:
                     or box["x"] + box["width"] > chips_box["x"] + chips_box["width"] + 1):
                 all_inside = False
                 break
-    check(all_inside, "all seven filter chips are visible without clipping")
+    check(all_inside, "all ten filter chips are visible without clipping")
     grid = pg.locator("ul.grid").first
     if grid.count():
         columns = grid.evaluate("el => getComputedStyle(el).gridTemplateColumns").split()
-        check(len(columns) == 1, f"Files uses one roomy column on a phone (columns={len(columns)})")
+        check(len(columns) == 2, f"Files uses roomy columns on a phone (columns={len(columns)})")
     else:
         check(False, "Files grid is present")
 

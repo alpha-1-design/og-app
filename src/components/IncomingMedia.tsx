@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { PhotoViewer } from '../modules/files/PhotoViewer';
 import { TextViewer } from '../modules/files/TextViewer';
 import { EpubReader } from '../modules/files/EpubReader';
@@ -23,12 +23,20 @@ export function IncomingMedia() {
   const [text, setText] = useState<OgItem | null>(null);
   const [book, setBook] = useState<OgItem | null>(null);
   const [pdf, setPdf] = useState<{ item: OgItem; bytes: ArrayBuffer } | null>(null);
+  const generation = useRef(0);
 
   useEffect(() => {
     if (getPlatform().kind !== 'capacitor') return;
     const handle = (media: IncomingPayload) => {
       const kind = kindForMime(media.mime);
       if (!kind) return;
+      const token = ++generation.current;
+      // A second "Open with" must replace the previous viewer, not stack
+      // full-screen readers on top of each other.
+      setPhoto(null);
+      setText(null);
+      setBook(null);
+      setPdf(null);
       const item = incomingItem(media, kind);
 
       if (kind === 'document') {
@@ -43,10 +51,14 @@ export function IncomingMedia() {
         if (!item.sourcePath) return;
         void getPlatform()
           .filesystem.readUriBytes(item.sourcePath)
-          .then((bytes) =>
-            setPdf({ item, bytes: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer }),
-          )
-          .catch(() => setText(item));
+          .then((bytes) => {
+            if (token === generation.current) {
+              setPdf({ item, bytes: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer });
+            }
+          })
+          .catch(() => {
+            if (token === generation.current) setText(item);
+          });
         return;
       }
 

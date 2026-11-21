@@ -295,6 +295,11 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
     setTracksOpen(true);
   };
 
+  // These inline panels sit above the expanded player. Back closes the panel
+  // first; the player itself is registered earlier in this component.
+  useBackClose(() => setLyricsOpen(false), lyricsOpen);
+  useBackClose(() => setTracksOpen(false), tracksOpen);
+
   // Recomputed on each `tick` interval so the countdown stays live.
   const remainingMs = sleepAt ? Math.max(0, sleepAt - Date.now()) : 0;
   const sleepLabel = sleepAt ? `${Math.ceil(remainingMs / 60_000)}m` : null;

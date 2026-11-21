@@ -18,6 +18,12 @@ def check(cond, label):
 def vnav(pg):
     for n in pg.locator("nav[aria-label='Primary navigation']").all():
         if n.is_visible(): return n
+    restore = pg.get_by_role("button", name="Show navigation")
+    if restore.count() and restore.first.is_visible():
+        restore.first.click()
+        pg.wait_for_timeout(200)
+    for n in pg.locator("nav[aria-label='Primary navigation']").all():
+        if n.is_visible(): return n
     return pg.locator("nav[aria-label='Primary navigation']").last
 
 def seed(pg):

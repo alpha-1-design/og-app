@@ -26,6 +26,21 @@ function audioItem(id: string, title: string, album: string, artist: string, cre
 }
 
 describe('MusicModule', () => {
+  it('keeps chat voice notes out of Songs until the voice-note filter is chosen', () => {
+    const pttOne = { ...audioItem('ptt-1', 'PTT-20261121-1044-12', '', '', 20, ''), sourcePath: 'content://media/external/audio/1' };
+    const pttTwo = { ...audioItem('ptt-2', 'PTT-20261121-1050-13', '', '', 30, ''), sourcePath: 'content://media/external/audio/2' };
+    const song = audioItem('song-1', 'Real Song', 'Album', 'Artist', 10, 'Jazz');
+    const root = render(<MusicModule items={[pttOne, pttTwo, song]} />);
+
+    expect(findText(root, '1 track')).not.toBeNull();
+    expect(findText(root, 'Real Song')).not.toBeNull();
+    expect(findText(root, 'PTT-20261121-1044-12')).toBeNull();
+
+    click(findButton(root, 'Voice notes 2'));
+    expect(findText(root, 'PTT-20261121-1044-12')).not.toBeNull();
+    expect(findText(root, 'Real Song')).toBeNull();
+  });
+
   it('groups album tracks, sorts them, filters by genre, and clears no-result searches', () => {
     const items = [
       audioItem('1', 'Blue in Green', 'Kind of Blue', 'Miles Davis', 20, 'Jazz'),

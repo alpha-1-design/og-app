@@ -22,6 +22,7 @@ import {
   Clapperboard,
   CopyCheck,
   Check,
+  CheckCheck,
   ChevronRight,
   FileUp,
   Pencil,
@@ -154,7 +155,7 @@ export function FilesModule({
   const [includeHiddenDuplicates, setIncludeHiddenDuplicates] = useState(false);
   const [selectedRemovalIds, setSelectedRemovalIds] = useState<Set<string>>(() => new Set());
   const [confirmRemoval, setConfirmRemoval] = useState(false);
-  const [confirmSinglePhotoDelete, setConfirmSinglePhotoDelete] = useState(false);
+  const [confirmSinglePhotoDelete, setConfirmSinglePhotoDelete] = useState<FileItem | null>(null);
   const [confirmPermanentDelete, setConfirmPermanentDelete] = useState<OgItem[] | null>(null);
   const [confirmTrash, setConfirmTrash] = useState<OgItem | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -177,6 +178,14 @@ export function FilesModule({
   const [infoItem, setInfoItem] = useState<{ item: FileItem; message?: string } | null>(null);
   const [wallpaperItem, setWallpaperItem] = useState<FileItem | null>(null);
   const readingSaveQueue = useRef(Promise.resolve());
+
+  // A failed delete must not leave a red banner hanging around after the user
+  // has left the file behind.
+  useEffect(() => {
+    if (!scanError) return undefined;
+    const timer = window.setTimeout(() => setScanError(null), 7000);
+    return () => window.clearTimeout(timer);
+  }, [scanError]);
 
   const openInReader = async (item: OgItem) => {
     if (!item.sourcePath) return;
@@ -277,7 +286,7 @@ export function FilesModule({
   useBackClose(() => setConfirmPermanentDelete(null), confirmPermanentDelete !== null);
   useBackClose(() => setConfirmTrash(null), confirmTrash !== null);
   useBackClose(() => setMenuOpen(false), menuOpen);
-  useBackClose(() => setConfirmSinglePhotoDelete(false), confirmSinglePhotoDelete);
+  useBackClose(() => setConfirmSinglePhotoDelete(null), confirmSinglePhotoDelete !== null);
   useBackClose(() => setActionItem(null), actionItem !== null);
 
   const audit = (action: string, itemId: string, detail: string) =>
@@ -288,9 +297,10 @@ export function FilesModule({
     setInspecting(true);
     try {
       const bytes = await getPlatform().filesystem.readUriBytes(target.sourcePath);
-      setIntegrity({ itemId: target.id, report: inspectBytes(bytes, target) });
+      const report = inspectBytes(bytes, target);
+      setIntegrity({ itemId: target.id, report });
       setReaderError(null);
-      audit('inspect', target.id, inspectBytes(bytes, target).status);
+      audit('inspect', target.id, report.status);
     } catch (cause) {
       setReaderError(cause instanceof Error ? cause.message : 'The file could not be read on this device.');
     } finally {
@@ -475,16 +485,16 @@ export function FilesModule({
     });
   };
 
-  const removeSinglePhoto = async () => {
-    if (!selectedItem?.sourcePath?.startsWith('content://')) return;
+  const removeSinglePhoto = async (target: FileItem) => {
+    if (!isDeletableDevicePath(target.sourcePath)) return;
     setScanning(true);
     try {
-      await deleteDeviceFile(selectedItem);
+      await deleteDeviceFile(target);
     } catch (error) {
       setScanError(getErrorMessage(error));
     } finally {
       setScanning(false);
-      setConfirmSinglePhotoDelete(false);
+      setConfirmSinglePhotoDelete(null);
     }
   };
 
@@ -498,6 +508,7 @@ export function FilesModule({
   };
 
   const selectedFiles = visibleFiles.filter((item) => selectionIds.has(item.id));
+  const selectedSize = selectedFiles.reduce((sum, item) => sum + (Number(item.size) || 0), 0);
 
   const deleteSelectedFiles = async () => {
     if (selectedFiles.length === 0) return;
@@ -547,8 +558,16 @@ export function FilesModule({
   const isMediaStorePath = (item: OgItem | undefined) =>
     Boolean(item?.sourcePath?.startsWith('content://media/'));
 
+  /** Only locations Android's delete bridge can actually write to. */
+  const isDeletableDevicePath = (uri: string | undefined) =>
+    Boolean(uri && (
+      uri.startsWith('content://media/')
+      || uri.includes('.documents/')
+      || uri.includes('.fileprovider/')
+    ));
+
   const canDeleteFromDevice = (item: OgItem | undefined) =>
-    getPlatform().kind === 'capacitor' && Boolean(item?.sourcePath?.startsWith('content://'));
+    getPlatform().kind === 'capacitor' && isDeletableDevicePath(item?.sourcePath);
 
   /**
    * Gallery media goes through Android's own confirmation dialog so it lands in
@@ -556,17 +575,18 @@ export function FilesModule({
    * archives) is deleted directly after OG's own confirmation.
    */
   const deleteDeviceFile = async (item: OgItem): Promise<boolean> => {
-    if (!item.sourcePath?.startsWith('content://')) {
-      throw new Error('Only files with a device location can be deleted from the device.');
+    const uri = item.sourcePath;
+    if (!uri || !isDeletableDevicePath(uri)) {
+      throw new Error('This file cannot be deleted from OG. Its storage location is read-only.');
     }
     if (isMediaStorePath(item)) {
-      const result = await deviceScanner.requestMediaDelete({ uris: [item.sourcePath] });
+      const result = await deviceScanner.requestMediaDelete({ uris: [uri] });
       if (!result.deleted) {
         setRemovalMessage('Android canceled the request. Nothing was removed.');
         return false;
       }
     } else {
-      const deleted = await deviceScanner.deleteFile(item.sourcePath);
+      const deleted = await deviceScanner.deleteFile(uri);
       if (!deleted) {
         setRemovalMessage('The file could not be deleted. It may be read-only or owned by another app.');
         return false;
@@ -838,7 +858,7 @@ export function FilesModule({
               <Trash2 aria-hidden size={15} /> Move to OG Trash
             </button>
             {canDeleteFromDevice(selectedItem) && (
-              <button type="button" onClick={() => setConfirmSinglePhotoDelete(true)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--danger)] px-3 text-sm text-[var(--danger)]">
+              <button type="button" onClick={() => setConfirmSinglePhotoDelete(selectedItem)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--danger)] px-3 text-sm text-[var(--danger)]">
                 <Trash2 aria-hidden size={15} /> Delete {KIND_LABEL[selectedItem.kind].toLowerCase()} from device
               </button>
             )}
@@ -1161,9 +1181,9 @@ export function FilesModule({
             </div>
           </div>
 
-          <div className={clsx('overflow-hidden transition-all duration-200', chipsHidden ? 'max-h-0 opacity-0' : 'max-h-16 opacity-100')}>
-            <div className="-mx-1 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-              <div role="group" aria-label="Filter files" className="flex w-max gap-2">
+          <div className={clsx('overflow-hidden transition-all duration-200', chipsHidden ? 'max-h-0 opacity-0' : 'max-h-44 opacity-100')}>
+            <div className="-mx-1 px-1 pb-1">
+              <div role="group" aria-label="Filter files" className="flex flex-wrap gap-2">
                 {FILTERS.map(({ id, label }) => (
                   <button
                     key={id}
@@ -1182,21 +1202,26 @@ export function FilesModule({
       </header>
 
       {selecting && (
-        <div className="flex-none border-b border-[var(--border)] bg-[var(--surface)] px-4 py-2">
-          <div className="mx-auto flex w-full max-w-6xl items-center gap-2">
+        <div className="flex-none border-b border-[var(--border)] bg-[var(--surface)] px-3 py-1.5">
+          <div className="mx-auto flex w-full max-w-6xl items-center gap-1">
             <button
               type="button"
+              aria-label="Cancel selection"
               onClick={() => {
                 setSelecting(false);
                 setSelectionIds(new Set());
               }}
-              className="min-h-11 rounded-lg px-2 text-sm font-medium text-[var(--accent-ink)]"
+              className="grid size-11 shrink-0 place-items-center rounded-lg text-[var(--text)]"
             >
-              Cancel
+              <X aria-hidden size={19} />
             </button>
-                            <span className="text-sm font-medium">{selectedFiles.length} selected</span>
+            <div className="min-w-0 flex-1 px-1">
+              <p className="truncate text-sm font-medium leading-tight">{selectedFiles.length} selected</p>
+              <p className="text-xs leading-tight text-[var(--muted)]">{formatSize(selectedSize)}</p>
+            </div>
             <button
               type="button"
+              aria-label={selectionIds.size >= visibleFiles.length && visibleFiles.length > 0 ? 'Clear all' : 'Select all'}
               onClick={() =>
                 setSelectionIds((current) =>
                   current.size >= visibleFiles.length && visibleFiles.length > 0
@@ -1204,46 +1229,46 @@ export function FilesModule({
                     : new Set(visibleFiles.map((item) => item.id)),
                 )
               }
-              className="min-h-11 rounded-lg px-2 text-sm text-[var(--muted)]"
+              className="grid size-11 shrink-0 place-items-center rounded-lg text-[var(--muted)]"
             >
-              {selectionIds.size >= visibleFiles.length && visibleFiles.length > 0 ? 'Clear all' : 'Select all'}
+              <CheckCheck aria-hidden size={18} />
             </button>
-            <div className="ml-auto flex items-center gap-2">
-              <button
-                type="button"
-                disabled={selectedFiles.length === 0}
-                onClick={() => {
-                  const [only] = selectedFiles;
-                  if (selectedFiles.length === 1 && only) {
-                    useShareStore.getState().open(only);
-                    return;
-                  }
-                  const uris = selectedFiles.flatMap((item) => (item.sourcePath ? [item.sourcePath] : []));
-                  if (uris.length !== selectedFiles.length) {
-                    setRemovalMessage('Only files stored on this device can be shared.');
-                    return;
-                  }
-                  const mimes = new Set(selectedFiles.map((item) => item.mime || 'application/octet-stream'));
-                  void deviceScanner
-                    .shareFiles(uris, mimes.size === 1 ? [...mimes][0] : '*/*')
-                    .then(() => setRemovalMessage(`Sharing ${uris.length} files.`))
-                    .catch((error: unknown) =>
-                      setRemovalMessage(error instanceof Error ? error.message : 'Android could not share these files.'),
-                    );
-                }}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 text-sm disabled:opacity-40"
-              >
-                <FileUp aria-hidden size={15} /> Share
-              </button>
-              <button
-                type="button"
-                disabled={selectedFiles.length === 0 || scanning}
-                onClick={() => void deleteSelectedFiles()}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-[var(--danger)] px-3 text-sm font-semibold text-white disabled:opacity-40"
-              >
-                <Trash2 aria-hidden size={15} /> Delete
-              </button>
-            </div>
+            <button
+              type="button"
+              aria-label="Share selected"
+              disabled={selectedFiles.length === 0}
+              onClick={() => {
+                const [only] = selectedFiles;
+                if (selectedFiles.length === 1 && only) {
+                  useShareStore.getState().open(only);
+                  return;
+                }
+                const uris = selectedFiles.flatMap((item) => (item.sourcePath ? [item.sourcePath] : []));
+                if (uris.length !== selectedFiles.length) {
+                  setRemovalMessage('Only files stored on this device can be shared.');
+                  return;
+                }
+                const mimes = new Set(selectedFiles.map((item) => item.mime || 'application/octet-stream'));
+                void deviceScanner
+                  .shareFiles(uris, mimes.size === 1 ? [...mimes][0] : '*/*')
+                  .then(() => setRemovalMessage(`Sharing ${uris.length} files.`))
+                  .catch((error: unknown) =>
+                    setRemovalMessage(error instanceof Error ? error.message : 'Android could not share these files.'),
+                  );
+              }}
+              className="grid size-11 shrink-0 place-items-center rounded-lg text-[var(--muted)] disabled:opacity-40"
+            >
+              <FileUp aria-hidden size={18} />
+            </button>
+            <button
+              type="button"
+              aria-label="Delete selected"
+              disabled={selectedFiles.length === 0 || scanning}
+              onClick={() => void deleteSelectedFiles()}
+              className="grid size-11 shrink-0 place-items-center rounded-lg bg-[var(--danger)] text-white disabled:opacity-40"
+            >
+              <Trash2 aria-hidden size={18} />
+            </button>
           </div>
         </div>
       )}
@@ -1251,7 +1276,12 @@ export function FilesModule({
         <div className="min-w-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6" onScroll={handleContentScroll}>
           {(scanError || removalMessage) && (
             <div aria-live="polite" className="mb-3 text-sm">
-              {scanError && <p role="alert" className="text-[var(--danger)]">{scanError}</p>}
+              {scanError && (
+                <p role="alert" className="text-[var(--danger)]">
+                  {scanError}{' '}
+                  <button type="button" onClick={() => setScanError(null)} className="ml-1 whitespace-nowrap underline">Dismiss</button>
+                </p>
+              )}
               {!scanError && removalMessage && <p role="status" className="text-[var(--muted)]">{removalMessage}</p>}
             </div>
           )}
@@ -1333,6 +1363,9 @@ export function FilesModule({
                 <Trash2 aria-hidden size={15} /> Empty trash
               </button>
             </div>
+          )}
+          {visibleFiles.length > 0 && (
+            <p className="mb-2 text-xs text-[var(--muted)]">Private on this device.</p>
           )}
           {visibleFiles.length > 0 && (
             <div className="mb-4 flex items-center justify-between text-xs text-[var(--muted)]">
@@ -1536,7 +1569,7 @@ export function FilesModule({
             </div>
           ) : (
             <ul className={clsx(view === 'grid'
-              ? 'grid grid-cols-3 gap-1.5 min-[420px]:grid-cols-4 md:grid-cols-5 xl:grid-cols-6'
+              ? 'grid grid-cols-2 gap-2 min-[520px]:grid-cols-3 md:grid-cols-5 xl:grid-cols-6'
               : 'flex flex-col gap-2')}>
               {shownFiles.map((item) => {
                 const Icon = KIND_ICON[item.kind];
@@ -1786,7 +1819,6 @@ export function FilesModule({
                 onClick={() => {
                   const target = actionItem;
                   setActionItem(null);
-                  setSelectedId(target.id);
                   setConfirmTrash(target);
                 }}
                 className="flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left text-sm hover:bg-[var(--hover)]"
@@ -1798,10 +1830,8 @@ export function FilesModule({
               <button
                 type="button"
                 onClick={() => {
-                  const target = actionItem;
                   setActionItem(null);
-                  setSelectedId(target.id);
-                  setConfirmSinglePhotoDelete(true);
+                  setConfirmSinglePhotoDelete(actionItem);
                 }}
                 className="flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left text-sm text-[var(--danger)] hover:bg-[var(--danger-soft)]"
               >
@@ -1922,19 +1952,19 @@ export function FilesModule({
           </div>
         </div>
       )}
-      {confirmSinglePhotoDelete && selectedItem && (
-        <div className="fixed inset-0 z-[60] bg-[var(--scrim)]" role="presentation" onClick={() => setConfirmSinglePhotoDelete(false)}>
+      {confirmSinglePhotoDelete && (
+        <div className="fixed inset-0 z-[60] bg-[var(--scrim)]" role="presentation" onClick={() => setConfirmSinglePhotoDelete(null)}>
           <section role="dialog" aria-modal="true" aria-labelledby="delete-photo-title" className="absolute inset-x-4 bottom-4 mx-auto max-w-lg rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xl" onClick={(event) => event.stopPropagation()}>
             <h2 id="delete-photo-title" className="text-lg font-semibold">Delete this file?</h2>
             <p className="mt-2 text-sm text-[var(--muted)]">
-              {selectedItem && isMediaStorePath(selectedItem)
+              {isMediaStorePath(confirmSinglePhotoDelete)
                 ? "Android will ask for confirmation. The file leaves OG only after Android approves, and lands in Android's own trash — OG Trash keeps reversible copies only."
                 : 'This removes the file from shared storage immediately. It does not go to OG Trash. Only delete files you no longer need.'}
             </p>
             <div className="mt-5 flex justify-end gap-2">
-              <button type="button" onClick={() => setConfirmSinglePhotoDelete(false)} className="min-h-11 rounded-lg border border-[var(--border)] px-4 text-sm">Cancel</button>
-              <button type="button" disabled={scanning} onClick={() => void removeSinglePhoto()} className="min-h-11 rounded-lg bg-[var(--danger)] px-4 text-sm font-semibold text-white disabled:opacity-50">
-                {selectedItem && isMediaStorePath(selectedItem) ? 'Continue to Android confirmation' : 'Delete from device'}
+              <button type="button" onClick={() => setConfirmSinglePhotoDelete(null)} className="min-h-11 rounded-lg border border-[var(--border)] px-4 text-sm">Cancel</button>
+              <button type="button" disabled={scanning} onClick={() => void removeSinglePhoto(confirmSinglePhotoDelete)} className="min-h-11 rounded-lg bg-[var(--danger)] px-4 text-sm font-semibold text-white disabled:opacity-50">
+                {isMediaStorePath(confirmSinglePhotoDelete) ? 'Continue to Android confirmation' : 'Delete from device'}
               </button>
             </div>
           </section>

@@ -25,6 +25,13 @@ def vnav(pg):
     for node in pg.locator("nav[aria-label='Primary navigation']").all():
         if node.is_visible():
             return node
+    restore = pg.get_by_role("button", name="Show navigation")
+    if restore.count() and restore.first.is_visible():
+        restore.first.click()
+        pg.wait_for_timeout(200)
+    for node in pg.locator("nav[aria-label='Primary navigation']").all():
+        if node.is_visible():
+            return node
     return pg.locator("nav[aria-label='Primary navigation']").last
 
 with sync_playwright() as p:

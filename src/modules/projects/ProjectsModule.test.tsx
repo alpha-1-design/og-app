@@ -51,6 +51,14 @@ describe('ProjectsModule', () => {
     expect(view.textContent).not.toContain('hidden-files');
   });
 
+  it('shows an all-clear heading instead of a warning when nothing needs attention', () => {
+    const collected = item('Filed report', { collections: ['Reports'] });
+    const view = render(<ProjectsModule items={[collected]} />);
+
+    expect(view.textContent).toContain('All clear');
+    expect(view.textContent).not.toContain('Needs attention');
+  });
+
   it('shows review counts only for uncollected downloads', () => {
     const download = item('Unfiled thesis', { sourcePath: 'content://downloads/thesis.pdf' });
     const unrelated = item('Unfiled report', { sourcePath: 'content://documents/report.pdf' });

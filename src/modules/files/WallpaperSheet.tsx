@@ -3,6 +3,7 @@ import { ImagePlay, LoaderCircle, Lock, Smartphone, Wallpaper, X } from 'lucide-
 import type { OgItem } from '../../types/OgItem';
 import { deviceScanner } from '../../platform/capacitor/deviceScanner';
 import { getPlatform } from '../../platform/runtime';
+import { useBackClose } from '../../services/backNavigation';
 
 type WallpaperTarget = 'home' | 'lock' | 'both';
 
@@ -20,6 +21,8 @@ interface WallpaperSheetProps {
  * wallpaper opens the system preview for the OG slideshow service.
  */
 export function WallpaperSheet({ photo, photos = [], onClose }: WallpaperSheetProps) {
+  // Back must dismiss this sheet, not the viewer sitting underneath it.
+  useBackClose(onClose, true);
   const [busy, setBusy] = useState<'home' | 'lock' | 'both' | 'live' | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);

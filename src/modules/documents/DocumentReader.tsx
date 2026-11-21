@@ -1,8 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { useBackClose } from '../../services/backNavigation';
-import { ChevronLeft, ChevronRight, Minus, Palette, Plus, Search, Volume2, VolumeX, X } from 'lucide-react';
+import { BookOpen, Bookmark, ChevronLeft, ChevronRight, Copy, Minus, Palette, Plus, Quote, Search, Volume2, VolumeX, X } from 'lucide-react';
 import type { OgItem } from '../../types/OgItem';
-import { extractPageText, findInPdf, loadPdf, renderPage, type LoadedPdf } from '../../services/pdfDocument';
+import { extractPageText, findInPdf, loadPdf, type LoadedPdf } from '../../services/pdfDocument';
+import { ReaderCanvasPage, ReaderTextPage } from './ReaderPage';
+import {
+  canPanHorizontally,
+  clampPage,
+  fitScaleFor,
+  isEdgeTurn,
+  isTurnCommitted,
+  pageTurnStyle,
+  type ReaderTurn,
+} from './readerInteraction';
 import {
   buildCitation,
   citationSourceFrom,
@@ -10,7 +20,15 @@ import {
   type CitationStyle,
 } from '../../services/citations';
 import type { ReadingMark } from './readingMarks';
-import { READER_THEME_ORDER, READER_THEMES, loadReaderTheme, saveReaderTheme, type ReaderThemeId } from './readerThemes';
+import {
+  READER_THEME_ORDER,
+  READER_THEMES,
+  READER_TYPEFACES,
+  READER_TYPEFACE_ORDER,
+  loadReaderPreferences,
+  saveReaderPreferences,
+  type ReaderPreferences,
+} from './readerThemes';
 
 interface DocumentReaderProps {
   item: OgItem;
@@ -24,6 +42,15 @@ interface DocumentReaderProps {
 
 type ReaderStatus = 'loading' | 'ready' | 'error';
 
+interface ReaderDrag {
+  startX: number;
+  startY: number;
+  startScrollLeft: number;
+  axis: 'x' | 'y' | null;
+  mode: 'turn' | 'pan' | null;
+  pointerId: number;
+}
+
 export function DocumentReader({
   item,
   bytes,
@@ -35,8 +62,11 @@ export function DocumentReader({
 }: DocumentReaderProps) {
   const [pdf, setPdf] = useState<LoadedPdf | null>(null);
   const [page, setPage] = useState(initialPage);
+  const [preferences, setPreferences] = useState<ReaderPreferences>(loadReaderPreferences);
   const [zoom, setZoom] = useState(1);
   const [fitScale, setFitScale] = useState(1);
+  const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
+  const [pageSize, setPageSize] = useState({ width: 0, height: 0 });
   const [status, setStatus] = useState<ReaderStatus>('loading');
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
@@ -52,18 +82,78 @@ export function DocumentReader({
   const [citeOpen, setCiteOpen] = useState(false);
   const [citeStyle, setCiteStyle] = useState<CitationStyle>('abnt');
   const [speaking, setSpeaking] = useState(false);
-  const [themeId, setThemeId] = useState<ReaderThemeId>(() => loadReaderTheme());
   const [themeOpen, setThemeOpen] = useState(false);
   const [chromeVisible, setChromeVisible] = useState(true);
-  const [dragDx, setDragDx] = useState(0);
-  const [flipOffset, setFlipOffset] = useState(0);
-  const dragRef = useRef<{ startX: number; startY: number; axis: 'x' | 'y' | null } | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [turn, setTurn] = useState<ReaderTurn | null>(null);
+  const dragRef = useRef<ReaderDrag | null>(null);
+  const turnTimer = useRef<number | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const pageRef = useRef(initialPage);
   const marksRef = useRef(initialMarks);
   const citationsRef = useRef(initialCitations);
   const onProgressRef = useRef(onProgress);
+
+  const theme = READER_THEMES[preferences.themeId];
+  const effectiveScale = Math.min(6, Math.max(0.12, fitScale * zoom));
+
+  const updatePreferences = (patch: Partial<ReaderPreferences>) => {
+    setPreferences((current) => {
+      const next = { ...current, ...patch };
+      saveReaderPreferences(next);
+      return next;
+    });
+  };
+
+  const clearTurnTimer = () => {
+    if (turnTimer.current === null) return;
+    window.clearTimeout(turnTimer.current);
+    turnTimer.current = null;
+  };
+
+  const turnWidth = () => {
+    if (preferences.viewMode === 'page') {
+      return pageSize.width || viewportSize.width || 320;
+    }
+    return Math.min(viewportSize.width || 360, 720);
+  };
+
+  /** Animate to the turning point, then swap the underlying PDF page. */
+  const settleTurn = (target: number, direction: 1 | -1) => {
+    clearTurnTimer();
+    const width = turnWidth();
+    setTurn({
+      direction,
+      dx: direction === 1 ? -width * 0.98 : width * 0.98,
+      dragging: false,
+      target,
+    });
+    turnTimer.current = window.setTimeout(() => {
+      setPage(target);
+      setTurn(null);
+      turnTimer.current = null;
+    }, 390);
+  };
+
+  const goToPage = (target: number, direction?: 1 | -1) => {
+    if (!pdf || dragRef.current?.mode === 'turn') return;
+    const clamped = clampPage(target, pdf.numPages);
+    if (clamped === pageRef.current) return;
+    settleTurn(clamped, direction ?? (clamped > pageRef.current ? 1 : -1));
+  };
+
+  /** Search and mark jumps should not perform a theatrical turn. */
+  const jumpToPage = (target: number) => {
+    if (!pdf) return;
+    clearTurnTimer();
+    setTurn(null);
+    setPage(clampPage(target, pdf.numPages));
+  };
+
+  const close = () => onClose(pageRef.current, marksRef.current, citationsRef.current);
+  useBackClose(close);
+  useBackClose(() => setThemeOpen(false), themeOpen);
+  useBackClose(() => setCiteOpen(false), citeOpen);
+  useBackClose(() => setMarksOpen(false), marksOpen);
 
   useEffect(() => {
     pageRef.current = page;
@@ -90,6 +180,8 @@ export function DocumentReader({
   }, [pdf, page, marks, citations]);
 
   useEffect(() => () => {
+    clearTurnTimer();
+    window.speechSynthesis?.cancel();
     onProgressRef.current?.(pageRef.current, marksRef.current, citationsRef.current);
   }, []);
 
@@ -118,79 +210,68 @@ export function DocumentReader({
     };
   }, [bytes, initialPage]);
 
-  // Fit the page width to the reader, so phone text is readable without
-  // horizontal panning. Zoom is a multiplier on top of that fit scale.
   useEffect(() => {
-    if (!pdf || !containerRef.current) return;
+    const box = containerRef.current;
+    if (!box) return undefined;
+    const measure = () => setViewportSize({ width: box.clientWidth, height: box.clientHeight });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [status]);
+
+  // Page fit is the default. Width fit remains available for people who read
+  // a wide page by scrolling vertically through it.
+  useEffect(() => {
+    if (!pdf || !viewportSize.width || !viewportSize.height) return;
     let cancelled = false;
     const measure = async () => {
-      const pageProxy = await pdf.doc.getPage(pageRef.current);
-      const base = pageProxy.getViewport({ scale: 1 });
-      const width = containerRef.current?.clientWidth ?? 0;
-      if (cancelled || !width || !base.width) return;
-      setFitScale(Math.min(4, Math.max(0.2, (width - 24) / base.width)));
-    };
-    void measure();
-    const observer = new ResizeObserver(() => void measure());
-    observer.observe(containerRef.current);
-    return () => {
-      cancelled = true;
-      observer.disconnect();
-    };
-  }, [pdf, page]);
-
-  const effectiveScale = Math.min(6, Math.max(0.2, fitScale * zoom));
-
-  useEffect(() => {
-    if (!pdf || status !== 'ready' || !canvasRef.current) return;
-    let cancelled = false;
-    let handle: { cancel: () => void } | null = null;
-    const run = async () => {
       try {
-        const render = await renderPage(pdf, page, canvasRef.current as HTMLCanvasElement, effectiveScale);
-        if (cancelled) {
-          render.cancel();
-          return;
-        }
-        handle = render;
-        await render.done;
-      } catch (cause) {
-        if (cancelled || (cause instanceof Error && cause.name === 'RenderingCancelledException')) return;
-        setError(cause instanceof Error ? cause.message : 'The page could not be rendered.');
-        setStatus('error');
+        const proxy = await pdf.doc.getPage(pageRef.current);
+        const base = proxy.getViewport({ scale: 1 });
+        const inset = theme.layout === 'scroll' ? 56 : 24;
+        const width = Math.max(120, viewportSize.width - inset);
+        const height = Math.max(120, viewportSize.height - 24);
+        if (!cancelled) setFitScale(fitScaleFor(base.width, base.height, width, height, preferences.fitMode));
+      } catch {
+        /* a failed measurement keeps the last known fit */
       }
     };
-    void run();
+    void measure();
     return () => {
       cancelled = true;
-      handle?.cancel();
     };
-  }, [pdf, page, effectiveScale, status]);
+  }, [pdf, page, viewportSize.width, viewportSize.height, preferences.fitMode, theme.layout]);
 
-  const close = () => onClose(pageRef.current, marksRef.current, citationsRef.current);
-  useBackClose(close);
-  useBackClose(() => setThemeOpen(false), themeOpen);
-
-  const theme = READER_THEMES[themeId];
-
-  /** Turn a page with a short slide so the sheet reads as a page, not a reload. */
-  const goToPage = (target: number, direction: 1 | -1) => {
+  useEffect(() => {
     if (!pdf) return;
-    const clamped = Math.min(pdf.numPages, Math.max(1, target));
-    if (clamped === page) return;
-    setFlipOffset(direction === 1 ? 48 : -48);
-    setPage(clamped);
-    window.requestAnimationFrame(() => setFlipOffset(0));
-  };
+    let cancelled = false;
+    pdf.doc
+      .getPage(page)
+      .then((proxy) => {
+        const viewport = proxy.getViewport({ scale: effectiveScale });
+        if (!cancelled) setPageSize({ width: viewport.width, height: viewport.height });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [pdf, page, effectiveScale]);
+
+  useEffect(() => {
+    setZoom(1);
+    clearTurnTimer();
+    setTurn(null);
+  }, [preferences.fitMode, preferences.viewMode, item.id]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') close();
-      if (!pdf || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (!pdf || turn || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       const target = event.target;
       if (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select, [role="textbox"]'))) return;
-      if (event.key === 'ArrowRight' || event.key === 'PageDown') void goToPage(pageRef.current + 1, 1);
-      if (event.key === 'ArrowLeft' || event.key === 'PageUp') void goToPage(pageRef.current - 1, -1);
+      if (event.key === 'ArrowRight' || event.key === 'PageDown') goToPage(pageRef.current + 1, 1);
+      if (event.key === 'ArrowLeft' || event.key === 'PageUp') goToPage(pageRef.current - 1, -1);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -214,7 +295,7 @@ export function DocumentReader({
       if (request !== searchRequest.current) return;
       if (found) {
         lastSearch.current = { query: needle, direction, page: found };
-        setPage(found);
+        jumpToPage(found);
         setSearchMessage(`Match on page ${found} of ${pdf.numPages}.`);
       } else {
         setSearchMessage(`No matches for “${needle}”.`);
@@ -265,10 +346,143 @@ export function DocumentReader({
       .catch(() => undefined);
   };
 
+  const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!pdf || turn?.dragging) return;
+    dragRef.current = {
+      startX: event.clientX,
+      startY: event.clientY,
+      startScrollLeft: event.currentTarget.scrollLeft,
+      axis: null,
+      mode: null,
+      pointerId: event.pointerId,
+    };
+  };
+
+  const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag || !pdf) return;
+    const dx = event.clientX - drag.startX;
+    const dy = event.clientY - drag.startY;
+    if (!drag.axis) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      drag.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+      if (drag.axis === 'x') event.currentTarget.setPointerCapture(drag.pointerId);
+    }
+    if (drag.axis !== 'x') return;
+
+    const box = event.currentTarget;
+    const rect = box.getBoundingClientRect();
+    const ratio = (drag.startX - rect.left) / Math.max(1, rect.width);
+    const maxScroll = box.scrollWidth - box.clientWidth;
+    if (!isEdgeTurn(ratio) && canPanHorizontally(drag.startScrollLeft, maxScroll, dx)) {
+      drag.mode = 'pan';
+      box.scrollLeft = drag.startScrollLeft - dx;
+      return;
+    }
+
+    drag.mode = 'turn';
+    const direction: 1 | -1 = dx < 0 ? 1 : -1;
+    const target = clampPage(pageRef.current + direction, pdf.numPages);
+    if (target === pageRef.current) {
+      setTurn(null);
+      return;
+    }
+    const width = turnWidth();
+    setTurn({
+      direction,
+      dx: Math.max(-width * 0.98, Math.min(width * 0.98, dx)),
+      dragging: true,
+      target,
+    });
+  };
+
+  const onPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    dragRef.current = null;
+    if (!drag) return;
+
+    if (drag.mode === 'turn' && turn?.dragging) {
+      const dx = event.clientX - drag.startX;
+      if (isTurnCommitted(dx, turnWidth())) {
+        settleTurn(turn.target, turn.direction);
+      } else {
+        clearTurnTimer();
+        setTurn({ ...turn, dx: 0, dragging: false });
+        turnTimer.current = window.setTimeout(() => {
+          setTurn(null);
+          turnTimer.current = null;
+        }, 260);
+      }
+      return;
+    }
+    if (drag.axis !== null) return;
+
+    // A tap on the outer thirds turns the page; the middle hides the chrome.
+    const rect = event.currentTarget.getBoundingClientRect();
+    const ratio = (event.clientX - rect.left) / Math.max(1, rect.width);
+    if (ratio < 0.3) goToPage(pageRef.current - 1, -1);
+    else if (ratio > 0.7) goToPage(pageRef.current + 1, 1);
+    else setChromeVisible((visible) => !visible);
+  };
+
+  const onPointerCancel = () => {
+    dragRef.current = null;
+    if (!turn?.dragging) return;
+    clearTurnTimer();
+    setTurn({ ...turn, dx: 0, dragging: false });
+    turnTimer.current = window.setTimeout(() => {
+      setTurn(null);
+      turnTimer.current = null;
+    }, 220);
+  };
+
+  const turnStyle = turn ? pageTurnStyle(turn, turnWidth()) : null;
+  const underlayPage = turn ? clampPage(turn.target, pdf?.numPages ?? 1) : null;
+  const surfaceStyle = preferences.viewMode === 'page'
+    ? {
+        width: pageSize.width || Math.max(240, viewportSize.width - 24),
+        height: pageSize.height || Math.max(320, viewportSize.height - 24),
+      }
+    : {
+        width: Math.min(viewportSize.width || 360, 720),
+        minHeight: Math.max(280, viewportSize.height - 24),
+      };
+
+  const renderPageSurface = (pageNumber: number, className: string) =>
+    preferences.viewMode === 'page' ? (
+      <ReaderCanvasPage
+        pdf={pdf as LoadedPdf}
+        pageNumber={pageNumber}
+        scale={effectiveScale}
+        theme={theme}
+        label={`Page ${pageNumber}`}
+        className={className}
+      />
+    ) : (
+      <ReaderTextPage
+        pdf={pdf as LoadedPdf}
+        pageNumber={pageNumber}
+        theme={theme}
+        preferences={preferences}
+        label={`Reading page ${pageNumber}`}
+        className={className}
+      />
+    );
+
+  const fitLabel = zoom !== 1
+    ? `${Math.round(zoom * 100)}%`
+    : preferences.fitMode === 'page' ? 'Page fit' : 'Width fit';
+
   return (
-    <div className="fixed inset-0 z-50 flex flex-col pt-[var(--safe-area-top)] pb-[var(--safe-area-bottom)] pl-[var(--safe-area-left)] pr-[var(--safe-area-right)] bg-[var(--bg)]">
-      <header className={`flex-none items-center gap-2 border-b border-[var(--border)] px-3 ${chromeVisible ? 'flex h-14' : 'hidden'}`}>
-        <h1 className="min-w-0 flex-1 truncate text-sm font-semibold">{item.title || 'Document'}</h1>
+    <div
+      className="fixed inset-0 z-50 flex flex-col pt-[var(--safe-area-top)] pb-[var(--safe-area-bottom)] pl-[var(--safe-area-left)] pr-[var(--safe-area-right)]"
+      style={{ background: theme.backdrop, color: theme.ink }}
+    >
+      <header
+        className={`flex-none items-center gap-1.5 border-b px-2 ${chromeVisible ? 'flex h-14' : 'hidden'}`}
+        style={{ background: theme.backdrop, borderColor: 'rgba(127, 112, 84, 0.28)' }}
+      >
+        <h1 className="hidden min-w-0 flex-1 truncate text-sm font-semibold sm:block">{item.title || 'Document'}</h1>
         <button
           type="button"
           onClick={() => setSearchOpen((open) => !open)}
@@ -279,7 +493,7 @@ export function DocumentReader({
           <Search size={15} />
         </button>
         <label className={`items-center gap-1 ${searchOpen ? 'flex' : 'hidden'} sm:flex`}>
-          <Search size={14} className="text-[var(--muted)]" />
+          <Search size={14} className="opacity-60" />
           <input
             value={query}
             onChange={(event) => {
@@ -296,7 +510,7 @@ export function DocumentReader({
             }}
             placeholder="Find in document"
             aria-label="Find in document"
-            className="w-32 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-2 py-1.5 text-xs outline-none focus:border-[var(--accent)] sm:w-44"
+            className="w-28 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-2 py-1.5 text-xs outline-none focus:border-[var(--accent)] sm:w-40"
           />
         </label>
         <button
@@ -323,9 +537,12 @@ export function DocumentReader({
           type="button"
           onClick={() => setMarksOpen((open) => !open)}
           aria-pressed={marksOpen}
-          className={`min-h-11 rounded-lg border px-3 text-xs ${marksOpen ? 'border-[var(--accent)] text-[var(--accent-ink)]' : 'border-[var(--border)] hover:bg-[var(--hover)]'}`}
+          aria-label={`Marks (${marks.length})`}
+          title={`Marks (${marks.length})`}
+          className={`flex h-11 w-11 flex-none items-center justify-center rounded-lg border sm:w-auto sm:gap-1 sm:px-3 sm:text-xs ${marksOpen ? 'border-[var(--accent)] text-[var(--accent-ink)]' : 'border-[var(--border)] hover:bg-[var(--hover)]'}`}
         >
-          Marks ({marks.length})
+          <Bookmark size={15} aria-hidden="true" />
+          <span className="hidden sm:inline">Marks ({marks.length})</span>
         </button>
         <button
           type="button"
@@ -341,16 +558,22 @@ export function DocumentReader({
           type="button"
           onClick={() => setCiteOpen((open) => !open)}
           aria-pressed={citeOpen}
-          className={`min-h-11 rounded-lg border px-3 text-xs ${citeOpen ? 'border-[var(--accent)] text-[var(--accent-ink)]' : 'border-[var(--border)] hover:bg-[var(--hover)]'}`}
+          aria-label="Cite"
+          title="Cite this page"
+          className={`flex h-11 w-11 flex-none items-center justify-center rounded-lg border sm:w-auto sm:gap-1 sm:px-3 sm:text-xs ${citeOpen ? 'border-[var(--accent)] text-[var(--accent-ink)]' : 'border-[var(--border)] hover:bg-[var(--hover)]'}`}
         >
-          Cite
+          <Quote size={15} aria-hidden="true" />
+          <span className="hidden sm:inline">Cite</span>
         </button>
         <button
           type="button"
           onClick={() => void copyQuote()}
-          className="min-h-11 rounded-lg border border-[var(--border)] px-3 text-xs hover:bg-[var(--hover)]"
+          aria-label="Copy quote"
+          title="Copy quote"
+          className="flex h-11 w-11 flex-none items-center justify-center rounded-lg border border-[var(--border)] hover:bg-[var(--hover)] sm:w-auto sm:gap-1 sm:px-3 sm:text-xs"
         >
-          Copy quote
+          <Copy size={15} aria-hidden="true" />
+          <span className="hidden sm:inline">Copy quote</span>
         </button>
         <button
           type="button"
@@ -365,20 +588,31 @@ export function DocumentReader({
           type="button"
           onClick={close}
           aria-label="Close reader"
-          className="flex h-11 w-11 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--hover)]"
+          className="flex h-11 w-11 items-center justify-center rounded-lg opacity-70 hover:bg-[var(--hover)] hover:opacity-100"
         >
           <X size={18} />
         </button>
       </header>
 
       {searchMessage && (
-        <p role="status" aria-live="polite" className="flex-none border-b border-[var(--border)] px-4 py-2 text-xs text-[var(--muted)]">
+        <p
+          role="status"
+          aria-live="polite"
+          className="flex-none border-b px-4 py-2 text-xs opacity-75"
+          style={{ borderColor: 'rgba(127, 112, 84, 0.28)' }}
+        >
           {searchMessage}
         </p>
       )}
       <div className="flex min-h-0 flex-1">
         {citeOpen && (
-          <aside className="flex w-72 flex-none flex-col border-r border-[var(--border)] p-3">
+          <aside className="fixed inset-x-0 bottom-0 z-40 flex max-h-[62dvh] flex-col overflow-y-auto border-t border-[var(--border)] bg-[var(--surface)] p-4 pb-[calc(1rem+var(--safe-area-bottom))] text-[var(--text)] shadow-xl sm:static sm:z-auto sm:w-72 sm:max-h-none sm:border-r sm:border-t-0 sm:bg-transparent sm:p-3 sm:shadow-none">
+            <div className="mb-2 flex items-center justify-between sm:hidden">
+              <h2 className="text-sm font-semibold">Citation</h2>
+              <button type="button" aria-label="Close citations" onClick={() => setCiteOpen(false)} className="grid size-9 place-items-center rounded-lg text-[var(--muted)]">
+                <X size={16} />
+              </button>
+            </div>
             <div className="flex gap-1">
               {(['abnt', 'apa', 'mla'] as const).map((style) => (
                 <button
@@ -415,7 +649,13 @@ export function DocumentReader({
           </aside>
         )}
         {marksOpen && (
-          <aside className="flex w-64 flex-none flex-col border-r border-[var(--border)] p-3">
+          <aside className="fixed inset-x-0 bottom-0 z-40 flex max-h-[62dvh] flex-col overflow-y-auto border-t border-[var(--border)] bg-[var(--surface)] p-4 pb-[calc(1rem+var(--safe-area-bottom))] text-[var(--text)] shadow-xl sm:static sm:z-auto sm:w-64 sm:max-h-none sm:border-r sm:border-t-0 sm:bg-transparent sm:p-3 sm:shadow-none">
+            <div className="mb-2 flex items-center justify-between sm:hidden">
+              <h2 className="text-sm font-semibold">Page marks</h2>
+              <button type="button" aria-label="Close marks" onClick={() => setMarksOpen(false)} className="grid size-9 place-items-center rounded-lg text-[var(--muted)]">
+                <X size={16} />
+              </button>
+            </div>
             <div className="flex gap-2">
               <input
                 value={markDraft}
@@ -442,7 +682,7 @@ export function DocumentReader({
                 <li key={`${mark.createdAt}-${index}`} className="rounded-lg border border-[var(--border)] p-2">
                   <p className="line-clamp-3 text-xs">{mark.text}</p>
                   <div className="mt-2 flex items-center justify-between text-[11px] text-[var(--muted)]">
-                    <button type="button" onClick={() => setPage(mark.page)} className="hover:text-[var(--accent-ink)]">
+                    <button type="button" onClick={() => jumpToPage(mark.page)} className="hover:text-[var(--accent-ink)]">
                       Page {mark.page}
                     </button>
                     <button
@@ -461,87 +701,52 @@ export function DocumentReader({
         )}
         <div
           ref={containerRef}
-          className="relative flex flex-1 touch-pan-y items-start justify-center overflow-auto p-3"
+          className="relative flex min-h-0 flex-1 touch-pan-y items-start justify-center overflow-auto overscroll-x-contain p-3"
           style={{ background: theme.backdrop, perspective: '1600px' }}
-          onPointerDown={(event) => {
-            if (zoom !== 1) return;
-            dragRef.current = { startX: event.clientX, startY: event.clientY, axis: null };
-          }}
-          onPointerMove={(event) => {
-            const drag = dragRef.current;
-            if (!drag) return;
-            const dx = event.clientX - drag.startX;
-            const dy = event.clientY - drag.startY;
-            if (!drag.axis) {
-              if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
-              drag.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
-            }
-            if (drag.axis !== 'x') return;
-            setDragDx(Math.max(-160, Math.min(160, dx)));
-          }}
-          onPointerUp={(event) => {
-            const drag = dragRef.current;
-            dragRef.current = null;
-            const dx = dragDx;
-            setDragDx(0);
-            if (!drag || zoom !== 1) return;
-            if (Math.abs(dx) > 56) {
-              const forward = dx < 0;
-              goToPage(page + (forward ? 1 : -1), forward ? 1 : -1);
-              return;
-            }
-            if (Math.abs(dx) > 8) return;
-            // Tap the outer thirds to turn pages, the middle to clear the chrome.
-            const rect = event.currentTarget.getBoundingClientRect();
-            const ratio = (event.clientX - rect.left) / rect.width;
-            if (ratio < 0.3) goToPage(page - 1, -1);
-            else if (ratio > 0.7) goToPage(page + 1, 1);
-            else setChromeVisible((visible) => !visible);
-          }}
-          onPointerCancel={() => {
-            dragRef.current = null;
-            setDragDx(0);
-          }}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerCancel}
         >
-          {status === 'loading' && <p className="text-sm text-[var(--muted)]">Rendering…</p>}
-          {status === 'error' && <p className="max-w-sm text-center text-sm text-[var(--danger)]">{error}</p>}
-          {status === 'ready' && (
-            <div
-              className="relative inline-block shrink-0"
-              style={{
-                transform: `translateX(${dragDx + flipOffset}px) rotateY(${dragDx / 45}deg)`,
-                transformOrigin: dragDx < 0 ? 'right center' : 'left center',
-                transition: dragRef.current ? 'none' : 'transform 320ms cubic-bezier(0.22, 0.61, 0.36, 1)',
-                boxShadow: theme.shadow,
-              }}
-            >
-              <canvas ref={canvasRef} className="block rounded" style={{ filter: theme.filter }} aria-label={`Page ${page}`} />
-              {theme.texture && (
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 rounded"
-                  style={{ backgroundImage: theme.texture, mixBlendMode: 'multiply' }}
-                />
-              )}
-              {/* Spine shading on the leading edge, so a page reads as a sheet. */}
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-y-0 left-0 w-5 rounded-l"
-                style={{ background: 'linear-gradient(90deg, rgba(0,0,0,0.18), transparent)' }}
-              />
+          {status === 'loading' && <p className="mx-auto mt-24 text-sm opacity-70">Rendering…</p>}
+          {status === 'error' && <p className="mx-auto mt-24 max-w-sm text-center text-sm text-[var(--danger)]">{error}</p>}
+          {status === 'ready' && pdf && (
+            <div className="relative shrink-0" style={{ ...surfaceStyle, perspective: '1600px' }}>
+              {turn && underlayPage && underlayPage !== page
+                ? renderPageSurface(underlayPage, 'absolute inset-0') : null}
+              <div
+                className="absolute inset-0"
+                data-reader-turn={turn ? 'true' : undefined}
+                style={{
+                  transformStyle: 'preserve-3d',
+                  transform: turnStyle?.transform,
+                  transformOrigin: turnStyle?.transformOrigin,
+                  transition: turnStyle?.transition,
+                  filter: turnStyle ? `brightness(${turnStyle.brightness.toFixed(3)})` : undefined,
+                  willChange: turn?.dragging ? 'transform' : undefined,
+                }}
+              >
+                {renderPageSurface(page, 'h-full w-full')}
+                {turnStyle ? (
+                  <span aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ background: turnStyle.fold }} />
+                ) : null}
+              </div>
             </div>
           )}
         </div>
       </div>
 
-      <div className="h-0.5 flex-none bg-[var(--border)]" aria-hidden="true">
+      <div className="h-0.5 flex-none" style={{ background: 'rgba(127, 112, 84, 0.28)' }} aria-hidden="true">
         <div
-          className="h-full bg-[var(--accent-ink)] transition-[width] duration-300"
-          style={{ width: `${pdf ? Math.min(100, (page / pdf.numPages) * 100) : 0}%` }}
+          className="h-full transition-[width] duration-300"
+          style={{ width: `${pdf ? Math.min(100, (page / pdf.numPages) * 100) : 0}%`, background: theme.ink }}
         />
       </div>
-      <footer className={`flex-none items-center justify-between border-t border-[var(--border)] px-3 ${chromeVisible ? 'flex h-14' : 'hidden'}`}>
-        <div className="flex items-center gap-1">
+      <footer
+        className={`flex-none items-center justify-between border-t px-2 ${chromeVisible ? 'flex h-14' : 'hidden'}`}
+        style={{ background: theme.backdrop, borderColor: 'rgba(127, 112, 84, 0.28)' }}
+      >
+        <div className="flex items-center gap-0.5">
           <button
             type="button"
             aria-label="Previous page"
@@ -551,7 +756,7 @@ export function DocumentReader({
           >
             <ChevronLeft size={18} />
           </button>
-          <span className="min-w-16 text-center text-xs tabular-nums text-[var(--muted)]">
+          <span className="min-w-14 text-center text-xs tabular-nums opacity-70">
             {pdf ? `${page} / ${pdf.numPages}` : '—'}
           </span>
           <button
@@ -564,7 +769,17 @@ export function DocumentReader({
             <ChevronRight size={18} />
           </button>
         </div>
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-0.5">
+          <button
+            type="button"
+            aria-label={preferences.viewMode === 'page' ? 'Switch to reading view' : 'Switch to page view'}
+            aria-pressed={preferences.viewMode === 'reading'}
+            title={preferences.viewMode === 'page' ? 'Reflow text for reading' : 'Show the original page'}
+            onClick={() => updatePreferences({ viewMode: preferences.viewMode === 'page' ? 'reading' : 'page' })}
+            className="flex h-11 w-11 items-center justify-center rounded-lg hover:bg-[var(--hover)]"
+          >
+            <BookOpen size={16} />
+          </button>
           <button
             type="button"
             aria-label="Zoom out"
@@ -575,11 +790,20 @@ export function DocumentReader({
           </button>
           <button
             type="button"
-            onClick={() => setZoom(1)}
-            aria-label="Fit page to screen width"
-            className="min-h-11 min-w-14 rounded-lg px-1 text-center text-xs tabular-nums text-[var(--muted)] hover:bg-[var(--hover)]"
+            onClick={() => {
+              if (zoom !== 1) {
+                setZoom(1);
+                return;
+              }
+              updatePreferences({ fitMode: preferences.fitMode === 'page' ? 'width' : 'page' });
+            }}
+            aria-label={zoom === 1
+              ? `Currently ${preferences.fitMode} fit. Switch fit mode.`
+              : 'Reset zoom to fit'}
+            title="Tap to switch between full-page and width fit"
+            className="min-h-11 min-w-[4.5rem] rounded-lg px-1 text-center text-xs tabular-nums opacity-70 hover:bg-[var(--hover)]"
           >
-            {zoom === 1 ? 'Fit' : `${Math.round(zoom * 100)}%`}
+            {fitLabel}
           </button>
           <button
             type="button"
@@ -599,7 +823,7 @@ export function DocumentReader({
             aria-modal="true"
             aria-label="Page style"
             onClick={(event) => event.stopPropagation()}
-            className="absolute inset-x-3 bottom-3 mx-auto max-w-md rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 pb-[calc(var(--safe-area-bottom)+16px)] shadow-xl"
+            className="absolute inset-x-3 bottom-3 mx-auto max-w-lg rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 pb-[calc(var(--safe-area-bottom)+16px)] text-[var(--text)] shadow-xl"
           >
             <div className="mb-3 flex items-center justify-between">
               <h2 className="text-base font-semibold">Page style</h2>
@@ -607,33 +831,99 @@ export function DocumentReader({
                 <X size={16} />
               </button>
             </div>
-            <div className="grid grid-cols-3 gap-2">
+
+            <div className="grid grid-cols-2 gap-2">
+              <div className="flex rounded-xl border border-[var(--border)] p-1">
+                {(['page', 'reading'] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-pressed={preferences.viewMode === mode}
+                    onClick={() => updatePreferences({ viewMode: mode })}
+                    className={`flex-1 rounded-lg px-2 py-1.5 text-xs font-medium capitalize ${preferences.viewMode === mode ? 'bg-[var(--accent-soft)] text-[var(--accent-ink)]' : 'text-[var(--muted)]'}`}
+                  >
+                    {mode === 'page' ? 'Original page' : 'Reading view'}
+                  </button>
+                ))}
+              </div>
+              <div className="flex rounded-xl border border-[var(--border)] p-1">
+                {READER_TYPEFACE_ORDER.map((face) => (
+                  <button
+                    key={face}
+                    type="button"
+                    aria-pressed={preferences.typeface === face}
+                    title={READER_TYPEFACES[face].label}
+                    onClick={() => updatePreferences({ typeface: face })}
+                    className={`flex-1 rounded-lg px-1 py-1.5 text-[11px] font-medium capitalize ${preferences.typeface === face ? 'bg-[var(--accent-soft)] text-[var(--accent-ink)]' : 'text-[var(--muted)]'}`}
+                  >
+                    {face}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="mt-3 grid grid-cols-2 gap-4 text-xs">
+              <label className="block">
+                <span className="mb-1 flex items-center justify-between text-[var(--muted)]">
+                  <span>Text size</span>
+                  <span>{preferences.fontSize}px</span>
+                </span>
+                <input
+                  type="range"
+                  min={14}
+                  max={30}
+                  value={preferences.fontSize}
+                  onChange={(event) => updatePreferences({ fontSize: Number(event.target.value) })}
+                  className="w-full accent-[var(--accent)]"
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1 flex items-center justify-between text-[var(--muted)]">
+                  <span>Line space</span>
+                  <span>{preferences.lineHeight.toFixed(2)}</span>
+                </span>
+                <input
+                  type="range"
+                  min={1.35}
+                  max={2.1}
+                  step={0.05}
+                  value={preferences.lineHeight}
+                  onChange={(event) => updatePreferences({ lineHeight: Number(event.target.value) })}
+                  className="w-full accent-[var(--accent)]"
+                />
+              </label>
+            </div>
+
+            <div className="mt-4 grid grid-cols-4 gap-2">
               {READER_THEME_ORDER.map((id) => {
                 const option = READER_THEMES[id];
                 return (
                   <button
                     key={id}
                     type="button"
-                    aria-pressed={themeId === id}
-                    onClick={() => {
-                      setThemeId(id);
-                      saveReaderTheme(id);
-                    }}
-                    className={`rounded-xl border p-1.5 text-left transition-colors ${themeId === id ? 'border-[var(--accent-ink)]' : 'border-[var(--border)] hover:bg-[var(--hover)]'}`}
+                    aria-pressed={preferences.themeId === id}
+                    title={option.hint}
+                    onClick={() => updatePreferences({ themeId: id })}
+                    className={`rounded-xl border p-1 text-left transition-colors ${preferences.themeId === id ? 'border-[var(--accent-ink)]' : 'border-[var(--border)] hover:bg-[var(--hover)]'}`}
                   >
-                    <span className="relative block h-20 overflow-hidden rounded-lg" style={{ background: option.backdrop }}>
-                      <span className="absolute inset-x-2 inset-y-2 block rounded" style={{ background: '#fdfbf4', filter: option.filter, boxShadow: option.shadow }} />
+                    <span className="relative block h-14 overflow-hidden rounded-lg" style={{ background: option.backdrop }}>
+                      <span
+                        className="absolute inset-x-2 inset-y-2 block rounded"
+                        style={{ background: option.surface, filter: option.filter, boxShadow: option.shadow }}
+                      />
                       {option.texture && (
-                        <span aria-hidden="true" className="absolute inset-0" style={{ backgroundImage: option.texture, mixBlendMode: 'multiply' }} />
+                        <span aria-hidden="true" className="absolute inset-x-2 inset-y-2" style={{ backgroundImage: option.texture, mixBlendMode: 'multiply' }} />
                       )}
                     </span>
-                    <span className="mt-1.5 block truncate text-xs font-medium">{option.label}</span>
+                    <span className="mt-1 block truncate text-[11px] font-medium">{option.label}</span>
                   </button>
                 );
               })}
             </div>
+
             <p className="mt-3 text-xs leading-relaxed text-[var(--muted)]">
-              Swipe sideways, or tap the left or right third of the page, to turn it. Tap the middle to hide the controls. The style only changes how the page is shown — the document itself is untouched.
+              Swipe or tap the page edges to turn, even after zooming. A zoomed page pans until its edge, then turns.
+              Tap the middle to hide the controls. Scroll, Ancient and text sizing come alive in Reading view.
             </p>
           </section>
         </div>

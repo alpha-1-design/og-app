@@ -78,6 +78,20 @@ describe('usePlayerStore queue navigation', () => {
     expect(state.queue.map((entry) => entry.id)).toEqual(['a', 'b', 'c']);
   });
 
+  it('does not resurrect the mini player from a late pause event after close', () => {
+    usePlayerStore.getState().close();
+    expect(usePlayerStore.getState().current).toBeNull();
+
+    usePlayerStore.getState().syncState('paused', entries[0].uri);
+    expect(usePlayerStore.getState().current).toBeNull();
+  });
+
+  it('still adopts a track when an external player starts playing', () => {
+    usePlayerStore.setState({ current: null });
+    usePlayerStore.getState().syncState('playing', entries[1].uri);
+    expect(usePlayerStore.getState().current?.id).toBe('b');
+  });
+
   it('backfills a missing track duration from playback, in seconds', async () => {
     usePlayerStore.setState({ current: { ...entries[0], id: 'backfill-a' } });
     libraryItems.current = [{ id: 'backfill-a', metadata: {} }];

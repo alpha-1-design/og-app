@@ -43,6 +43,9 @@ SEED_JS = """async () => {
     mk('e2e-video-1','video','OG Motion Sample','og-motion.mp4','video/mp4',{
       day:4, metadata:{duration:12, year:2026, artwork:url('og-motion-poster.jpg')},
     }),
+    mk('e2e-reader-1','document','Reader Fixture','reader-sample.pdf','application/pdf',{
+      day:5, metadata:{},
+    }),
   ];
   const q = indexedDB.open('og');
   const db = await new Promise((res, rej) => { q.onsuccess=()=>res(q.result); q.onerror=()=>rej(q.result); });

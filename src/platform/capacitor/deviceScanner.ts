@@ -158,9 +158,26 @@ function stringList(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : [];
 }
 
+const ARCHIVE_EXTENSIONS = /\.(zip|rar|7z|tar|gz|tgz|bz2|xz)$/i;
+
+/** Archive names are indexed as archives even when Android reports a generic MIME. */
+export function isArchiveName(title: string): boolean {
+  return ARCHIVE_EXTENSIONS.test(title);
+}
+
 function classifyUnknownItems(items: OgItem[]): OgItem[] {
   return items.map((item) => {
     if (item.kind !== 'document') return item;
+    if (isArchiveName(item.title)) {
+      return {
+        ...item,
+        kind: 'archive',
+        mime: item.mime && !GENERIC_MIMES.has(item.mime.trim().toLowerCase())
+          ? item.mime
+          : 'application/octet-stream',
+        metadata: { ...item.metadata, kindInferredFromExtension: true },
+      };
+    }
     const inferred = inferGenericMedia(item.title, item.mime);
     if (!inferred) return item;
     const mimeWasGeneric = GENERIC_MIMES.has(item.mime.trim().toLowerCase());

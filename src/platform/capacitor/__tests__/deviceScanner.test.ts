@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { inferGenericMedia, mediaMimeByExtension } from '../deviceScanner';
+import { inferGenericMedia, isArchiveName, mediaMimeByExtension } from '../deviceScanner';
+
+describe('isArchiveName', () => {
+  it('recognises common archive extensions but not ordinary documents', () => {
+    for (const name of ['og-debug-main.zip', 'backup.rar', 'bundle.7z', 'notes.tar.gz']) {
+      expect(isArchiveName(name)).toBe(true);
+    }
+    expect(isArchiveName('report.pdf')).toBe(false);
+    expect(isArchiveName('profile.db')).toBe(false);
+  });
+});
 
 describe('inferGenericMedia', () => {
   it.each(['mkv', 'avi', 'webm', 'm4v', 'wmv', 'flv', 'ts', 'ogv'])('classifies .%s video containers with generic MIME', (extension) => {

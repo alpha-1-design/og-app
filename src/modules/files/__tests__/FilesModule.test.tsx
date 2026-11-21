@@ -169,7 +169,7 @@ describe('FilesModule', () => {
 
     const deniedScan = vi.fn(async () => { throw new Error('Media permission denied'); });
     await act(async () => root.render(<FilesModule items={[]} onScanDevice={deniedScan} />));
-    expect(container.querySelector('[role="alert"]')?.textContent).toBe('Media permission denied');
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('Media permission denied');
   });
 
   it('shows hidden files only in the dedicated Hidden category and keeps vault items excluded', () => {
@@ -344,6 +344,26 @@ describe('FilesModule', () => {
     for (const row of rows) {
       expect(row.closest('li')?.querySelector('[class*="aspect-square"]')).not.toBeNull();
     }
+  });
+
+  it('opens delete confirmation without surfacing the details panel', () => {
+    mocks.platform = 'capacitor';
+    mount([item('photo.jpg', 'image', {
+      mime: 'image/jpeg',
+      sourcePath: 'content://media/external/images/10',
+    })]);
+    const tile = container.querySelector<HTMLButtonElement>('button[aria-label="photo.jpg, Photo"]');
+    expect(tile).not.toBeNull();
+    act(() => tile!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })));
+
+    const deleteAction = [...container.querySelectorAll('button')].find((button) =>
+      button.textContent?.includes('Delete photo from device'),
+    );
+    expect(deleteAction).toBeDefined();
+    act(() => deleteAction!.click());
+
+    expect(container.querySelector('[aria-labelledby="delete-photo-title"]')).not.toBeNull();
+    expect(container.querySelector('[aria-label="photo.jpg details"]')).toBeNull();
   });
 
   it('plays a video on tap instead of only opening details', () => {

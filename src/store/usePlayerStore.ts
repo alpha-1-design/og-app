@@ -394,6 +394,10 @@ export const usePlayerStore = create<PlayerState>()((set, get) => {
         set({ repeat: repeatAction });
         return;
       }
+      // Closing the player pauses the engine asynchronously. That late `pause`
+      // event carries the old URI; without this guard it would resurrect the
+      // mini player from the queue right after it was dismissed.
+      if (!get().current && state !== 'playing') return;
       if (uri && uri !== get().current?.uri) {
         const transitioned = get().queue.find((entry) => entry.uri === uri);
         if (transitioned) set({ current: transitioned, positionMs: 0 });

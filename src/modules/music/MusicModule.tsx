@@ -18,6 +18,7 @@ import { usePlayerStore } from '../../store/usePlayerStore';
 import { AudioBars } from '../../components/player/AudioBars';
 import { TrackQueueActions } from '../../components/player/TrackQueueActions';
 import { artworkForItem } from '../../services/coverArt';
+import { isVoiceNote } from '../../services/voiceNotes';
 import { fallbackPalette, paletteForArtwork, type ArtworkPalette } from '../../services/artworkPalette';
 import { deviceScanner } from '../../platform/capacitor/deviceScanner';
 import { getPlatform } from '../../platform/runtime';
@@ -70,6 +71,7 @@ export function MusicModule({
   onUpdateItem,
 }: MusicModuleProps) {
   const [query, setQuery] = useState('');
+  const [voiceNoteView, setVoiceNoteView] = useState(false);
   const [genre, setGenre] = useState('');
   const [smart, setSmart] = useState<SmartPlaylistId | ''>('');
   const [organizationId, setOrganizationId] = useState('');
@@ -103,7 +105,10 @@ export function MusicModule({
   };
   const { organizations, create: createOrganization, remove: removeOrganization } = useMediaOrganizations(organizationStore);
   const organizationError = useStore(organizationStore, (state) => state.error);
-  const audio = useMemo(() => visibleAudio(items), [items]);
+  const allAudio = useMemo(() => visibleAudio(items), [items]);
+  const voiceNotes = useMemo(() => allAudio.filter(isVoiceNote), [allAudio]);
+  const songs = useMemo(() => allAudio.filter((item) => !isVoiceNote(item)), [allAudio]);
+  const audio = voiceNoteView ? voiceNotes : songs;
   const playingEntry = usePlayerStore((state) => state.current);
   const isPlaying = usePlayerStore((state) => state.isPlaying);
   const shuffle = usePlayerStore((state) => state.shuffle);
@@ -149,12 +154,12 @@ export function MusicModule({
   };
   useEffect(() => {
     if (!initialItemId) return;
-    const item = audio.find((candidate) => candidate.id === initialItemId);
+    const item = allAudio.find((candidate) => candidate.id === initialItemId);
     if (!item) return;
     onSelect?.(item);
     setSelected(item);
     onItemOpened?.();
-  }, [audio, initialItemId, onItemOpened, onSelect]);
+  }, [allAudio, initialItemId, onItemOpened, onSelect]);
   const clearFilters = () => {
     setQuery('');
     setGenre('');
@@ -302,6 +307,22 @@ export function MusicModule({
           </div>
           <div className="-mx-1 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             <div role="group" aria-label="Smart playlists" className="flex w-max gap-2">
+              {voiceNotes.length > 0 && (
+                <button
+                  type="button"
+                  aria-pressed={voiceNoteView}
+                  title="WhatsApp and other chat voice notes are kept out of Songs"
+                  onClick={() => {
+                    setVoiceNoteView((active) => !active);
+                    setSmart('');
+                    setGenre('');
+                    setOrganizationId('');
+                  }}
+                  className={`min-h-11 shrink-0 rounded-full border px-3 text-sm ${voiceNoteView ? 'border-[var(--accent-music)] bg-[var(--accent-music-soft)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)]'}`}
+                >
+                  Voice notes {voiceNotes.length}
+                </button>
+              )}
               {visibleSmartPlaylists.map((playlist) => (
                 <button
                   key={playlist.id}
