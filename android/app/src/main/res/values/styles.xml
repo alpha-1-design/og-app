@@ -18,6 +18,15 @@
 
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
         <item name="android:background">@drawable/splash</item>
+        <item name="windowSplashScreenBackground">#f3f1ea</item>
+    </style>
+
+    <!-- Picked by MainActivity when the saved theme is dark, so the window behind the
+         WebView is never the cream splash. values-night covers the system-drawn
+         starting window, which happens before any app code runs. -->
+    <style name="AppTheme.NoActionBarLaunchNight" parent="Theme.SplashScreen">
+        <item name="android:background">@drawable/splash_night</item>
+        <item name="windowSplashScreenBackground">#121311</item>
     </style>
 
     <!-- The splash theme is not an AppCompat theme, so the native player (an

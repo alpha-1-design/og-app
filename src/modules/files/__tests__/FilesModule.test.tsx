@@ -2,20 +2,30 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { OgItem } from '../../../types/OgItem';
+import type { DocumentFolderScan } from '../../../services/deviceLibrary';
 import { useLibraryStore } from '../../../store/useLibraryStore';
 import { usePlayerStore } from '../../../store/usePlayerStore';
 
 const mocks = vi.hoisted(() => ({
   platform: 'web' as 'web' | 'capacitor',
   requestMediaDelete: vi.fn(async () => ({ deleted: false, ids: [] as string[] })),
+  hasAllFilesAccess: vi.fn(async () => false),
+  requestAllFilesAccess: vi.fn(async () => false),
+  openFile: vi.fn(async () => undefined),
+  readUriBytes: vi.fn(async () => new TextEncoder().encode('# Hello from a text file')),
 }));
 
 vi.mock('../../../platform/runtime', () => ({
-  getPlatform: () => ({ kind: mocks.platform }),
+  getPlatform: () => ({ kind: mocks.platform, filesystem: { readUriBytes: mocks.readUriBytes } }),
 }));
 
 vi.mock('../../../platform/capacitor/deviceScanner', () => ({
-  deviceScanner: { requestMediaDelete: mocks.requestMediaDelete },
+  deviceScanner: {
+    requestMediaDelete: mocks.requestMediaDelete,
+    hasAllFilesAccess: mocks.hasAllFilesAccess,
+    requestAllFilesAccess: mocks.requestAllFilesAccess,
+    openFile: mocks.openFile,
+  },
 }));
 
 import { FilesModule } from '../FilesModule';
@@ -46,7 +56,7 @@ function item(id: string, kind: OgItem['kind'] = 'document', options: Partial<Og
 function mount(items: OgItem[], props: {
   loading?: boolean;
   onScanDevice?: () => Promise<number>;
-  onAddDocumentFolder?: () => Promise<number>;
+  onAddDocumentFolder?: () => Promise<DocumentFolderScan>;
 } = {}) {
   container = document.createElement('div');
   document.body.appendChild(container);
@@ -60,6 +70,9 @@ afterEach(() => {
   container.remove();
   mocks.platform = 'web';
   mocks.requestMediaDelete.mockClear();
+  mocks.requestAllFilesAccess.mockClear();
+  mocks.openFile.mockClear();
+  mocks.readUriBytes.mockClear();
   vi.restoreAllMocks();
 });
 
@@ -201,6 +214,33 @@ describe('FilesModule', () => {
 
     act(() => container.querySelector<HTMLButtonElement>('button[aria-label="movie.mkv, Video"]')?.click());
     expect(container.querySelector('[aria-label="File details"]')?.textContent).toContain('Playback support depends on this device and its codecs.');
+  });
+
+  it('opens text files in the in-app text viewer instead of the details panel', async () => {
+    mocks.platform = 'capacitor';
+    mount([item('notes.md', 'document', { mime: 'text/markdown', sourcePath: 'content://files/notes.md' })]);
+
+    act(() => container.querySelector<HTMLButtonElement>('button[aria-label="notes.md, Document"]')?.click());
+    await act(async () => undefined);
+
+    expect(mocks.readUriBytes).toHaveBeenCalledWith('content://files/notes.md');
+    expect(container.textContent).toContain('Hello from a text file');
+    expect(container.querySelector('button[aria-label="Close text viewer"]')).not.toBeNull();
+  });
+
+  it('explains that no app can open a format and still offers share and details', async () => {
+    mocks.platform = 'capacitor';
+    mocks.openFile.mockRejectedValueOnce(new Error('No installed app can open this file format.'));
+    mount([item('scene.blend', 'document', { mime: 'application/octet-stream', sourcePath: 'content://files/scene.blend' })]);
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="scene.blend, Document"]')?.click();
+    });
+
+    expect(mocks.openFile).toHaveBeenCalledWith('content://files/scene.blend', 'application/octet-stream');
+    expect(container.textContent).toContain('No installed app can open this file format.');
+    expect(container.textContent).toContain('Share file');
+    expect(container.textContent).toContain('content://files/scene.blend');
   });
 
   it('reviews only exact photo hash matches, prevents removing every copy, and requires explicit confirmation', () => {

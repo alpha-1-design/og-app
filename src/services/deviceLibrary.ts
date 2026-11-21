@@ -1,5 +1,6 @@
 import { getPlatform } from '../platform/runtime';
 import { deviceScanner } from '../platform/capacitor/deviceScanner';
+import { mergeDeviceScans } from './discovery/scanMerge';
 import { useLibraryStore } from '../store/useLibraryStore';
 import type { OgItem } from '../types/OgItem';
 
@@ -106,12 +107,25 @@ export function scanDeviceLibrary(): Promise<number> {
     requireAndroid();
     const stopProgress = forwardProgress();
     try {
-      const [{ items: media }, { items: documents }] = await Promise.all([
+      const allFilesAccess = await deviceScanner.hasAllFilesAccess();
+      const [{ items: media }, other] = await Promise.all([
         deviceScanner.scanMedia(),
-        deviceScanner.scanDocuments(),
+        allFilesAccess ? deviceScanner.scanAllFiles() : deviceScanner.scanDocuments(),
       ]);
-      const newItems = [...media, ...documents];
-      const existingIds = new Set(useLibraryStore.getState().items.map((item) => item.id));
+      const merged = allFilesAccess ? mergeDeviceScans(media, other.items) : [...media, ...other.items];
+      const existingItems = useLibraryStore.getState().items;
+      // Vault items keep their file on the device. A scan must never re-add a
+      // plaintext twin of private content to the normal library, so anything that
+      // matches a vaulted item by name and size stays out of the scan.
+      const privateKeys = new Set(
+        existingItems
+          .filter((item) => item.flags.vault)
+          .map((item) => `${item.title.trim().toLowerCase()}|${item.size}`),
+      );
+      const newItems = privateKeys.size === 0
+        ? merged
+        : merged.filter((item) => !privateKeys.has(`${item.title.trim().toLowerCase()}|${item.size}`));
+      const existingIds = new Set(existingItems.map((item) => item.id));
       const count = await saveItems(newItems);
       if (newItems.length > 0) {
         const downloadDocs = newItems.filter((item) =>
@@ -179,10 +193,50 @@ export function autoDiscoverLibrary(): Promise<number> {
   return scanDeviceLibrary();
 }
 
-export async function addDocumentFolder(): Promise<number> {
+export interface DocumentFolderScan {
+  cancelled: boolean;
+  added: boolean;
+  granted: boolean;
+  folder: string | null;
+  label: string | null;
+  count: number;
+  warnings: string[];
+}
+
+export async function addDocumentFolder(): Promise<DocumentFolderScan> {
   requireAndroid();
-  const { added } = await deviceScanner.chooseDocumentFolder();
-  if (!added) return 0;
-  const { items } = await deviceScanner.scanDocuments();
-  return saveItems(items);
+  // With all files access there is nothing a folder grant could add; a full rescan
+  // is what the user actually wants when they tap the button.
+  if (await deviceScanner.hasAllFilesAccess()) {
+    const count = await scanDeviceLibrary();
+    return { cancelled: false, added: false, granted: true, folder: null, label: null, count, warnings: [] };
+  }
+  const choice = await deviceScanner.chooseDocumentFolder();
+  if (choice.cancelled) {
+    return { cancelled: true, added: false, granted: false, folder: null, label: null, count: 0, warnings: [] };
+  }
+  if (!choice.granted) {
+    return {
+      cancelled: false,
+      added: false,
+      granted: false,
+      folder: null,
+      label: null,
+      count: 0,
+      warnings: [choice.error ?? 'Android did not grant access to that folder.'],
+    };
+  }
+  // Rescan even when the folder was already granted: the first attempt may have
+  // failed, and re-picking a folder must never be a silent no-op.
+  const { items, warnings } = await deviceScanner.scanDocuments();
+  await saveItems(items);
+  return {
+    cancelled: false,
+    added: choice.added,
+    granted: true,
+    folder: choice.folder,
+    label: choice.label,
+    count: items.length,
+    warnings,
+  };
 }

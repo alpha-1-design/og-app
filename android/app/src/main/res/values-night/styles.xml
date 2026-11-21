@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- The system draws the starting window before the process exists, so it can only
+         follow the OS night mode. MainActivity then picks the same dark launch theme for
+         the window itself when the saved app theme is dark. -->
+    <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
+        <item name="android:background">@drawable/splash_night</item>
+        <item name="windowSplashScreenBackground">#121311</item>
+    </style>
+</resources>

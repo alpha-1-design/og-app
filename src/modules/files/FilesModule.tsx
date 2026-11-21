@@ -27,6 +27,8 @@ import {
   Pencil,
   Trash2,
   RotateCcw,
+  Info,
+  Wallpaper,
 } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type UIEvent } from 'react';
 import type { LucideIcon } from 'lucide-react';
@@ -52,10 +54,18 @@ import { appendAudit } from '../../services/auditLog';
 import { useBackClose } from '../../services/backNavigation';
 import { diffLines, type DiffLine } from '../../services/documentCompare';
 import type { OgItem } from '../../types/OgItem';
+import type { DocumentFolderScan } from '../../services/deviceLibrary';
 import { isOgTrashed, moveToOgTrash, restoreFromOgTrash } from '../../services/trash';
 import { RenameDialog } from '../../components/ui/RenameDialog';
+import { formatDate, formatSize } from './format';
+import { isEpubFile, isTextFile } from './fileText';
+import { matchesSearch } from '../../services/search/fields';
+import { TextViewer } from './TextViewer';
+import { EpubReader } from './EpubReader';
+import { FileInfoSheet } from './FileInfoSheet';
+import { WallpaperSheet } from './WallpaperSheet';
 
-type FileFilter = 'all' | 'image' | 'video' | 'audio' | 'document' | 'folders' | 'hidden' | 'duplicates' | 'trash';
+type FileFilter = 'all' | 'image' | 'video' | 'audio' | 'document' | 'archive' | 'folders' | 'hidden' | 'duplicates' | 'trash';
 type FileSort = 'recent' | 'name' | 'size';
 type ViewMode = 'grid' | 'list';
 type FileItem = OgItem & { kind: Exclude<OgItem['kind'], 'note'> };
@@ -66,7 +76,7 @@ interface FilesModuleProps {
   initialItemId?: string | null;
   onItemOpened?: () => void;
   onScanDevice?: () => Promise<number>;
-  onAddDocumentFolder?: () => Promise<number>;
+  onAddDocumentFolder?: () => Promise<DocumentFolderScan>;
   discoveredDownloads?: OgItem[];
   onDismissDownloads?: () => void;
 }
@@ -77,11 +87,22 @@ const FILTERS: Array<{ id: FileFilter; label: string }> = [
   { id: 'video', label: 'Videos' },
   { id: 'audio', label: 'Audio' },
   { id: 'document', label: 'Documents' },
+  { id: 'archive', label: 'Archives' },
   { id: 'folders', label: 'Folders' },
   { id: 'hidden', label: 'Hidden' },
   { id: 'duplicates', label: 'Duplicates' },
   { id: 'trash', label: 'OG Trash' },
 ];
+
+/** ZIP is the only archive OG can extract itself. */
+function isZipArchive(item: OgItem): boolean {
+  const mime = (item.mime ?? '').toLowerCase();
+  return mime.includes('zip') || item.title.toLowerCase().endsWith('.zip');
+}
+
+function isApkFile(item: OgItem): boolean {
+  return (item.mime ?? '').toLowerCase().includes('package-archive') || item.title.toLowerCase().endsWith('.apk');
+}
 
 const KIND_LABEL: Record<Exclude<OgItem['kind'], 'note'>, string> = {
   image: 'Photo',
@@ -98,25 +119,6 @@ const KIND_ICON: Record<Exclude<OgItem['kind'], 'note'>, LucideIcon> = {
   document: FileText,
   archive: Archive,
 };
-
-function formatSize(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes < 0) return 'Size unavailable';
-  if (bytes < 1024) return `${bytes} B`;
-  const units = ['KB', 'MB', 'GB', 'TB'];
-  let value = bytes;
-  let unit = -1;
-  do {
-    value /= 1024;
-    unit += 1;
-  } while (value >= 1024 && unit < units.length - 1);
-  return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(value)} ${units[unit]}`;
-}
-
-function formatDate(timestamp: number): string {
-  return Number.isFinite(timestamp)
-    ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(timestamp)
-    : 'Date unavailable';
-}
 
 function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Files could not be scanned. Please try again.';
@@ -147,6 +149,8 @@ export function FilesModule({
   const [scanning, setScanning] = useState(false);
   const [scanProgress, setScanProgress] = useState<number | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
+  const [folderNotice, setFolderNotice] = useState<DocumentFolderScan | null>(null);
+  const [allFilesAccess, setAllFilesAccess] = useState<boolean | null>(null);
   const [includeHiddenDuplicates, setIncludeHiddenDuplicates] = useState(false);
   const [selectedRemovalIds, setSelectedRemovalIds] = useState<Set<string>>(() => new Set());
   const [confirmRemoval, setConfirmRemoval] = useState(false);
@@ -167,6 +171,11 @@ export function FilesModule({
   const [removalMessage, setRemovalMessage] = useState<string | null>(null);
   const [readerDocument, setReaderDocument] = useState<{ item: OgItem; bytes: ArrayBuffer | null } | null>(null);
   const [readerError, setReaderError] = useState<string | null>(null);
+  const [textItem, setTextItem] = useState<FileItem | null>(null);
+  const [epubItem, setEpubItem] = useState<FileItem | null>(null);
+  const [extractingId, setExtractingId] = useState<string | null>(null);
+  const [infoItem, setInfoItem] = useState<{ item: FileItem; message?: string } | null>(null);
+  const [wallpaperItem, setWallpaperItem] = useState<FileItem | null>(null);
   const readingSaveQueue = useRef(Promise.resolve());
 
   const openInReader = async (item: OgItem) => {
@@ -192,6 +201,53 @@ export function FilesModule({
     } catch (cause) {
       setReaderError(cause instanceof Error ? cause.message : 'The file could not be read on this device.');
     }
+  };
+
+  /** Hands the file to whichever installed app owns the format (Office, EPUB reader…). */
+  const openExternally = async (item: FileItem) => {
+    if (!item.sourcePath) {
+      setInfoItem({ item, message: 'This file has no readable location.' });
+      return;
+    }
+    try {
+      await deviceScanner.openFile(item.sourcePath, item.mime || 'application/octet-stream');
+    } catch (error) {
+      setInfoItem({
+        item,
+        message: error instanceof Error ? error.message : 'No installed app can open this file format.',
+      });
+    }
+  };
+
+  /** One open path for every file kind, so no format ever ends in a dead end. */
+  const openItem = (item: FileItem) => {
+    if (!item.sourcePath) {
+      // Nothing to hand to a viewer; the details panel is the useful answer.
+      setSelectedId(item.id);
+      return;
+    }
+    if (item.kind === 'image') {
+      openPhoto(item);
+      return;
+    }
+    if (item.mime === 'application/pdf') {
+      void openInReader(item);
+      return;
+    }
+    if (isEpubFile(item)) {
+      setEpubItem(item);
+      return;
+    }
+    if (isTextFile(item)) {
+      setTextItem(item);
+      return;
+    }
+    if (item.kind === 'audio' || item.kind === 'video') {
+      const entry = entryFrom(item);
+      usePlayerStore.getState().play(entry, [entry]);
+      return;
+    }
+    void openExternally(item);
   };
 
   const persistReading = (item: OgItem, page: number, marks: ReadingMark[], citations: CitationEntry[]) => {
@@ -301,7 +357,7 @@ export function FilesModule({
       .filter((item) => ['all', 'hidden', 'duplicates', 'trash'].includes(filter) || item.kind === filter)
       .filter((item) => folderFilter === 'all' || String(item.metadata.relativePath ?? '') === folderFilter)
       .filter((item) => volumeFilter === 'all' || String(item.metadata.volume ?? '') === volumeFilter)
-      .filter((item) => !normalizedQuery || item.title.toLocaleLowerCase().includes(normalizedQuery))
+      .filter((item) => matchesSearch(item, normalizedQuery))
       .sort((left, right) => sort === 'name'
         ? left.title.localeCompare(right.title)
         : sort === 'size'
@@ -349,12 +405,51 @@ export function FilesModule({
       setScanProgress(null);
     }
   }, [onScanDevice]);
+  useEffect(() => {
+    if (getPlatform().kind !== 'capacitor' || !onScanDevice) return;
+    let active = true;
+    void deviceScanner
+      .hasAllFilesAccess()
+      .then((granted) => {
+        if (active) setAllFilesAccess(granted);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [onScanDevice]);
+
+  const enableAllFilesAccess = useCallback(async () => {
+    if (!onScanDevice) return;
+    setScanning(true);
+    setScanError(null);
+    setFolderNotice(null);
+    try {
+      const granted = await deviceScanner.requestAllFilesAccess();
+      setAllFilesAccess(granted);
+      if (!granted) {
+        setScanError('All files access is still off. Turn it on for OG in Android settings, then scan again.');
+        return;
+      }
+      await onScanDevice();
+    } catch (error) {
+      setScanError(getErrorMessage(error));
+    } finally {
+      setScanning(false);
+    }
+  }, [onScanDevice]);
+
   const addDocumentFolder = useCallback(async () => {
     if (!onAddDocumentFolder) return;
     setScanning(true);
     setScanError(null);
+    setFolderNotice(null);
     try {
-      await onAddDocumentFolder();
+      const result = await onAddDocumentFolder();
+      if (result.cancelled) return;
+      setFolderNotice(result);
+      // The point of allowing a folder is to reach its books; land on them.
+      if (result.count > 0) setFilter('document');
     } catch (error) {
       setScanError(getErrorMessage(error));
     } finally {
@@ -381,17 +476,10 @@ export function FilesModule({
   };
 
   const removeSinglePhoto = async () => {
-    if (!selectedItem?.sourcePath?.startsWith('content://media/')) return;
+    if (!selectedItem?.sourcePath?.startsWith('content://')) return;
     setScanning(true);
     try {
-      const result = await deviceScanner.requestMediaDelete({ uris: [selectedItem.sourcePath] });
-      if (result.deleted) {
-        await useLibraryStore.getState().removeItem(selectedItem.id);
-        setSelectedId(null);
-        setRemovalMessage('Deleted after Android confirmation.');
-      } else {
-        setRemovalMessage('Android canceled the request. No photos were removed.');
-      }
+      await deleteDeviceFile(selectedItem);
     } catch (error) {
       setScanError(getErrorMessage(error));
     } finally {
@@ -456,20 +544,58 @@ export function FilesModule({
     }, 450);
   };
 
-  const canDeleteFromDevice = (item: OgItem | undefined) =>
-    getPlatform().kind === 'capacitor' && Boolean(item?.sourcePath?.startsWith('content://media/'));
+  const isMediaStorePath = (item: OgItem | undefined) =>
+    Boolean(item?.sourcePath?.startsWith('content://media/'));
 
-  /** Runs the Android-confirmed delete for a single device file. */
+  const canDeleteFromDevice = (item: OgItem | undefined) =>
+    getPlatform().kind === 'capacitor' && Boolean(item?.sourcePath?.startsWith('content://'));
+
+  /**
+   * Gallery media goes through Android's own confirmation dialog so it lands in
+   * the system trash. Everything else we found on storage (documents, books,
+   * archives) is deleted directly after OG's own confirmation.
+   */
   const deleteDeviceFile = async (item: OgItem): Promise<boolean> => {
-    if (!item.sourcePath?.startsWith('content://media/')) {
-      throw new Error('Only files from the device gallery can be deleted with Android’s confirmation.');
+    if (!item.sourcePath?.startsWith('content://')) {
+      throw new Error('Only files with a device location can be deleted from the device.');
     }
-    const result = await deviceScanner.requestMediaDelete({ uris: [item.sourcePath] });
-    if (!result.deleted) return false;
+    if (isMediaStorePath(item)) {
+      const result = await deviceScanner.requestMediaDelete({ uris: [item.sourcePath] });
+      if (!result.deleted) {
+        setRemovalMessage('Android canceled the request. Nothing was removed.');
+        return false;
+      }
+    } else {
+      const deleted = await deviceScanner.deleteFile(item.sourcePath);
+      if (!deleted) {
+        setRemovalMessage('The file could not be deleted. It may be read-only or owned by another app.');
+        return false;
+      }
+    }
     await useLibraryStore.getState().removeItem(item.id);
     setSelectedId((current) => (current === item.id ? null : current));
-    setRemovalMessage('Deleted after Android confirmation.');
+    setRemovalMessage(isMediaStorePath(item) ? 'Deleted after Android confirmation.' : 'Deleted from the device.');
     return true;
+  };
+
+  /** Extracts a ZIP next to the archive and tells the user where it landed. */
+  const extractZip = async (item: FileItem) => {
+    if (!item.sourcePath) return;
+    setExtractingId(item.id);
+    setScanError(null);
+    setRemovalMessage(null);
+    try {
+      const result = await deviceScanner.extractArchive(item.sourcePath);
+      setRemovalMessage(
+        result.count > 0
+          ? `Extracted ${result.count} file${result.count === 1 ? '' : 's'} to ${result.folder}. Refresh the library to see them.`
+          : 'The archive was empty.',
+      );
+    } catch (error) {
+      setScanError(getErrorMessage(error));
+    } finally {
+      setExtractingId(null);
+    }
   };
 
   /** Writes an edited copy into Pictures/OG and adds it to the library. */
@@ -647,31 +773,55 @@ export function FilesModule({
           Classified from the filename because the provider did not identify its type. Playback support depends on this device and its codecs.
         </p>
       )}
-      {selectedItem.kind === 'document' && selectedItem.mime === 'application/pdf' && selectedItem.sourcePath && (
+      {selectedItem.sourcePath && (
         <button
           type="button"
-          onClick={() => void openInReader(selectedItem)}
+          onClick={() => openItem(selectedItem)}
           className="mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-[var(--accent-files)] bg-[var(--accent-files-soft)] px-3 text-sm font-medium"
         >
-          <BookOpen aria-hidden size={16} /> Open reader
-        </button>
-      )}
-      {selectedItem.kind === 'image' && selectedItem.sourcePath && (
-        <button
-          type="button"
-          onClick={() => openPhoto(selectedItem)}
-          className="mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-[var(--accent-files)] bg-[var(--accent-files-soft)] px-3 text-sm font-medium"
-        >
-          <Image aria-hidden size={16} /> View photo
+          <BookOpen aria-hidden size={16} />
+          {selectedItem.kind === 'image'
+            ? 'View photo'
+            : selectedItem.mime === 'application/pdf'
+              ? 'Open in reader'
+              : isEpubFile(selectedItem)
+                ? 'Read book'
+                : isTextFile(selectedItem)
+                  ? 'Read text'
+                  : isApkFile(selectedItem)
+                    ? 'Install app'
+                    : 'Open file'}
         </button>
       )}
       <div className="mt-4 grid grid-cols-2 gap-2">
+        {selectedItem.kind === 'image' && selectedItem.sourcePath && (
+          <button
+            type="button"
+            onClick={() => setWallpaperItem(selectedItem)}
+            className="col-span-2 inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--border)] px-3 text-sm"
+          >
+            <Wallpaper aria-hidden size={15} /> Set as wallpaper
+          </button>
+        )}
         <button type="button" onClick={() => useShareStore.getState().open(selectedItem)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--border)] px-3 text-sm">
           <FileUp aria-hidden size={15} /> Share
         </button>
         <button type="button" onClick={() => setRenameItem(selectedItem)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--border)] px-3 text-sm">
           <Pencil aria-hidden size={15} /> Rename
         </button>
+        <button type="button" onClick={() => setInfoItem({ item: selectedItem })} className="col-span-2 inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--border)] px-3 text-sm">
+          <Info aria-hidden size={15} /> File info and share
+        </button>
+        {isZipArchive(selectedItem) && (
+          <button
+            type="button"
+            disabled={extractingId === selectedItem.id}
+            onClick={() => void extractZip(selectedItem)}
+            className="col-span-2 inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--border)] px-3 text-sm disabled:opacity-50"
+          >
+            <Archive aria-hidden size={15} /> {extractingId === selectedItem.id ? 'Extracting…' : 'Extract here'}
+          </button>
+        )}
         {isOgTrashed(selectedItem) ? (
           <>
             <button type="button" onClick={() => updateSelected(restoreFromOgTrash(selectedItem))} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--border)] px-3 text-sm">
@@ -989,6 +1139,21 @@ export function FilesModule({
                           {scanning ? 'Scanning…' : 'Refresh library'}
                         </button>
                       )}
+                      {onAddDocumentFolder && allFilesAccess !== true && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          disabled={scanning}
+                          onClick={() => {
+                            setMenuOpen(false);
+                            void addDocumentFolder();
+                          }}
+                          className="mt-1 inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 text-sm font-medium hover:bg-[var(--hover)] disabled:opacity-60"
+                        >
+                          <FolderPlus aria-hidden size={16} />
+                          Allow a document folder
+                        </button>
+                      )}
                     </div>
                   </div>
                 </>
@@ -1029,14 +1194,42 @@ export function FilesModule({
             >
               Cancel
             </button>
-            <span className="text-sm font-medium">{selectedFiles.length} selected</span>
+                            <span className="text-sm font-medium">{selectedFiles.length} selected</span>
+            <button
+              type="button"
+              onClick={() =>
+                setSelectionIds((current) =>
+                  current.size >= visibleFiles.length && visibleFiles.length > 0
+                    ? new Set()
+                    : new Set(visibleFiles.map((item) => item.id)),
+                )
+              }
+              className="min-h-11 rounded-lg px-2 text-sm text-[var(--muted)]"
+            >
+              {selectionIds.size >= visibleFiles.length && visibleFiles.length > 0 ? 'Clear all' : 'Select all'}
+            </button>
             <div className="ml-auto flex items-center gap-2">
               <button
                 type="button"
-                disabled={selectedFiles.length !== 1}
+                disabled={selectedFiles.length === 0}
                 onClick={() => {
                   const [only] = selectedFiles;
-                  if (only) useShareStore.getState().open(only);
+                  if (selectedFiles.length === 1 && only) {
+                    useShareStore.getState().open(only);
+                    return;
+                  }
+                  const uris = selectedFiles.flatMap((item) => (item.sourcePath ? [item.sourcePath] : []));
+                  if (uris.length !== selectedFiles.length) {
+                    setRemovalMessage('Only files stored on this device can be shared.');
+                    return;
+                  }
+                  const mimes = new Set(selectedFiles.map((item) => item.mime || 'application/octet-stream'));
+                  void deviceScanner
+                    .shareFiles(uris, mimes.size === 1 ? [...mimes][0] : '*/*')
+                    .then(() => setRemovalMessage(`Sharing ${uris.length} files.`))
+                    .catch((error: unknown) =>
+                      setRemovalMessage(error instanceof Error ? error.message : 'Android could not share these files.'),
+                    );
                 }}
                 className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 text-sm disabled:opacity-40"
               >
@@ -1060,6 +1253,53 @@ export function FilesModule({
             <div aria-live="polite" className="mb-3 text-sm">
               {scanError && <p role="alert" className="text-[var(--danger)]">{scanError}</p>}
               {!scanError && removalMessage && <p role="status" className="text-[var(--muted)]">{removalMessage}</p>}
+            </div>
+          )}
+          {allFilesAccess === false && (
+            <div role="status" className="mb-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 text-sm">
+              <p className="font-medium">OG can only see part of your storage</p>
+              <p className="mt-1 text-xs leading-relaxed text-[var(--muted)]">
+                Android hides documents, ebooks and app folders from apps without <strong>All files access</strong>. Turn it on once and OG indexes everything on shared storage — Downloads, Books, Documents, WhatsApp and the rest.
+              </p>
+              <button
+                type="button"
+                onClick={() => void enableAllFilesAccess()}
+                disabled={scanning}
+                className="mt-2 inline-flex min-h-11 items-center gap-2 rounded-lg bg-[var(--accent-files)] px-3.5 text-sm font-semibold text-white disabled:opacity-60"
+              >
+                <ShieldCheck aria-hidden size={16} />
+                {scanning ? 'Waiting for Android…' : 'Turn on all files access'}
+              </button>
+            </div>
+          )}
+          {folderNotice && (
+            <div role="status" className="mb-4 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3 text-sm">
+              <div className="flex items-start gap-2">
+                <FolderOpen aria-hidden size={16} className="mt-0.5 shrink-0 text-[var(--accent-files)]" />
+                <div className="min-w-0 flex-1">
+                  <p className="font-medium">
+                    {folderNotice.count > 0
+                      ? `${folderNotice.count.toLocaleString()} ${folderNotice.count === 1 ? 'file' : 'files'} indexed${folderNotice.label ? ` from ${folderNotice.label}` : ''}`
+                      : `No files were found${folderNotice.label ? ` in ${folderNotice.label}` : ' in that folder'}`}
+                  </p>
+                  {folderNotice.count > 0 && (
+                    <p className="mt-0.5 text-xs text-[var(--muted)]">PDFs and ebooks are under the Documents filter.</p>
+                  )}
+                  {folderNotice.warnings.length > 0 && (
+                    <ul className="mt-1 list-inside list-disc text-xs text-[var(--muted)]">
+                      {folderNotice.warnings.slice(0, 4).map((warning) => <li key={warning}>{warning}</li>)}
+                    </ul>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  aria-label="Dismiss folder result"
+                  onClick={() => setFolderNotice(null)}
+                  className="grid size-8 shrink-0 place-items-center rounded-md text-[var(--muted)] hover:bg-[var(--hover)]"
+                >
+                  <X aria-hidden size={15} />
+                </button>
+              </div>
             </div>
           )}
           {scanWarnings.length > 0 && (
@@ -1138,13 +1378,23 @@ export function FilesModule({
           ) : filter === 'folders' ? (
             <section aria-label="Device folders" className="space-y-3">
               <p className="text-sm text-[var(--muted)]">
-                Every folder OG can read, including app folders such as WhatsApp, Telegram and Downloads that never reach your gallery.
+                Folders OG can read on shared storage, including WhatsApp, Telegram, Downloads and the document folders you allow. Other apps' private folders (Android/data/…) are blocked by Android itself.
               </p>
               {folderGroups.length === 0 ? (
                 <div className="flex min-h-48 flex-col items-center justify-center text-center">
                   <FolderOpen aria-hidden size={24} className="mb-3 text-[var(--muted)]" />
                   <h2 className="font-medium">No folders found yet</h2>
-                  <p className="mt-1 text-sm text-[var(--muted)]">OG fills this in as soon as it can read your files.</p>
+                  <p className="mt-1 text-sm text-[var(--muted)]">Allow a folder such as Download, Books or Documents and OG indexes what is inside it, subfolders included.</p>
+                  {onAddDocumentFolder && allFilesAccess !== true && (
+                    <button
+                      type="button"
+                      onClick={() => void addDocumentFolder()}
+                      disabled={scanning}
+                      className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-lg bg-[var(--accent-files)] px-4 text-sm font-semibold text-white disabled:opacity-60"
+                    >
+                      <FolderPlus aria-hidden size={17} /> Allow a folder
+                    </button>
+                  )}
                 </div>
               ) : (
                 <ul className="divide-y divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
@@ -1259,9 +1509,11 @@ export function FilesModule({
               <FileText aria-hidden size={24} className="mb-3 text-[var(--accent-files)]" />
               <h2 className="font-medium">No documents indexed yet</h2>
               <p className="mt-1 text-sm text-[var(--muted)]">
-                PDFs and office files appear here automatically after a folder is allowed once. OG refreshes them on every launch.
+                {allFilesAccess === true
+                  ? 'All files access is on, so shared storage is indexed automatically. Refresh the library to scan again.'
+                  : 'PDFs and office files appear here automatically after a folder is allowed once. OG refreshes them on every launch.'}
               </p>
-              {onAddDocumentFolder && (
+              {onAddDocumentFolder && allFilesAccess !== true && (
                 <button
                   type="button"
                   onClick={() => void addDocumentFolder()}
@@ -1283,12 +1535,15 @@ export function FilesModule({
               </p>
             </div>
           ) : (
-            <ul className={clsx(view === 'grid' ? (filter === 'image' ? 'grid grid-cols-2 gap-2 min-[420px]:grid-cols-3 sm:grid-cols-4 xl:grid-cols-6' : 'grid grid-cols-1 gap-4 min-[480px]:grid-cols-2 sm:grid-cols-3 xl:grid-cols-4') : 'flex flex-col gap-2')}>
+            <ul className={clsx(view === 'grid'
+              ? 'grid grid-cols-3 gap-1.5 min-[420px]:grid-cols-4 md:grid-cols-5 xl:grid-cols-6'
+              : 'flex flex-col gap-2')}>
               {shownFiles.map((item) => {
                 const Icon = KIND_ICON[item.kind];
                 const selected = selecting ? selectionIds.has(item.id) : selectedId === item.id;
+                const previewable = item.kind === 'image' || item.kind === 'video' || item.mime === 'application/pdf';
                 return (
-                  <li key={item.id}>
+                  <li key={item.id} className="min-w-0">
                     <button
                       type="button"
                       aria-pressed={selected}
@@ -1303,23 +1558,9 @@ export function FilesModule({
                           toggleSelection(item);
                           return;
                         }
-                        if (item.mime === 'application/pdf' && item.sourcePath) {
-                          void openInReader(item);
-                          return;
-                        }
-                        // A photo opens itself. Details and destructive actions live
-                        // in the viewer menu and the long-press sheet.
-                        if (item.kind === 'image' && item.sourcePath) {
-                          openPhoto(item);
-                          return;
-                        }
-                        // A video or track plays itself, same as opening it from a viewer.
-                        if ((item.kind === 'video' || item.kind === 'audio') && item.sourcePath) {
-                          const entry = entryFrom(item);
-                          usePlayerStore.getState().play(entry, [entry]);
-                          return;
-                        }
-                        setSelectedId(selected ? null : item.id);
+                        // Every kind opens something: reader, photo viewer, player,
+                        // text viewer, or the app that owns the format.
+                        openItem(item);
                       }}
                       onPointerDown={(event) => {
                         if (event.pointerType === 'mouse') return;
@@ -1334,45 +1575,81 @@ export function FilesModule({
                         setActionItem(item);
                       }}
                       className={clsx(
-                        'group relative w-full rounded-xl border text-left transition-colors focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--focus-ring-color)]',
-                        selected ? 'border-[var(--accent-files)] bg-[var(--selected)]' : 'border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--hover)]',
-                        view === 'grid' ? 'p-3' : 'flex min-h-16 items-center gap-3 px-3 py-2',
+                        'group relative w-full text-left transition-colors focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--focus-ring-color)]',
+                        view === 'grid'
+                          ? clsx('aspect-square overflow-hidden rounded-lg bg-[var(--surface-2)]', selected ? 'ring-2 ring-inset ring-[var(--accent-files)]' : 'ring-1 ring-inset ring-black/5')
+                          : clsx('flex min-h-16 items-center gap-3 rounded-xl border px-3 py-2', selected ? 'border-[var(--accent-files)] bg-[var(--selected)]' : 'border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--hover)]'),
                       )}
                     >
-                      {item.kind === 'image' || item.kind === 'video' || item.mime === 'application/pdf' ? (
-                        <span
-                          className={clsx(
-                            'block shrink-0 overflow-hidden rounded-lg',
-                            view === 'grid' ? 'mb-3 w-full' : 'h-11 w-11',
+                      {view === 'grid' ? (
+                        <>
+                          {previewable ? (
+                            <span className="absolute inset-0 block">
+                              <MediaArtwork item={item} shape="square" />
+                            </span>
+                          ) : (
+                            <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-[var(--accent-files-soft)] text-[var(--accent-files)]">
+                              <Icon aria-hidden size={26} strokeWidth={1.5} />
+                              <span className="px-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--muted)]">
+                                {KIND_LABEL[item.kind]}
+                              </span>
+                            </span>
                           )}
-                        >
-                          <MediaArtwork item={item} shape={view === 'grid' && filter !== 'image' ? 'tile' : 'square'} />
-                        </span>
+                          <span className="absolute right-1 top-1 rounded bg-black/55 px-1 py-0.5 text-[10px] font-medium leading-4 text-white">
+                            {formatSize(item.size)}
+                          </span>
+                          {item.flags.hidden && !selecting && (
+                            <span className="absolute left-1 top-1 rounded bg-black/55 px-1 py-0.5 text-[10px] font-medium text-white">
+                              {String(item.metadata.hiddenReason ?? 'Hidden')}
+                            </span>
+                          )}
+                          <span className="pointer-events-none absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/75 via-black/35 to-transparent px-1.5 pb-1 pt-4 text-[10px] font-medium leading-4 text-white">
+                            {item.title || 'Untitled file'}
+                          </span>
+                          {selecting && (
+                            <span
+                              aria-hidden="true"
+                              className={`absolute left-1 top-1 grid size-5 place-items-center rounded-full border ${
+                                selected ? 'border-[var(--accent-files)] bg-[var(--accent-files)] text-white' : 'border-white/70 bg-black/35'
+                              }`}
+                            >
+                              {selected && <Check size={12} />}
+                            </span>
+                          )}
+                        </>
                       ) : (
-                        <span className={clsx('flex shrink-0 items-center justify-center rounded-lg bg-[var(--accent-files-soft)] text-[var(--accent-files)]', view === 'grid' ? 'mb-3 aspect-[4/3] w-full' : 'h-11 w-11')}>
-                          <Icon aria-hidden size={view === 'grid' ? 30 : 21} strokeWidth={1.6} />
-                        </span>
+                        <>
+                          {previewable ? (
+                            <span className="block h-11 w-11 shrink-0 overflow-hidden rounded-lg">
+                              <MediaArtwork item={item} shape="square" />
+                            </span>
+                          ) : (
+                            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-files-soft)] text-[var(--accent-files)]">
+                              <Icon aria-hidden size={21} strokeWidth={1.6} />
+                            </span>
+                          )}
+                          {selecting && (
+                            <span
+                              aria-hidden="true"
+                              className={`absolute right-2 top-2 grid size-6 place-items-center rounded-full border ${
+                                selected ? 'border-[var(--accent-files)] bg-[var(--accent-files)] text-white' : 'border-[var(--border-2)] bg-[var(--surface)]'
+                              }`}
+                            >
+                              {selected && <Check size={14} />}
+                            </span>
+                          )}
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-sm font-medium">{item.title || 'Untitled file'}</span>
+                            <span className="mt-1 flex items-center gap-2 text-xs text-[var(--muted)]">
+                              <span>{KIND_LABEL[item.kind]}</span>
+                              <span aria-hidden>·</span>
+                              <span>{formatSize(item.size)}</span>
+                              {item.flags.hidden && <span className="rounded-full bg-[var(--surface-2)] px-2 py-0.5">{String(item.metadata.hiddenReason ?? 'Hidden')}</span>}
+                            </span>
+                          </span>
+                          <span className="hidden shrink-0 text-xs text-[var(--muted)] sm:block">{formatDate(item.modifiedAt)}</span>
+                        </>
                       )}
-                      {selecting && (
-                        <span
-                          aria-hidden="true"
-                          className={`absolute right-2 top-2 grid size-6 place-items-center rounded-full border ${
-                            selected ? 'border-[var(--accent-files)] bg-[var(--accent-files)] text-white' : 'border-[var(--border-2)] bg-[var(--surface)]'
-                          }`}
-                        >
-                          {selected && <Check size={14} />}
-                        </span>
-                      )}
-                      <span className={clsx('min-w-0', view === 'list' && 'flex-1')}>
-                        <span className="block truncate text-sm font-medium">{item.title || 'Untitled file'}</span>
-                        <span className="mt-1 flex items-center gap-2 text-xs text-[var(--muted)]">
-                          <span>{KIND_LABEL[item.kind]}</span>
-                          <span aria-hidden>·</span>
-                          <span>{formatSize(item.size)}</span>
-                          {item.flags.hidden && <span className="rounded-full bg-[var(--surface-2)] px-2 py-0.5">{String(item.metadata.hiddenReason ?? 'Hidden')}</span>}
-                        </span>
-                      </span>
-                      {view === 'list' && <span className="hidden shrink-0 text-xs text-[var(--muted)] sm:block">{formatDate(item.modifiedAt)}</span>}
                     </button>
                   </li>
                 );
@@ -1423,14 +1700,36 @@ export function FilesModule({
               onClick={() => {
                 const target = actionItem;
                 setActionItem(null);
-                if (target.kind === 'image' && target.sourcePath) openPhoto(target);
-                else if (target.mime === 'application/pdf') void openInReader(target);
-                else setSelectedId(target.id);
+                openItem(target);
               }}
               className="flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left text-sm hover:bg-[var(--hover)]"
             >
-              <Image aria-hidden size={17} className="text-[var(--accent-files)]" />
-              {actionItem.kind === 'image' ? 'View photo' : 'Open details'}
+              <BookOpen aria-hidden size={17} className="text-[var(--accent-files)]" />
+              Open
+            </button>
+            {actionItem.kind === 'image' && actionItem.sourcePath && (
+              <button
+                type="button"
+                onClick={() => {
+                  const target = actionItem;
+                  setActionItem(null);
+                  setWallpaperItem(target);
+                }}
+                className="flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left text-sm hover:bg-[var(--hover)]"
+              >
+                <Wallpaper aria-hidden size={17} className="text-[var(--muted)]" /> Set as wallpaper
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                const target = actionItem;
+                setActionItem(null);
+                setInfoItem({ item: target });
+              }}
+              className="flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left text-sm hover:bg-[var(--hover)]"
+            >
+              <Info aria-hidden size={17} className="text-[var(--muted)]" /> File info
             </button>
             {actionItem.sourcePath && (
               <button
@@ -1456,6 +1755,19 @@ export function FilesModule({
             >
               <Pencil aria-hidden size={17} className="text-[var(--muted)]" /> Rename
             </button>
+            {isZipArchive(actionItem) && (
+              <button
+                type="button"
+                onClick={() => {
+                  const target = actionItem;
+                  setActionItem(null);
+                  void extractZip(target);
+                }}
+                className="flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left text-sm hover:bg-[var(--hover)]"
+              >
+                <Archive aria-hidden size={17} className="text-[var(--muted)]" /> Extract here
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -1516,6 +1828,35 @@ export function FilesModule({
             setRenameItem(null);
             setRemovalMessage('Renamed.');
           }}
+        />
+      )}
+      {textItem && <TextViewer item={textItem} onClose={() => setTextItem(null)} />}
+      {epubItem && (
+        <EpubReader
+          item={epubItem}
+          initialChapter={Number(epubItem.metadata.readerPage) || 1}
+          onClose={(chapter) => {
+            const current = epubItem;
+            setEpubItem(null);
+            if (!current) return;
+            void useLibraryStore
+              .getState()
+              .upsertItem({ ...current, metadata: { ...current.metadata, readerPage: chapter } });
+          }}
+        />
+      )}
+      {infoItem && (
+        <FileInfoSheet
+          item={infoItem.item}
+          message={infoItem.message}
+          onClose={() => setInfoItem(null)}
+        />
+      )}
+      {wallpaperItem && (
+        <WallpaperSheet
+          photo={wallpaperItem}
+          photos={viewerPhotos}
+          onClose={() => setWallpaperItem(null)}
         />
       )}
       {viewerId && (
@@ -1585,10 +1926,16 @@ export function FilesModule({
         <div className="fixed inset-0 z-[60] bg-[var(--scrim)]" role="presentation" onClick={() => setConfirmSinglePhotoDelete(false)}>
           <section role="dialog" aria-modal="true" aria-labelledby="delete-photo-title" className="absolute inset-x-4 bottom-4 mx-auto max-w-lg rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xl" onClick={(event) => event.stopPropagation()}>
             <h2 id="delete-photo-title" className="text-lg font-semibold">Delete this file?</h2>
-            <p className="mt-2 text-sm text-[var(--muted)]">Android will ask for confirmation. The file leaves OG only after Android approves, and lands in Android's own trash — OG Trash keeps reversible copies only.</p>
+            <p className="mt-2 text-sm text-[var(--muted)]">
+              {selectedItem && isMediaStorePath(selectedItem)
+                ? "Android will ask for confirmation. The file leaves OG only after Android approves, and lands in Android's own trash — OG Trash keeps reversible copies only."
+                : 'This removes the file from shared storage immediately. It does not go to OG Trash. Only delete files you no longer need.'}
+            </p>
             <div className="mt-5 flex justify-end gap-2">
               <button type="button" onClick={() => setConfirmSinglePhotoDelete(false)} className="min-h-11 rounded-lg border border-[var(--border)] px-4 text-sm">Cancel</button>
-              <button type="button" disabled={scanning} onClick={() => void removeSinglePhoto()} className="min-h-11 rounded-lg bg-[var(--danger)] px-4 text-sm font-semibold text-white disabled:opacity-50">Continue to Android confirmation</button>
+              <button type="button" disabled={scanning} onClick={() => void removeSinglePhoto()} className="min-h-11 rounded-lg bg-[var(--danger)] px-4 text-sm font-semibold text-white disabled:opacity-50">
+                {selectedItem && isMediaStorePath(selectedItem) ? 'Continue to Android confirmation' : 'Delete from device'}
+              </button>
             </div>
           </section>
         </div>

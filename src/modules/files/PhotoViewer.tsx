@@ -9,6 +9,7 @@ import {
   Pencil,
   SlidersHorizontal,
   Trash2,
+  Wallpaper,
   X,
 } from 'lucide-react';
 import type { OgItem } from '../../types/OgItem';
@@ -17,6 +18,7 @@ import { deviceScanner } from '../../platform/capacitor/deviceScanner';
 import { isOgTrashed } from '../../services/trash';
 import { useShareStore } from '../../store/useShareStore';
 import { PhotoEditor, type PhotoEditMode } from './PhotoEditor';
+import { WallpaperSheet } from './WallpaperSheet';
 
 /** Full-resolution-ish decode for the on-screen viewer (tiles use 512 px). */
 const VIEWER_MAX_PX = 2048;
@@ -95,6 +97,7 @@ export function PhotoViewer({ photos, initialId, onClose, onDelete, onMoveToTras
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [menuOpen, setMenuOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [wallpaperOpen, setWallpaperOpen] = useState(false);
   const [editMode, setEditMode] = useState<PhotoEditMode | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmTrash, setConfirmTrash] = useState(false);
@@ -277,6 +280,9 @@ export function PhotoViewer({ photos, initialId, onClose, onDelete, onMoveToTras
             className="absolute inset-x-3 bottom-[calc(var(--safe-area-bottom)+16px)] mx-auto max-w-sm overflow-hidden rounded-2xl border border-white/15 bg-[#1b1a18] p-1.5 shadow-2xl"
           >
             <MenuItem icon={<Info size={17} />} label="Details & description" onClick={() => { setMenuOpen(false); setDetailsOpen(true); }} />
+            {photo.sourcePath && getPlatform().kind === 'capacitor' && (
+              <MenuItem icon={<Wallpaper size={17} />} label="Set as wallpaper" onClick={() => { setMenuOpen(false); setWallpaperOpen(true); }} />
+            )}
             <MenuItem icon={<FileUp size={17} />} label="Share" onClick={share} />
             {/* The editors need the decoded bitmap; a failed load has nothing to draw on. */}
             {src && <MenuItem icon={<Pencil size={17} />} label="Draw" onClick={() => { setMenuOpen(false); setEditMode('draw'); }} />}
@@ -345,6 +351,8 @@ export function PhotoViewer({ photos, initialId, onClose, onDelete, onMoveToTras
       {editMode && src && (
         <PhotoEditor src={src} mode={editMode} onCancel={() => setEditMode(null)} onSave={saveEdited} />
       )}
+
+      {wallpaperOpen && <WallpaperSheet photo={photo} photos={photos} onClose={() => setWallpaperOpen(false)} />}
 
       {confirmTrash && (
         <div className="absolute inset-0 z-30 grid place-items-end bg-black/60 p-4" role="presentation" onClick={() => setConfirmTrash(false)}>

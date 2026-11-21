@@ -1,5 +1,17 @@
 import { Filesystem } from '@capacitor/filesystem';
+import { registerPlugin } from '@capacitor/core';
 import type { FileSystemApi } from '../index';
+
+/**
+ * Native byte reader. The Filesystem plugin is fine for app storage but its
+ * content:// support depends on the provider; this opens the stream directly, so
+ * every scanned file (MediaStore, SAF, FileProvider) can be read.
+ */
+interface NativeBytesReader {
+  readFileBytes(options: { uri: string }): Promise<{ data: string }>;
+}
+
+const nativeBytesReader = registerPlugin<NativeBytesReader>('DeviceScanner');
 
 function decodeBase64(value: string): Uint8Array {
   const binary = atob(value.replace(/\s/g, ''));
@@ -14,6 +26,11 @@ export class CapacitorFileSystem implements FileSystemApi {
   }
 
   async readUriBytes(uri: string): Promise<Uint8Array> {
+    if (uri.startsWith('content://') || uri.startsWith('file://')) {
+      const result = await nativeBytesReader.readFileBytes({ uri });
+      if (typeof result.data !== 'string') throw new Error(`No bytes returned for ${uri}`);
+      return decodeBase64(result.data);
+    }
     const result = await Filesystem.readFile({ path: uri });
     if (typeof result.data !== 'string') throw new Error(`No bytes returned for ${uri}`);
     return decodeBase64(result.data.includes(',') ? (result.data.split(',').pop() ?? '') : result.data);

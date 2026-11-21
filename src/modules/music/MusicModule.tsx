@@ -8,6 +8,7 @@ import { MediaArtwork } from '../media/MediaArtwork';
 import { MediaItemDetail } from '../media/MediaItemDetail';
 import { formatMediaTime, mediaDuration, metadataList, metadataText } from '../media/metadata';
 import { SMART_PLAYLISTS, type SmartPlaylistId } from '../../services/smartPlaylists';
+import { matchesSearch } from '../../services/search/fields';
 import { trackQuality } from '../../services/trackQuality';
 import { MediaOrganizationBar } from '../media/MediaOrganizationBar';
 import { useMediaOrganizations } from '../media/useMediaOrganizations';
@@ -119,17 +120,15 @@ export function MusicModule({
     [audio],
   );
   const filtered = useMemo(() => {
-    const search = query.trim().toLocaleLowerCase();
     const base = smartPick ? smartPick.pick(audio) : audio;
     return base.filter((item) => {
-      const artist = metadataText(item, 'artist', 'artists') ?? '';
-      const album = metadataText(item, 'album', 'albumTitle') ?? '';
       const itemGenres = metadataList(item, 'genres', 'genre');
-      return (!search || [item.title, artist, album, ...itemGenres, ...item.tags].some((value) => value.toLocaleLowerCase().includes(search)))
-        && (!genre || itemGenres.includes(genre))
+      // Artist, album, genre, file name, folder and tags all match, not just the title.
+      return matchesSearch(item, query) && (!genre || itemGenres.includes(genre))
         && (!organizationId || item.organizationIds?.includes(organizationId));
     }).sort((a, b) => compareTracks(a, b, sort));
   }, [audio, genre, organizationId, query, sort, smartPick]);
+
   const groups = useMemo(() => {
     const map = new Map<string, OgItem[]>();
     filtered.forEach((item) => map.set(albumKey(item), [...(map.get(albumKey(item)) ?? []), item]));

@@ -12,7 +12,10 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('../../platform/runtime', () => ({
-  getPlatform: () => ({ kind: mocks.platform }),
+  getPlatform: () => ({
+    kind: mocks.platform,
+    filesystem: { readUriBytes: async () => new Uint8Array([1, 2, 3]) },
+  }),
 }));
 
 vi.mock('../../platform/capacitor/intentRouter', async (importOriginal) => {
@@ -35,6 +38,18 @@ vi.mock('../../modules/files/PhotoViewer', () => ({
   PhotoViewer: () => <div aria-label="photo viewer" />,
 }));
 
+vi.mock('../../modules/files/TextViewer', () => ({
+  TextViewer: () => <div aria-label="text viewer" />,
+}));
+
+vi.mock('../../modules/files/EpubReader', () => ({
+  EpubReader: () => <div aria-label="epub reader" />,
+}));
+
+vi.mock('../../modules/documents/DocumentReader', () => ({
+  DocumentReader: () => <div aria-label="document reader" />,
+}));
+
 import { IncomingMedia } from '../IncomingMedia';
 import { kindForMime } from '../../platform/capacitor/intentRouter';
 
@@ -51,7 +66,7 @@ describe('IncomingMedia', () => {
     });
     // Drain the consume promise so the effect's handler has run.
     await act(async () => {
-      for (let tick = 0; tick < 4; tick += 1) await Promise.resolve();
+      for (let tick = 0; tick < 12; tick += 1) await Promise.resolve();
     });
     return container;
   }
@@ -83,7 +98,7 @@ describe('IncomingMedia', () => {
     expect(container.querySelector('[aria-label="photo viewer"]')).not.toBeNull();
   });
 
-  it('treats the matroska alias as video and ignores non-media payloads', async () => {
+  it('treats the matroska alias as video and opens documents in the reader', async () => {
     mocks.consume.mockResolvedValue({ action: 'view', uri: 'content://files/3', mime: 'application/x-matroska', title: 'movie.mkv' });
     await mount();
     expect(mocks.play).toHaveBeenCalledTimes(1);
@@ -94,6 +109,24 @@ describe('IncomingMedia', () => {
     await mount();
     expect(mocks.play).not.toHaveBeenCalled();
     expect(container.querySelector('[aria-label="photo viewer"]')).toBeNull();
+    // The PDF path reads the URI, then mounts the lazy reader.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(
+      container.querySelector('[aria-label="document viewer"]') ?? container.querySelector('[aria-label="document reader"]'),
+    ).not.toBeNull();
+  });
+
+  it('opens a shared EPUB in the book reader and text in the text viewer', async () => {
+    mocks.consume.mockResolvedValue({ action: 'view', uri: 'content://files/5', mime: 'application/epub+zip', title: 'Dune.epub' });
+    await mount();
+    expect(container.querySelector('[aria-label="epub reader"]')).not.toBeNull();
+
+    act(() => root.unmount());
+    mocks.consume.mockResolvedValue({ action: 'view', uri: 'content://files/6', mime: 'text/plain', title: 'notes.txt' });
+    await mount();
+    expect(container.querySelector('[aria-label="text viewer"]')).not.toBeNull();
   });
 
   it('does nothing on the web platform', async () => {
@@ -109,6 +142,9 @@ describe('IncomingMedia', () => {
     expect(kindForMime('video/mp4')).toBe('video');
     expect(kindForMime('application/x-matroska')).toBe('video');
     expect(kindForMime('audio/x-ape')).toBe('audio');
-    expect(kindForMime('application/pdf')).toBeNull();
+    expect(kindForMime('application/pdf')).toBe('document');
+    expect(kindForMime('application/epub+zip')).toBe('document');
+    expect(kindForMime('text/plain')).toBe('document');
+    expect(kindForMime('application/vnd.openxmlformats-officedocument.wordprocessingml.document')).toBeNull();
   });
 });

@@ -80,15 +80,53 @@ public final class EmbeddedLyrics {
             int bodyEnd = Math.min(bodyStart + frameSize, end);
             if (frameSize <= 0 || bodyEnd <= bodyStart) break;
             if (("USLT".equals(id) || "ULT".equals(id)) && bodyEnd - bodyStart > 7) {
-                String text = usltText(data, bodyStart, bodyEnd);
-                if (text != null && !text.trim().isEmpty()) return text;
+                String text = sanitizeLyricsText(usltText(data, bodyStart, bodyEnd));
+                if (text != null) return text;
             } else if (("SYLT".equals(id) || "SLT".equals(id)) && bodyEnd - bodyStart > 9) {
-                String text = syltText(data, bodyStart, bodyEnd);
-                if (text != null && !text.trim().isEmpty()) return text;
+                String text = sanitizeLyricsText(syltText(data, bodyStart, bodyEnd));
+                if (text != null) return text;
             }
             cursor = bodyEnd;
         }
+        // Some writers (and a mis-sized extended header) make the frame walk
+        // drift into binary payloads. Recover by scanning for real frame ids.
+        return scanForLyricFrames(data, end);
+    }
+
+    /** Frame-walk fallback: finds USLT/SYLT and accepts only readable text. */
+    private static String scanForLyricFrames(byte[] data, int end) {
+        for (int index = 10; index + 10 <= end; index++) {
+            String id = ascii(data, index, 4);
+            if (!"USLT".equals(id) && !"SYLT".equals(id)) continue;
+            int size = plainInt(data, index + 4);
+            if (size <= 0 || index + 10 + size > end) size = syncsafe(data, index + 4);
+            if (size <= 0 || index + 10 + size > end) continue;
+            int start = index + 10;
+            int bodyEnd = start + size;
+            String text = "USLT".equals(id) ? usltText(data, start, bodyEnd) : syltText(data, start, bodyEnd);
+            String clean = sanitizeLyricsText(text);
+            if (clean != null) return clean;
+        }
         return null;
+    }
+
+    /**
+     * Rejects binary or mis-decoded payloads: a lyric with NULs, control
+     * characters or replacement symbols is not shown at all.
+     */
+    private static String sanitizeLyricsText(String value) {
+        if (value == null) return null;
+        String cleaned = value.replace("\u0000", "").replace("\r\n", "\n").replace('\r', '\n').trim();
+        if (cleaned.isEmpty()) return null;
+        int bad = 0;
+        int total = Math.min(cleaned.length(), 8192);
+        for (int index = 0; index < total; index++) {
+            char ch = cleaned.charAt(index);
+            if (ch == '\n' || ch == '\t') continue;
+            if (Character.isISOControl(ch) || ch == '\uFFFD') bad++;
+        }
+        if (total == 0 || bad > total * 0.02) return null;
+        return cleaned;
     }
 
     /** [encoding][language 3][descriptor terminated][text]. */
@@ -99,7 +137,7 @@ public final class EmbeddedLyrics {
         int textStart = afterDescriptor[0];
         Charset charset = charsetFor(encoding);
         byte[] body = maybeDeUnsync(data, textStart, end, encoding);
-        return new String(body, charset).trim();
+        return decodeText(body, 0, body.length, charset, encoding).trim();
     }
 
     /** [encoding][language 3][tsFormat][contentType][descriptor][text ts]* → LRC text. */
@@ -115,7 +153,7 @@ public final class EmbeddedLyrics {
         while (cursor + 5 <= body.length) {
             int[] textEnd = terminatorIn(body, cursor, body.length, encoding);
             if (textEnd == null) break;
-            String line = new String(body, cursor, textEnd[0] - cursor, charset).trim();
+            String line = decodeText(body, cursor, textEnd[0], charset, encoding).trim();
             long stampMs = ((body[textEnd[1]] & 0xFFL) << 24) | ((body[textEnd[1] + 1] & 0xFFL) << 16)
                 | ((body[textEnd[1] + 2] & 0xFFL) << 8) | (body[textEnd[1] + 3] & 0xFFL);
             if (!line.isEmpty()) {
@@ -298,6 +336,46 @@ public final class EmbeddedLyrics {
             case 3: return StandardCharsets.UTF_8;
             default: return StandardCharsets.ISO_8859_1;
         }
+    }
+
+    /**
+     * Decodes one text frame. Encoding 0 is specified as ISO-8859-1, but real
+     * taggers often store UTF-8 under it; UTF-16 without a BOM also needs an
+     * endianness guess. Getting this wrong is what looks like binary lyrics.
+     */
+    private static String decodeText(byte[] data, int start, int end, Charset charset, int encoding) {
+        int length = end - start;
+        if (length <= 0) return "";
+        if (encoding == 0) {
+            boolean hasHighByte = false;
+            for (int index = start; index < end; index++) {
+                if ((data[index] & 0x80) != 0) {
+                    hasHighByte = true;
+                    break;
+                }
+            }
+            if (hasHighByte) {
+                String utf8 = new String(data, start, length, StandardCharsets.UTF_8);
+                if (!utf8.contains("\uFFFD")) return utf8;
+            }
+            return new String(data, start, length, StandardCharsets.ISO_8859_1);
+        }
+        if (encoding == 1 && length >= 2) {
+            boolean bom = (data[start] == (byte) 0xFF && data[start + 1] == (byte) 0xFE)
+                || (data[start] == (byte) 0xFE && data[start + 1] == (byte) 0xFF);
+            if (!bom) {
+                int evenZeros = 0;
+                int oddZeros = 0;
+                int stop = Math.min(end, start + 400);
+                for (int index = start; index < stop; index++) {
+                    if (data[index] != 0) continue;
+                    if ((index - start) % 2 == 0) evenZeros++;
+                    else oddZeros++;
+                }
+                return new String(data, start, length, evenZeros > oddZeros ? StandardCharsets.UTF_16BE : StandardCharsets.UTF_16LE);
+            }
+        }
+        return new String(data, start, length, charset);
     }
 
     /** Skips one encoding-aware terminated string; returns {contentEnd, valueEnd}. */

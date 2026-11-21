@@ -1,5 +1,6 @@
 import type { OgItem } from '../types/OgItem';
 import { parseQuery, type Facet, type ParsedQuery } from './search/queryParser';
+import { searchableText } from './search/fields';
 import { frecencyScore, highlight, type Highlight, type Touch } from './search/ranking';
 
 export interface SearchHit {
@@ -29,10 +30,7 @@ function tokenize(text: string): string[] {
 }
 
 function haystack(item: OgItem): string {
-  const noteBody = item.kind === 'note' && typeof item.metadata.body === 'string' ? item.metadata.body : '';
-  return [item.title, ...item.tags, item.sourcePath ?? '', String(item.metadata.artist ?? ''), String(item.metadata.album ?? ''), noteBody].join(
-    ' ',
-  );
+  return searchableText(item);
 }
 
 function facetValue(item: OgItem, key: string): string | number | boolean | undefined {

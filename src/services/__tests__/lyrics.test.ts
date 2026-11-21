@@ -1,5 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
-import { activeLyricLine, looksLikeLrc, normalizePastedLyrics, parseLyrics, pseudoTimedLines, resolveLyrics } from '../lyrics';
+import {
+  activeLyricLine,
+  decodeLyricsBytes,
+  looksLikeBinaryText,
+  looksLikeLrc,
+  normalizePastedLyrics,
+  parseLyrics,
+  pseudoTimedLines,
+  resolveLyrics,
+  toLrc,
+  usableLyricsText,
+} from '../lyrics';
 
 describe('parseLyrics', () => {
   it('parses LRC timestamps into timed lines', () => {
@@ -14,6 +25,36 @@ describe('parseLyrics', () => {
   it('skips untagged header lines', () => {
     const lines = parseLyrics('[ti:Song]\n[ar:Artist]\n[00:10] line');
     expect(lines).toEqual([{ atMs: 10_000, text: 'line' }]);
+  });
+
+  it('applies the [offset:] tag so a constant drift can be corrected', () => {
+    expect(parseLyrics('[offset:+500]\n[00:10.00] one')).toEqual([{ atMs: 9_500, text: 'one' }]);
+    expect(parseLyrics('[offset:-500]\n[00:10.00] one')).toEqual([{ atMs: 10_500, text: 'one' }]);
+  });
+
+  it('expands repeated timestamps and inline timings', () => {
+    expect(parseLyrics('[00:01] one\n[00:02][00:10] chorus')).toEqual([
+      { atMs: 1_000, text: 'one' },
+      { atMs: 2_000, text: 'chorus' },
+      { atMs: 10_000, text: 'chorus' },
+    ]);
+    expect(parseLyrics('[00:01] one [00:05] two')).toEqual([
+      { atMs: 1_000, text: 'one' },
+      { atMs: 5_000, text: 'two' },
+    ]);
+  });
+
+  it('keeps timestamped empty lines as instrumental breaks', () => {
+    expect(parseLyrics('[00:05]\n[00:09] voice')).toEqual([
+      { atMs: 5_000, text: '' },
+      { atMs: 9_000, text: 'voice' },
+    ]);
+  });
+
+  it('strips enhanced-LRC word timestamps', () => {
+    expect(parseLyrics('[00:12.40]<00:12.40>Head <00:13.10>lights')).toEqual([
+      { atMs: 12_400, text: 'Head lights' },
+    ]);
   });
 });
 
@@ -40,24 +81,28 @@ describe('pseudoTimedLines', () => {
 
 describe('normalizePastedLyrics', () => {
   it('keeps LRC timing for pasted synced lyrics', () => {
-    const lines = normalizePastedLyrics('[00:05] one\n[00:10] two', 90_000);
+    const lines = normalizePastedLyrics('[00:05] one\n[00:10] two');
     expect(lines).toEqual([
       { atMs: 5_000, text: 'one' },
       { atMs: 10_000, text: 'two' },
     ]);
   });
 
-  it('spreads plain pasted lyrics across the track', () => {
-    const lines = normalizePastedLyrics('first\nsecond', 100_000);
+  it('keeps plain pasted lyrics untimed instead of inventing a spread', () => {
+    const lines = normalizePastedLyrics('first\nsecond');
     expect(lines).toEqual([
       { atMs: 0, text: 'first' },
-      { atMs: 46_000, text: 'second' },
+      { atMs: 1, text: 'second' },
     ]);
   });
 
+  it('rejects a binary or mis-decoded paste', () => {
+    expect(normalizePastedLyrics('\u0000\u0001\u0002\u0003')).toBeNull();
+  });
+
   it('returns null for empty or whitespace-only paste', () => {
-    expect(normalizePastedLyrics('   \n  ', 90_000)).toBeNull();
-    expect(normalizePastedLyrics('', 90_000)).toBeNull();
+    expect(normalizePastedLyrics('   \n  ')).toBeNull();
+    expect(normalizePastedLyrics('')).toBeNull();
   });
 });
 
@@ -109,6 +154,38 @@ describe('resolveLyrics', () => {
     });
     expect(resolved).toBeNull();
     fetchSpy.mockRestore();
+  });
+});
+
+describe('lyric text safety', () => {
+  it('decodes BOM-marked UTF-16 lyric files', () => {
+    const text = '[00:01]hello';
+    const body = Array.from(text).flatMap((char) => [char.charCodeAt(0) & 0xff, (char.charCodeAt(0) >> 8) & 0xff]);
+    expect(decodeLyricsBytes(new Uint8Array([0xff, 0xfe, ...body]))).toBe(text);
+  });
+
+  it('decodes BOM-less UTF-16LE text with a NUL-heavy probe', () => {
+    const text = '[00:01]hi';
+    const body = Array.from(text).flatMap((char) => [char.charCodeAt(0) & 0xff, 0]);
+    expect(decodeLyricsBytes(new Uint8Array(body))).toBe(text);
+  });
+
+  it('detects binary payloads and refuses to use them', () => {
+    expect(looksLikeBinaryText('\u0000\u0001junk\u0002\u0003\u0004')).toBe(true);
+    expect(usableLyricsText('\u0000\u0000\u0000binary')).toBeNull();
+    expect(usableLyricsText('[00:01] fine')).toBe('[00:01] fine');
+  });
+
+  it('round-trips tapped syncing through LRC', () => {
+    const lrc = toLrc([
+      { atMs: 65_430, text: 'one' },
+      { atMs: 3_000, text: 'two' },
+    ]);
+    expect(lrc).toBe('[00:03.00]two\n[01:05.43]one');
+    expect(parseLyrics(lrc)).toEqual([
+      { atMs: 3_000, text: 'two' },
+      { atMs: 65_430, text: 'one' },
+    ]);
   });
 });
 

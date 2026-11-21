@@ -6,4 +6,6 @@
     <string name="custom_url_scheme">com.og.library</string>
     <string name="notification_action_snooze">Snooze 10m</string>
     <string name="notification_action_dismiss">Dismiss</string>
+    <string name="live_wallpaper_name">OG photo slideshow</string>
+    <string name="live_wallpaper_description">Fades through photos you picked in OG.</string>
 </resources>

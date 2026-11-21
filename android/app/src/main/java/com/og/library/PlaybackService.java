@@ -26,16 +26,19 @@ import android.support.v4.media.session.MediaSessionCompat;
 
 import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
 import androidx.media.app.NotificationCompat.MediaStyle;
 import androidx.media3.common.C;
 import androidx.media3.common.Format;
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.MimeTypes;
 import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.Player;
 import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.Tracks;
 import androidx.media3.exoplayer.ExoPlayer;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -344,6 +347,60 @@ public class PlaybackService extends Service {
         if (token != null) stagedQueues.remove(token);
     }
 
+    /**
+     * Finds .srt/.vtt/.ass files sitting next to a downloaded video with the
+     * same base name and hands them to ExoPlayer, so downloaded subtitles show
+     * up in the player's subtitle menu without any extra step.
+     */
+    private List<MediaItem.SubtitleConfiguration> sidecarSubtitles(Uri videoUri) {
+        List<MediaItem.SubtitleConfiguration> subtitles = new ArrayList<>();
+        File video = fileFromProviderUri(videoUri);
+        if (video == null) return subtitles;
+        File directory = video.getParentFile();
+        if (directory == null) return subtitles;
+        String name = video.getName();
+        int dot = name.lastIndexOf('.');
+        String stem = (dot > 0 ? name.substring(0, dot) : name).toLowerCase(Locale.ROOT);
+        File[] siblings = directory.listFiles();
+        if (siblings == null) return subtitles;
+        for (File sibling : siblings) {
+            String siblingName = sibling.getName().toLowerCase(Locale.ROOT);
+            if (!siblingName.startsWith(stem + ".")) continue;
+            String mime;
+            if (siblingName.endsWith(".srt")) mime = MimeTypes.APPLICATION_SUBRIP;
+            else if (siblingName.endsWith(".vtt")) mime = MimeTypes.TEXT_VTT;
+            else if (siblingName.endsWith(".ass") || siblingName.endsWith(".ssa")) mime = MimeTypes.TEXT_SSA;
+            else continue;
+            try {
+                Uri subtitleUri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", sibling);
+                subtitles.add(new MediaItem.SubtitleConfiguration.Builder(subtitleUri)
+                    .setMimeType(mime)
+                    .setLanguage(languageForSubtitle(siblingName))
+                    .build());
+            } catch (Exception ignored) {
+                // Not shareable through our provider; skip that file.
+            }
+        }
+        return subtitles;
+    }
+
+    /** `movie.en.srt` becomes `en`; unknown names stay undetermined. */
+    private static String languageForSubtitle(String fileName) {
+        String base = fileName.substring(0, fileName.lastIndexOf('.'));
+        int dot = base.lastIndexOf('.');
+        if (dot < 0) return "und";
+        String tag = base.substring(dot + 1);
+        return tag.length() >= 2 && tag.length() <= 3 ? tag : "und";
+    }
+
+    /** Maps `content://<pkg>.fileprovider/root/...` back to the real file. */
+    private static File fileFromProviderUri(Uri uri) {
+        if (!"content".equals(uri.getScheme())) return null;
+        String path = uri.getPath();
+        if (path == null || !path.startsWith("/root/")) return null;
+        return new File(path.substring("/root".length()));
+    }
+
     private static String takeStagedQueue(String token) {
         String queue = token == null ? null : stagedQueues.remove(token);
         return queue == null ? "[]" : queue;
@@ -370,6 +427,10 @@ public class PlaybackService extends Service {
                 builder.setMediaId(mediaId).setMediaMetadata(metadata.build());
                 String entryMime = entry.optString("mime", "");
                 if (!entryMime.isEmpty()) builder.setMimeType(entryMime);
+                if (entryMime.startsWith("video/")) {
+                    List<MediaItem.SubtitleConfiguration> subtitles = sidecarSubtitles(itemUri);
+                    if (!subtitles.isEmpty()) builder.setSubtitleConfigurations(subtitles);
+                }
                 result.add(builder.build());
             }
         } catch (Exception exception) {

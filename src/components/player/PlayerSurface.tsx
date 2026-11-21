@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   ChevronDown,
   ChevronUp,
@@ -23,7 +23,17 @@ import { usePlayerStore } from '../../store/usePlayerStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { MediaArtwork } from '../../modules/media/MediaArtwork';
 import { Music2 } from 'lucide-react';
-import { activeLyricLine, looksLikeLrc, normalizePastedLyrics, parseLyrics, pseudoTimedLines, resolveLyrics, type LyricLine } from '../../services/lyrics';
+import {
+  activeLyricLine,
+  decodeLyricsBytes,
+  looksLikeLrc,
+  normalizePastedLyrics,
+  parseLyrics,
+  plainLyricLines,
+  resolveLyrics,
+  toLrc,
+  type LyricLine,
+} from '../../services/lyrics';
 import { getPlatform } from '../../platform/runtime';
 import { mediaPlayer, type MediaTrackInfo } from '../../platform/capacitor/mediaPlayer';
 import { Sheet } from '../ui/Sheet';
@@ -102,7 +112,12 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
 
   const [tick, forceTick] = useState(0);
   const [lyrics, setLyrics] = useState<LyricLine[] | null>(null);
+  const [lyricsSynced, setLyricsSynced] = useState(false);
+  const [syncMode, setSyncMode] = useState(false);
+  const [syncTimes, setSyncTimes] = useState<(number | null)[]>([]);
+  const [syncCursor, setSyncCursor] = useState(0);
   const [lyricsOpen, setLyricsOpen] = useState(false);
+  const lyricsListRef = useRef<HTMLDivElement | null>(null);
   const [lyricsEditorOpen, setLyricsEditorOpen] = useState(false);
   const [lyricsDraft, setLyricsDraft] = useState('');
   const [tracks, setTracks] = useState<MediaTrackInfo[]>([]);
@@ -121,6 +136,10 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
 
   useEffect(() => {
     setLyrics(null);
+    setLyricsSynced(false);
+    setSyncMode(false);
+    setSyncTimes([]);
+    setSyncCursor(0);
     setLyricsOpen(false);
     setLyricsEditorOpen(false);
     setLyricsDraft('');
@@ -161,13 +180,18 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
             const lrcPath = requestedUri.replace(/\.[a-z0-9]+$/i, '.lrc');
             if (lrcPath === requestedUri) return null;
             const bytes = await getPlatform().filesystem.readUriBytes(lrcPath);
-            return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+            // UTF-16 lyric files are common outside the US; decoding them as
+            // UTF-8 is what produced the binary-looking text.
+            return decodeLyricsBytes(bytes);
           }
         : undefined,
     });
     if (usePlayerStore.getState().current?.uri !== requestedUri) return;
-    const durationMs = usePlayerStore.getState().durationMs;
-    setLyrics(resolved ? (looksLikeLrc(resolved.text) ? parseLyrics(resolved.text) : pseudoTimedLines(resolved.text, durationMs)) : []);
+    const timed = Boolean(resolved && looksLikeLrc(resolved.text));
+    // Plain lyrics stay untimed: spreading them evenly across the track made
+    // the panel run ahead through intros and instrumental pauses.
+    setLyrics(resolved ? (timed ? parseLyrics(resolved.text) : plainLyricLines(resolved.text)) : []);
+    setLyricsSynced(timed);
     if (resolved && resolved.source !== 'stored' && item) {
       // Keep fetched and embedded lyrics on the item so the next play is offline.
       void useLibraryStore
@@ -176,6 +200,17 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
         .catch(() => undefined);
     }
   };
+
+  const activeLine = lyrics && lyricsSynced ? activeLyricLine(lyrics, positionMs) : -1;
+
+  // Timed lyrics follow playback: keep the current line centred in the panel.
+  useEffect(() => {
+    if (activeLine < 0 || syncMode || !lyricsListRef.current) return;
+    const box = lyricsListRef.current;
+    const node = box.querySelector<HTMLElement>(`[data-lyric-index="${activeLine}"]`);
+    if (!node) return;
+    box.scrollTo({ top: Math.max(0, node.offsetTop - box.clientHeight / 2 + node.clientHeight / 2), behavior: 'smooth' });
+  }, [activeLine, syncMode]);
 
   const openLyrics = () => {
     setOptionsOpen(false);
@@ -194,8 +229,11 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
   const savePastedLyrics = () => {
     if (!current) return;
     const item = useLibraryStore.getState().items.find((entry) => entry.id === current.id);
-    const lines = normalizePastedLyrics(lyricsDraft, usePlayerStore.getState().durationMs);
+    const lines = normalizePastedLyrics(lyricsDraft);
     setLyrics(lines ?? []);
+    setLyricsSynced(Boolean(lines && looksLikeLrc(lyricsDraft)));
+    setSyncMode(false);
+    setSyncTimes([]);
     if (item) {
       const metadata = { ...item.metadata };
       if (lines) metadata.lyrics = lyricsDraft.trim();
@@ -203,6 +241,51 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
       void useLibraryStore.getState().upsertItem({ ...item, metadata }).catch(() => undefined);
     }
     setLyricsEditorOpen(false);
+  };
+
+  /** Tap each line when it is actually sung, so the real vocal entries win. */
+  const startLyricSync = () => {
+    if (!lyrics || lyrics.length === 0) return;
+    setSyncTimes(Array.from({ length: lyrics.length }, () => null));
+    setSyncCursor(0);
+    setSyncMode(true);
+  };
+
+  const cancelLyricSync = () => {
+    setSyncMode(false);
+    setSyncTimes([]);
+    setSyncCursor(0);
+  };
+
+  const markLyricSync = (index: number) => {
+    if (!lyrics) return;
+    const at = usePlayerStore.getState().positionMs;
+    setSyncTimes((current) => {
+      const next = [...current];
+      next[index] = at;
+      return next;
+    });
+    setSyncCursor(Math.min(lyrics.length, index + 1));
+  };
+
+  const saveLyricSync = () => {
+    if (!lyrics || !current) return;
+    const saved = lyrics
+      .map((line, index) => ({ at: syncTimes[index], text: line.text }))
+      .filter((entry): entry is { at: number; text: string } => typeof entry.at === 'number')
+      .map((entry) => ({ atMs: entry.at, text: entry.text }))
+      .sort((a, b) => a.atMs - b.atMs);
+    if (saved.length === 0) return;
+    setLyrics(saved);
+    setLyricsSynced(true);
+    cancelLyricSync();
+    const item = useLibraryStore.getState().items.find((entry) => entry.id === current.id);
+    if (item) {
+      void useLibraryStore
+        .getState()
+        .upsertItem({ ...item, metadata: { ...item.metadata, lyrics: toLrc(saved) } })
+        .catch(() => undefined);
+    }
   };
 
   const openTracks = () => {
@@ -496,28 +579,96 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
                         Paste your own lyrics
                       </button>
                     </>
+                  ) : syncMode ? (
+                    <>
+                      <p className="text-xs leading-relaxed text-[var(--muted)]">
+                        Tap each line the moment it starts. Intro music and pauses are kept because every line gets the real playback time.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => markLyricSync(Math.min(syncCursor, lyrics.length - 1))}
+                        className="mt-2 min-h-11 w-full rounded-xl border border-[var(--accent)] bg-[var(--accent-soft)] px-3 text-sm font-semibold text-[var(--accent-ink)]"
+                      >
+                        Line {Math.min(syncCursor + 1, lyrics.length)} starts now · {formatClock(positionMs)}
+                      </button>
+                      <div className="mt-2 max-h-52 overflow-y-auto">
+                        {lyrics.map((line, index) => {
+                          const at = syncTimes[index];
+                          return (
+                            <button
+                              key={`${index}-${line.text}`}
+                              type="button"
+                              onClick={() => markLyricSync(index)}
+                              className={clsx(
+                                'flex w-full items-start gap-2 py-1 text-left text-sm',
+                                index === syncCursor ? 'font-semibold text-[var(--accent-ink)]' : 'text-[var(--muted)]',
+                              )}
+                            >
+                              <span className="w-12 shrink-0 pt-0.5 font-mono text-[10px] tabular-nums">
+                                {typeof at === 'number' ? formatClock(at) : index === syncCursor ? 'now' : '—'}
+                              </span>
+                              <span className="min-w-0 flex-1">{line.text || '♪'}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="mt-2 flex items-center gap-2">
+                        <button type="button" onClick={cancelLyricSync} className="min-h-9 text-left text-xs text-[var(--muted)] underline decoration-dotted">
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!syncTimes.some((at) => typeof at === 'number')}
+                          onClick={saveLyricSync}
+                          className="ml-auto min-h-9 rounded-xl border border-[var(--border)] px-3 text-xs font-semibold disabled:opacity-40"
+                        >
+                          Save sync
+                        </button>
+                      </div>
+                    </>
                   ) : (
                     <>
-                      <div className="max-h-56 overflow-y-auto">
+                      <div ref={lyricsListRef} className="max-h-56 overflow-y-auto">
                         {lyrics.map((line, index) => (
                           <p
                             key={`${line.atMs}-${index}`}
+                            data-lyric-index={index}
                             className={clsx(
                               'py-0.5 text-sm',
-                              index === activeLyricLine(lyrics, positionMs) ? 'font-semibold text-[var(--accent-ink)]' : 'text-[var(--muted)]',
+                              line.text
+                                ? lyricsSynced && index === activeLine
+                                  ? 'font-semibold text-[var(--accent-ink)]'
+                                  : 'text-[var(--muted)]'
+                                : 'py-2 text-center text-xs text-[var(--muted)]',
                             )}
                           >
-                            {line.text}
+                            {line.text || '♪ instrumental'}
                           </p>
                         ))}
                       </div>
-                      <button
-                        type="button"
-                        onClick={openLyricsEditor}
-                        className="mt-2 min-h-9 text-left text-xs text-[var(--muted)] underline decoration-dotted"
-                      >
-                        Edit or replace these lyrics
-                      </button>
+                      {!lyricsSynced && (
+                        <p className="mt-2 text-xs leading-relaxed text-[var(--muted)]">
+                          Plain lyrics — not timed to this recording. Sync them to follow playback.
+                        </p>
+                      )}
+                      <div className="mt-1 flex flex-wrap items-center gap-3">
+                        {!lyricsSynced && (
+                          <button
+                            type="button"
+                            onClick={startLyricSync}
+                            className="min-h-9 rounded-xl border border-[var(--accent)] px-3 text-xs font-semibold text-[var(--accent-ink)]"
+                          >
+                            Sync to playback
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={openLyricsEditor}
+                          className="min-h-9 text-left text-xs text-[var(--muted)] underline decoration-dotted"
+                        >
+                          Edit or replace these lyrics
+                        </button>
+                      </div>
                     </>
                   )}
                 </div>

@@ -1,5 +1,8 @@
 package com.og.library;
 
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.os.Build;
 import android.view.View;
@@ -26,6 +29,9 @@ import com.getcapacitor.annotation.CapacitorPlugin;
  */
 @CapacitorPlugin(name = "WindowChrome")
 public class WindowChromePlugin extends Plugin {
+    static final String PREFS = "og.window-chrome";
+    private static final String PREF_BACKGROUND = "background";
+
     private float topDp;
     private float rightDp;
     private float bottomDp;
@@ -83,6 +89,46 @@ public class WindowChromePlugin extends Plugin {
         call.resolve(currentInsets());
     }
 
+    /**
+     * The colour the window and WebView must show before the page paints. Windows that are
+     * recreated while music keeps playing (recents cleared, task restored) get their first
+     * frame from here, so no white flash appears between the splash and the app.
+     */
+    static int storedBackground(Context context) {
+        final String stored = prefs(context).getString(PREF_BACKGROUND, null);
+        if (stored != null) {
+            try {
+                return Color.parseColor(stored);
+            } catch (IllegalArgumentException ignored) {
+                // A corrupt value falls back to the system theme.
+            }
+        }
+        return isSystemNight(context) ? 0xFF121311 : 0xFFF3F1EA;
+    }
+
+    /** True when the saved theme is light, which decides the launch theme MainActivity uses. */
+    static boolean isStoredThemeLight(Context context) {
+        final String stored = prefs(context).getString(PREF_BACKGROUND, null);
+        if (stored != null) {
+            try {
+                final int color = Color.parseColor(stored);
+                return (0.299 * Color.red(color) + 0.587 * Color.green(color) + 0.114 * Color.blue(color)) / 255d > 0.55;
+            } catch (IllegalArgumentException ignored) {
+                // Fall through to the system theme.
+            }
+        }
+        return !isSystemNight(context);
+    }
+
+    private static SharedPreferences prefs(Context context) {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    private static boolean isSystemNight(Context context) {
+        final int mode = context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        return mode == Configuration.UI_MODE_NIGHT_YES;
+    }
+
     /** Paints the window behind the bars and picks light or dark status/navigation icons. */
     @PluginMethod
     public void setTheme(PluginCall call) {
@@ -92,7 +138,13 @@ public class WindowChromePlugin extends Plugin {
             final Window window = getActivity().getWindow();
             if (background != null) {
                 try {
-                    window.getDecorView().setBackgroundColor(Color.parseColor(background));
+                    final int color = Color.parseColor(background);
+                    window.getDecorView().setBackgroundColor(color);
+                    if (getBridge() != null && getBridge().getWebView() != null) {
+                        getBridge().getWebView().setBackgroundColor(color);
+                    }
+                    // Remembered for the next cold start, before the bundle can run.
+                    prefs(getContext()).edit().putString(PREF_BACKGROUND, background).apply();
                 } catch (IllegalArgumentException ignored) {
                     // An unparseable colour keeps the previous background.
                 }

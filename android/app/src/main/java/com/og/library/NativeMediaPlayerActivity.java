@@ -26,6 +26,7 @@ import android.os.Looper;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import android.util.Size;
+import android.content.pm.ActivityInfo;
 import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -107,6 +108,17 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
     private LinearLayout videoBottomBar;
     private boolean barsVisible = true;
     private boolean inPictureInPicture;
+    /** Fullscreen is a real landscape mode, not just hidden chrome. */
+    private boolean fullscreen;
+    /** Screen lock: taps must not reveal controls or seek while watching. */
+    private boolean controlsLocked;
+    private ImageButton unlockButton;
+    private final Runnable hideUnlockRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (unlockButton != null) unlockButton.setVisibility(View.GONE);
+        }
+    };
     private boolean boundToService;
     private View rootView;
     private SurfaceView surfaceView;
@@ -266,10 +278,37 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
     }
 
     private void revealBars() {
+        if (controlsLocked) {
+            showUnlockHint();
+            return;
+        }
         handler.removeCallbacks(hideBarsRunnable);
         barsVisible = true;
         applyBarsVisibility();
         scheduleBarHide();
+    }
+
+    /** Freezes the controls so a stray tap in bed cannot pause, seek or close. */
+    private void lockControls() {
+        controlsLocked = true;
+        barsVisible = false;
+        applyBarsVisibility();
+        showUnlockHint();
+    }
+
+    private void unlockControls() {
+        controlsLocked = false;
+        handler.removeCallbacks(hideUnlockRunnable);
+        if (unlockButton != null) unlockButton.setVisibility(View.GONE);
+        revealBars();
+    }
+
+    /** Locked taps only surface a small unlock target for a few seconds. */
+    private void showUnlockHint() {
+        if (unlockButton == null) return;
+        unlockButton.setVisibility(View.VISIBLE);
+        handler.removeCallbacks(hideUnlockRunnable);
+        handler.postDelayed(hideUnlockRunnable, 3000);
     }
 
     @Override
@@ -545,8 +584,16 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * Real fullscreen: enters sensor landscape and hides the chrome; leaving it
+     * returns the activity to the device's own orientation setting.
+     */
     private void toggleFullscreen() {
-        if (barsVisible) {
+        fullscreen = !fullscreen;
+        setRequestedOrientation(fullscreen
+            ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        if (fullscreen) {
             barsVisible = false;
             applyBarsVisibility();
         } else {
@@ -655,6 +702,11 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
         // mid-word with a single "..." in the cramped top bar.
         topBar.addView(buildTitleColumn(Gravity.START, 15, 2), titleParams);
 
+        topBar.addView(
+            iconButton(R.drawable.ic_player_lock, 44, 20, 0x66000000, Color.WHITE, "Lock controls", view -> lockControls()),
+            new LinearLayout.LayoutParams(dp(44), dp(44))
+        );
+
         ImageButton pipButton = iconButton(
             R.drawable.ic_player_pip, 44, 22, 0x66000000, Color.WHITE, "Picture in picture", view -> enterPip()
         );
@@ -677,6 +729,16 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
         fullscreenParams.rightMargin = dp(12);
         topBar.addView(fullscreenButton, fullscreenParams);
         root.addView(topBar, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP));
+
+        // Only appears while controls are locked, and only for a few seconds.
+        unlockButton = iconButton(
+            R.drawable.ic_player_lock, 44, 20, 0x99000000, Color.WHITE, "Unlock controls", view -> unlockControls()
+        );
+        unlockButton.setVisibility(View.GONE);
+        FrameLayout.LayoutParams unlockParams = new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP | Gravity.END);
+        unlockParams.topMargin = dp(8);
+        unlockParams.rightMargin = dp(12);
+        root.addView(unlockButton, unlockParams);
 
         final LinearLayout bottomBar = new LinearLayout(this);
         bottomBar.setOrientation(LinearLayout.VERTICAL);
@@ -1018,6 +1080,10 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
             @Override
             public boolean onSingleTapConfirmed(MotionEvent event) {
                 if (audioOnly) return false;
+                if (controlsLocked) {
+                    showUnlockHint();
+                    return true;
+                }
                 if (barsVisible) {
                     barsVisible = false;
                     applyBarsVisibility();
@@ -1029,7 +1095,7 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
 
             @Override
             public boolean onDoubleTap(MotionEvent event) {
-                if (player == null) return true;
+                if (player == null || controlsLocked) return true;
                 int third = findViewById(android.R.id.content).getWidth() / 3;
                 if (event.getX() < third) {
                     player.seekTo(Math.max(0, player.getCurrentPosition() - 10_000));
@@ -1054,7 +1120,7 @@ public class NativeMediaPlayerActivity extends AppCompatActivity {
 
             @Override
             public boolean onScroll(MotionEvent start, MotionEvent current, float distanceX, float distanceY) {
-                if (player == null) return false;
+                if (player == null || controlsLocked) return false;
                 float dx = Math.abs(current.getX() - start.getX());
                 float dy = Math.abs(current.getY() - start.getY());
                 if (dy > dx && dy > 60) {

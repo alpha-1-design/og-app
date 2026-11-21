@@ -24,10 +24,18 @@ export function resolveTheme(value?: string | null): Theme {
   return LEGACY_THEMES[requested] ?? LEGACY_THEMES[configured] ?? 'dark';
 }
 
+const THEME_BACKGROUNDS: Record<Theme, string> = {
+  light: '#f3f1ea',
+  dark: '#121311',
+  oled: '#080908',
+};
+
 function applyTheme(theme: Theme) {
   const root = document.documentElement;
   root.dataset.theme = theme;
   root.style.colorScheme = theme === 'light' ? 'light' : 'dark';
+  root.style.backgroundColor = THEME_BACKGROUNDS[theme];
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEME_BACKGROUNDS[theme]);
 }
 
 export function useTheme() {

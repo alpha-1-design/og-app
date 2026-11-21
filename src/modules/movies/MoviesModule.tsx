@@ -8,6 +8,7 @@ import { MediaArtwork } from '../media/MediaArtwork';
 import { MediaItemDetail } from '../media/MediaItemDetail';
 import { groupEpisodes, setWatched, statsLine } from '../../services/movies';
 import { onScanProgress } from '../../services/deviceLibrary';
+import { matchesSearch } from '../../services/search/fields';
 import { formatMediaTime, mediaDuration, mediaYear, metadataList } from '../media/metadata';
 import { MediaOrganizationBar } from '../media/MediaOrganizationBar';
 import { useMediaOrganizations } from '../media/useMediaOrganizations';
@@ -226,16 +227,15 @@ export function MoviesModule({
     [movies],
   );
   const filtered = useMemo(() => {
-    const search = query.trim().toLocaleLowerCase();
     return movies.filter((item) => {
       const itemGenres = metadataList(item, 'genres', 'genre');
-      const matchesSearch = !search || [item.title, ...itemGenres, ...item.tags].some((value) => value.toLocaleLowerCase().includes(search));
+      const matchesQuery = matchesSearch(item, query);
       const matchesViewing = viewing === 'all'
         || (viewing === 'progress' && isInProgress(item))
         || (viewing === 'watched' && isWatched(item))
         || (viewing === 'unwatched' && !isWatched(item))
         || (viewing === 'watchlist' && item.metadata.favorite === true);
-      return matchesSearch && matchesViewing && (!genre || itemGenres.includes(genre))
+      return matchesQuery && matchesViewing && (!genre || itemGenres.includes(genre))
         && (!organizationId || item.organizationIds?.includes(organizationId));
     }).sort((a, b) => compareMovies(a, b, sort));
   }, [genre, movies, organizationId, query, sort, viewing]);

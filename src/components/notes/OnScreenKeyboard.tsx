@@ -74,11 +74,15 @@ export function OnScreenKeyboard({
   const renderKey = (definition: KeyDef) => {
     const wide = definition.width === 'space' || definition.label === 'shift' || definition.label === 'backspace' || definition.label === 'enter';
     const widthClass = definition.width === 'space' ? 'flex-[5]' : definition.label === 'enter' ? 'flex-[2]' : wide ? 'flex-[1.5]' : 'flex-1';
+    // The key caps must follow the shift state, not just the inserted text:
+    // a highlighted shift key over lowercase letters reads as a broken keyboard.
+    const isLetter = /^[a-zA-Z]$/.test(definition.value);
+    const keyLabel = isLetter && shift !== 'off' ? definition.value.toUpperCase() : definition.label;
     return (
       <button
         key={definition.label}
         type="button"
-        aria-label={definition.label}
+        aria-label={keyLabel}
         onClick={() => {
           if (longPressed.current) {
             longPressed.current = false;
@@ -105,7 +109,7 @@ export function OnScreenKeyboard({
         }}
         className={`${widthClass} ${letterSize[keyboard.keySize]} m-0.5 flex items-center justify-center rounded-lg border border-[var(--og-border)] bg-[var(--og-surface)] font-medium text-[var(--og-text)] shadow-sm transition-transform active:scale-95`}
       >
-        {definition.label === ' ' ? '' : definition.label}
+        {definition.label === ' ' ? '' : keyLabel}
       </button>
     );
   };
@@ -166,16 +170,21 @@ export function OnScreenKeyboard({
       <div className="flex px-1 py-1">
         <button
           type="button"
-          aria-label="Shift"
+          aria-label={shift === 'off' ? 'Shift' : shift === 'on' ? 'Shift on' : 'Caps lock'}
+          aria-pressed={shift !== 'off'}
+          title={shift === 'off' ? 'Shift' : shift === 'on' ? 'Shift on' : 'Caps lock'}
           onClick={() => {
             buzz();
             setShift((mode) => (mode === 'off' ? 'on' : mode === 'on' ? 'caps' : 'off'));
           }}
-          className={`m-0.5 flex h-11 flex-[1.5] items-center justify-center rounded-lg border border-[var(--og-border)] bg-[var(--og-surface)] ${
-            shift !== 'off' ? 'text-[var(--accent-ink)] ring-1 ring-[var(--og-accent)]' : 'text-[var(--og-text)]'
+          className={`m-0.5 flex h-11 flex-[1.5] items-center justify-center rounded-lg border ${
+            shift !== 'off'
+              ? 'border-[var(--og-accent)] bg-[var(--og-accent-soft)] text-[var(--accent-ink)]'
+              : 'border-[var(--og-border)] bg-[var(--og-surface)] text-[var(--og-text)]'
           } ${keyboard.keySize === 'compact' ? 'h-9' : ''}`}
         >
           <ChevronUp size={18} className={shift === 'caps' ? 'fill-current' : ''} />
+          {shift === 'caps' && <span className="ml-1 text-[10px] font-semibold uppercase tracking-wide">caps</span>}
         </button>
         {renderKey({ label: 'space', value: ' ', width: 'space' })}
         <button

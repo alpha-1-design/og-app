@@ -23,15 +23,33 @@ import org.json.JSONObject;
 @CapacitorPlugin(name = "IntentRouter")
 public class IntentRouterPlugin extends Plugin {
 
+    /**
+     * Intents that arrived while the app was locked (or before the web layer
+     * was listening). Capacitor does not copy onNewIntent into Activity.getIntent,
+     * so without this a file shared into a locked OG would be lost.
+     */
+    private static JSObject pending;
+
     @PluginMethod
     public void getIncomingMedia(PluginCall call) {
-        call.resolve(payload(bridge.getActivity().getIntent()));
+        JSObject queued = takePending();
+        call.resolve(queued != null ? queued : payload(bridge.getActivity().getIntent()));
     }
 
     @Override
     protected void handleOnNewIntent(Intent intent) {
         super.handleOnNewIntent(intent);
-        notifyListeners("incomingMedia", payload(intent));
+        JSObject incoming = payload(intent);
+        pending = incoming;
+        // Keep the activity's notion of "the" intent current for cold restarts.
+        if (getActivity() != null) getActivity().setIntent(intent);
+        notifyListeners("incomingMedia", incoming);
+    }
+
+    private static JSObject takePending() {
+        JSObject queued = pending;
+        pending = null;
+        return queued;
     }
 
     private JSObject payload(Intent intent) {

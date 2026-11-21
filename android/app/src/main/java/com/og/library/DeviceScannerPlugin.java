@@ -2,6 +2,8 @@ package com.og.library;
 
 import android.Manifest;
 import android.app.PendingIntent;
+import android.app.WallpaperManager;
+import android.content.ComponentName;
 import android.content.ContentResolver;
 import android.content.ContentUris;
 import android.content.ContentValues;
@@ -24,6 +26,7 @@ import android.os.Environment;
 import android.os.ParcelFileDescriptor;
 import android.provider.DocumentsContract;
 import android.provider.MediaStore;
+import android.provider.Settings;
 import android.text.TextUtils;
 import android.util.Base64;
 
@@ -31,6 +34,7 @@ import androidx.activity.result.ActivityResult;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.IntentSenderRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.core.content.FileProvider;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -42,15 +46,19 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 
+import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.io.IOException;
 import java.io.InputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -119,6 +127,11 @@ public class DeviceScannerPlugin extends Plugin {
         return thread;
     });
     private static final int PROGRESS_STEP = 40;
+    /** Safety caps so one pathological folder tree cannot exhaust memory. */
+    private static final int ALL_FILES_MAX_ITEMS = 60_000;
+    private static final int ALL_FILES_MAX_DEPTH = 24;
+    /** A book bigger than this goes to another app; base64 over the bridge would stall. */
+    private static final int READ_FILE_MAX_BYTES = 96 * 1024 * 1024;
     private String pendingDeleteCallbackId;
     private List<String> pendingDeleteIds = Collections.emptyList();
     private ActivityResultLauncher<IntentSenderRequest> deleteRequestLauncher;
@@ -163,18 +176,22 @@ public class DeviceScannerPlugin extends Plugin {
     @ActivityCallback
     private void documentFolderResult(PluginCall call, ActivityResult result) {
         JSObject response = new JSObject();
+        response.put("added", false);
+        response.put("granted", false);
         Uri treeUri = result.getResultCode() == android.app.Activity.RESULT_OK && result.getData() != null
             ? result.getData().getData()
             : null;
         if (treeUri == null) {
-            response.put("added", false);
+            // Backing out of the picker is not a failure; say so instead of a silent zero.
+            response.put("cancelled", true);
             call.resolve(response);
             return;
         }
 
-        int grantFlags = result.getData().getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION;
-        if (grantFlags == 0) {
-            response.put("added", false);
+        int grantFlags = result.getData().getFlags()
+            & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        if ((grantFlags & Intent.FLAG_GRANT_READ_URI_PERMISSION) == 0) {
+            response.put("error", "Android did not grant permission to read that folder.");
             call.resolve(response);
             return;
         }
@@ -184,10 +201,199 @@ public class DeviceScannerPlugin extends Plugin {
             Set<String> folders = new HashSet<>(folderPreferences().getStringSet(FOLDERS_KEY, Collections.emptySet()));
             boolean added = folders.add(treeUri.toString());
             folderPreferences().edit().putStringSet(FOLDERS_KEY, folders).apply();
+            // `added` only means "new to OG"; the scan must run either way so a
+            // retry after a failed first scan is not silently ignored.
             response.put("added", added);
+            response.put("granted", true);
+            response.put("folder", treeUri.toString());
+            response.put("label", folderLabel(treeUri));
             call.resolve(response);
         } catch (SecurityException exception) {
             call.reject("Document folder access could not be persisted", exception);
+        }
+    }
+
+    /** True on Android 11+ once the user granted "All files access" to OG. */
+    private static boolean allFilesAccessGranted() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false;
+        return Environment.isExternalStorageManager();
+    }
+
+    @PluginMethod
+    public void hasAllFilesAccess(PluginCall call) {
+        JSObject response = new JSObject();
+        response.put("supported", Build.VERSION.SDK_INT >= Build.VERSION_CODES.R);
+        response.put("granted", allFilesAccessGranted());
+        call.resolve(response);
+    }
+
+    /** Sends the user to Android's "All files access" screen for OG. */
+    @PluginMethod
+    public void requestAllFilesAccess(PluginCall call) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            JSObject response = new JSObject();
+            response.put("supported", false);
+            response.put("granted", false);
+            call.resolve(response);
+            return;
+        }
+        Intent intent = new Intent(
+            Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+            Uri.parse("package:" + getContext().getPackageName())
+        );
+        try {
+            startActivityForResult(call, intent, "allFilesAccessResult");
+        } catch (android.content.ActivityNotFoundException exception) {
+            try {
+                startActivityForResult(call, new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION), "allFilesAccessResult");
+            } catch (android.content.ActivityNotFoundException ignored) {
+                call.reject("This device has no All files access settings screen.");
+            }
+        }
+    }
+
+    @ActivityCallback
+    private void allFilesAccessResult(PluginCall call, ActivityResult result) {
+        JSObject response = new JSObject();
+        response.put("supported", true);
+        response.put("granted", allFilesAccessGranted());
+        call.resolve(response);
+    }
+
+    /**
+     * Walks every shared-storage volume at the filesystem level. MediaStore only knows
+     * media that something indexed; this is what makes OG a file manager — ebooks,
+     * PDFs, office files and archives under Download/Books/Documents and app folders
+     * all come from here. Android/data and Android/obb stay blocked by the OS.
+     */
+    @PluginMethod
+    public void scanAllFiles(PluginCall call) {
+        if (!allFilesAccessGranted()) {
+            call.reject("All files access is off. Turn it on for OG in Android settings, then scan again.");
+            return;
+        }
+        scanner.execute(() -> {
+            List<JSObject> items = new ArrayList<>();
+            List<String> warnings = new ArrayList<>();
+            Set<String> visited = new HashSet<>();
+            notifyScanProgress("files", 0);
+            List<File> roots = sharedStorageRoots();
+            if (roots.isEmpty()) warnings.add("No shared storage volume is mounted.");
+            for (File root : roots) walkStorage(root, root, 0, items, warnings, visited);
+            notifyScanProgress("files", items.size());
+            resolveItemsWithWarnings(call, items, warnings);
+        });
+    }
+
+    /** Primary shared storage plus every mounted SD card root. */
+    private List<File> sharedStorageRoots() {
+        List<File> roots = new ArrayList<>();
+        File primary = Environment.getExternalStorageDirectory();
+        if (primary != null) roots.add(primary);
+        File[] appDirs = getContext().getExternalFilesDirs(null);
+        if (appDirs != null) {
+            for (File appDir : appDirs) {
+                if (appDir == null) continue;
+                String path = appDir.getAbsolutePath();
+                int marker = path.indexOf("/Android/");
+                if (marker <= 0) continue;
+                File root = new File(path.substring(0, marker));
+                if (!roots.contains(root) && root.isDirectory()) roots.add(root);
+            }
+        }
+        return roots;
+    }
+
+    private void walkStorage(File root, File dir, int depth, List<JSObject> items, List<String> warnings, Set<String> visited) {
+        if (depth > ALL_FILES_MAX_DEPTH || items.size() >= ALL_FILES_MAX_ITEMS) return;
+        String canonical;
+        try {
+            canonical = dir.getCanonicalPath();
+        } catch (IOException ignored) {
+            return;
+        }
+        if (!visited.add(canonical)) return;
+        File[] children = dir.listFiles();
+        if (children == null) {
+            if (depth <= 1) warnings.add(dir.getAbsolutePath() + " could not be listed.");
+            return;
+        }
+        for (File child : children) {
+            if (items.size() >= ALL_FILES_MAX_ITEMS) {
+                warnings.add("Stopped after " + ALL_FILES_MAX_ITEMS + " files. Allow narrower folders for a larger library.");
+                return;
+            }
+            if (child.isDirectory()) {
+                if (!skippableDirectory(child)) walkStorage(root, child, depth + 1, items, warnings, visited);
+                continue;
+            }
+            if (!child.isFile()) continue;
+            String title = child.getName();
+            String mime = mimeForFile(title);
+            String kind = kindForFile(mime, title);
+            String rootPath = root.getAbsolutePath();
+            File parent = child.getParentFile();
+            String parentPath = parent == null ? rootPath : parent.getAbsolutePath();
+            String relativePath = parentPath.length() > rootPath.length()
+                ? parentPath.substring(rootPath.length() + 1).replace('\\', '/')
+                : "";
+            JSObject metadata = new JSObject();
+            metadata.put("source", "fileSystem");
+            metadata.put("volume", volumeName(root));
+            metadata.put("relativePath", relativePath);
+            metadata.put("createdAtSource", "lastModifiedFallback");
+            long modifiedAt = child.lastModified();
+            items.add(toItem(readableUri(child), title, mime, kind, child.length(), modifiedAt, modifiedAt, metadata));
+            // Files run in the thousands here; progress every 400 keeps the bridge quiet.
+            if (items.size() % 400 == 0) notifyScanProgress("files", items.size());
+        }
+    }
+
+    /** Hidden dirs and the two OS-blocked Android subfolders; everything else is walked. */
+    private static boolean skippableDirectory(File dir) {
+        String name = dir.getName();
+        if (name.startsWith(".")) return true;
+        File parent = dir.getParentFile();
+        boolean underAndroid = parent != null && "Android".equals(parent.getName());
+        return underAndroid && (name.equals("data") || name.equals("obb"));
+    }
+
+    /** A read-only content:// URI for any shared-storage file (file:// crashes on API 24+). */
+    private Uri readableUri(File file) {
+        try {
+            return FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", file);
+        } catch (Exception ignored) {
+            return Uri.fromFile(file);
+        }
+    }
+
+    private static String mimeForFile(String title) {
+        int dot = title.lastIndexOf('.');
+        if (dot < 0 || dot == title.length() - 1) return "application/octet-stream";
+        String mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(title.substring(dot + 1).toLowerCase(Locale.ROOT));
+        return mime == null ? "application/octet-stream" : mime;
+    }
+
+    /** MediaStore calls the primary volume `external_primary`; SD cards use their UUID. */
+    private static String volumeName(File root) {
+        File primary = Environment.getExternalStorageDirectory();
+        return primary != null && primary.getAbsolutePath().equals(root.getAbsolutePath())
+            ? "external_primary"
+            : root.getName();
+    }
+
+    /** Human name for a tree URI: `primary:Download/eBooks` becomes `Download/eBooks`. */
+    private static String folderLabel(Uri treeUri) {
+        try {
+            String documentId = DocumentsContract.getTreeDocumentId(treeUri);
+            int separator = documentId.indexOf(':');
+            String volume = separator >= 0 ? documentId.substring(0, separator) : "";
+            String path = separator >= 0 ? documentId.substring(separator + 1) : documentId;
+            if (!path.isEmpty()) return path;
+            return volume.isEmpty() || volume.equals("primary") ? "Internal storage" : volume;
+        } catch (Exception ignored) {
+            String segment = treeUri.getLastPathSegment();
+            return segment == null ? treeUri.toString() : segment;
         }
     }
 
@@ -382,8 +588,9 @@ public class DeviceScannerPlugin extends Plugin {
                 notifyScanProgress("documents", 0);
                 List<JSObject> items = scanGrantedDocuments(warnings);
                 notifyScanProgress("documents", items.size());
-                attachWarningsOrReject(items, warnings, call, "No device documents are visible; allow a folder in Files to index it.");
-                resolveItems(call, items);
+                // An empty result is a normal answer, not an error: the UI needs the
+                // warnings to explain why nothing was found (private folder, revoked grant).
+                resolveItemsWithWarnings(call, items, warnings);
             } catch (Exception exception) {
                 rejectOnMainThread(call, "Granted document folders could not be scanned", exception);
             }
@@ -398,21 +605,543 @@ public class DeviceScannerPlugin extends Plugin {
             call.reject("Opening requires a readable content:// device file.");
             return;
         }
-        String mime = call.getString("mime", "application/octet-stream");
+        String mime = call.getString("mime", "");
+        if (mime == null || mime.trim().isEmpty() || isGenericMime(mime.trim().toLowerCase(Locale.ROOT))) {
+            // Providers often hand back octet-stream for .epub/.docx/.blend; the
+            // resolver or the file name usually knows the real type.
+            mime = resolveMime(uri);
+        }
         if ("application/pdf".equalsIgnoreCase(mime) || uri.toString().toLowerCase(Locale.ROOT).endsWith(".pdf")) {
             call.reject("PDF files should be opened in OG's document reader.");
             return;
         }
         try {
             Intent view = new Intent(Intent.ACTION_VIEW);
-            view.setDataAndType(uri, mime == null || mime.trim().isEmpty() ? "application/octet-stream" : mime);
+            view.setDataAndType(uri, mime);
             view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             view.setClipData(ClipData.newRawUri("Open file", uri));
+            // A chooser with no matching activity only shows Android's own "no apps"
+            // sheet; checking first gives the user a clear, in-app message instead.
+            if (view.resolveActivity(getContext().getPackageManager()) == null) {
+                call.reject("No installed app can open this file format.");
+                return;
+            }
             getActivity().startActivity(Intent.createChooser(view, "Open with"));
             call.resolve();
+        } catch (android.content.ActivityNotFoundException notFound) {
+            call.reject("No installed app can open this file format.", notFound);
         } catch (Exception exception) {
             call.reject("No installed app could open this file.", exception);
         }
+    }
+
+    /** Shares several selected files through Android's own share chooser. */
+    @PluginMethod
+    public void shareFiles(PluginCall call) {
+        JSArray sourceUris = call.getArray("uris");
+        if (sourceUris == null || sourceUris.length() == 0) {
+            call.reject("Select at least one file to share.");
+            return;
+        }
+        String mime = call.getString("mime", "*/*");
+        String type = mime == null || mime.trim().isEmpty() ? "*/*" : mime;
+        ArrayList<Uri> uris = new ArrayList<>();
+        ClipData clip = null;
+        try {
+            for (int index = 0; index < sourceUris.length(); index++) {
+                Uri uri = Uri.parse(sourceUris.getString(index));
+                if (!"content".equals(uri.getScheme()) || uri.getAuthority() == null) continue;
+                uris.add(uri);
+                ClipData.Item item = new ClipData.Item(uri);
+                if (clip == null) {
+                    clip = new ClipData("Shared files", new String[]{ type }, item);
+                } else {
+                    clip.addItem(item);
+                }
+            }
+        } catch (JSONException exception) {
+            call.reject("The selected file locations are invalid.", exception);
+            return;
+        }
+        if (uris.isEmpty()) {
+            call.reject("Android sharing requires readable device files.");
+            return;
+        }
+        try {
+            Intent send = new Intent(Intent.ACTION_SEND_MULTIPLE);
+            send.setType(type);
+            send.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
+            if (clip != null) send.setClipData(clip);
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            Intent chooser = Intent.createChooser(send, "Share files");
+            chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            getActivity().startActivity(chooser);
+            call.resolve();
+        } catch (Exception exception) {
+            call.reject("Android could not open the file share chooser.", exception);
+        }
+    }
+
+    /** Writes a photo to the home screen, lock screen or both. */
+    @PluginMethod
+    public void setWallpaper(PluginCall call) {
+        String uriValue = call.getString("uri");
+        Uri uri = uriValue == null ? null : Uri.parse(uriValue);
+        if (uri == null) {
+            call.reject("Choose a photo first.");
+            return;
+        }
+        String target = call.getString("target", "both");
+        int which;
+        if ("home".equals(target)) {
+            which = WallpaperManager.FLAG_SYSTEM;
+        } else if ("lock".equals(target)) {
+            which = WallpaperManager.FLAG_LOCK;
+        } else {
+            which = WallpaperManager.FLAG_SYSTEM | WallpaperManager.FLAG_LOCK;
+        }
+        final int flags = which;
+        scanner.execute(() -> {
+            InputStream input = null;
+            try {
+                WallpaperManager manager = WallpaperManager.getInstance(getContext());
+                if (!manager.isWallpaperSupported()) {
+                    rejectOnMainThread(call, "This device does not let apps change the wallpaper", new IllegalStateException("Wallpaper not supported"));
+                    return;
+                }
+                input = openReadableStream(uri);
+                if (input == null) throw new IOException("The photo could not be read");
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    manager.setStream(input, null, true, flags);
+                } else {
+                    manager.setStream(input);
+                }
+                getBridge().executeOnMainThread(() -> call.resolve());
+            } catch (SecurityException exception) {
+                rejectOnMainThread(call, "Android refused the wallpaper change", exception);
+            } catch (Exception exception) {
+                rejectOnMainThread(call, "The wallpaper could not be set", exception);
+            } finally {
+                if (input != null) {
+                    try {
+                        input.close();
+                    } catch (Exception ignored) {
+                        // The write already finished.
+                    }
+                }
+            }
+        });
+    }
+
+    /**
+     * Copies the picked photos into private wallpaper frames and opens
+     * Android's live wallpaper preview for the OG slideshow service.
+     */
+    @PluginMethod
+    public void setLiveWallpaper(PluginCall call) {
+        JSArray sourceUris = call.getArray("uris");
+        if (sourceUris == null || sourceUris.length() == 0) {
+            call.reject("Choose at least one photo for the live wallpaper.");
+            return;
+        }
+        List<Uri> requested = new ArrayList<>();
+        try {
+            for (int index = 0; index < sourceUris.length() && requested.size() < 24; index++) {
+                requested.add(Uri.parse(sourceUris.getString(index)));
+            }
+        } catch (JSONException exception) {
+            call.reject("The selected photo locations are invalid.", exception);
+            return;
+        }
+
+        scanner.execute(() -> {
+            // Frames are staged first: a failed re-selection must not wipe the
+            // wallpaper that is currently on screen.
+            File root = new File(getContext().getFilesDir(), "live-wallpaper");
+            File staging = new File(getContext().getFilesDir(), "live-wallpaper-staging");
+            deleteRecursively(staging);
+            if (!staging.mkdirs()) {
+                rejectOnMainThread(call, "OG could not prepare the live wallpaper folder", new IOException("Cannot create frame folder"));
+                return;
+            }
+
+            int written = 0;
+            for (int index = 0; index < requested.size(); index++) {
+                Bitmap frame = null;
+                try {
+                    frame = decodeWallpaperFrame(requested.get(index), 1800);
+                    if (frame == null) continue;
+                    File target = new File(staging, String.format(Locale.ROOT, "frame_%02d.jpg", written));
+                    try (FileOutputStream out = new FileOutputStream(target)) {
+                        frame.compress(Bitmap.CompressFormat.JPEG, 86, out);
+                    }
+                    written++;
+                } catch (Exception ignored) {
+                    // One unreadable photo should not cancel the whole slideshow.
+                } finally {
+                    if (frame != null && !frame.isRecycled()) frame.recycle();
+                }
+            }
+
+            if (written == 0) {
+                deleteRecursively(staging);
+                rejectOnMainThread(call, "None of the selected photos could be read", new IOException("No decodable frames"));
+                return;
+            }
+            File previous = new File(getContext().getFilesDir(), "live-wallpaper-previous");
+            deleteRecursively(previous);
+            if (root.exists() && !root.renameTo(previous)) {
+                deleteRecursively(staging);
+                rejectOnMainThread(call, "OG could not replace the live wallpaper frames", new IOException("Cannot move old frame folder"));
+                return;
+            }
+            if (!staging.renameTo(root)) {
+                if (previous.exists()) previous.renameTo(root);
+                deleteRecursively(staging);
+                rejectOnMainThread(call, "OG could not save the live wallpaper frames", new IOException("Cannot replace frame folder"));
+                return;
+            }
+            deleteRecursively(previous);
+
+            getContext().getSharedPreferences("og_wallpaper", android.content.Context.MODE_PRIVATE)
+                .edit()
+                .putInt("frame_count", written)
+                .apply();
+
+            getBridge().executeOnMainThread(() -> {
+                try {
+                    Intent preview = new Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER);
+                    preview.putExtra(
+                        WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,
+                        new ComponentName(getContext(), OGLiveWallpaperService.class)
+                    );
+                    preview.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    getContext().startActivity(preview);
+                    call.resolve();
+                } catch (Exception exception) {
+                    call.reject("Android could not open the live wallpaper preview.", exception);
+                }
+            });
+        });
+    }
+
+    private void deleteRecursively(File target) {
+        if (target == null || !target.exists()) return;
+        File[] children = target.listFiles();
+        if (children != null) {
+            for (File child : children) deleteRecursively(child);
+        }
+        if (!target.delete()) target.deleteOnExit();
+    }
+
+    /** Opens a provider, FileProvider or plain file location for reading. */
+    private InputStream openReadableStream(Uri uri) throws IOException {
+        if ("file".equals(uri.getScheme())) {
+            String path = uri.getPath();
+            return path == null ? null : new FileInputStream(path);
+        }
+        File direct = fileFromProviderUri(uri);
+        if (direct != null && direct.exists()) return new FileInputStream(direct);
+        try {
+            return getContext().getContentResolver().openInputStream(uri);
+        } catch (SecurityException exception) {
+            throw new IOException("Android denied access to this photo", exception);
+        }
+    }
+
+    /** Decodes a photo at a wallpaper-friendly size. */
+    private Bitmap decodeWallpaperFrame(Uri uri, int maxEdge) throws IOException {
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        try (InputStream probe = openReadableStream(uri)) {
+            if (probe != null) BitmapFactory.decodeStream(probe, null, bounds);
+        }
+        int sample = 1;
+        int longest = Math.max(bounds.outWidth, bounds.outHeight);
+        while (longest / sample > maxEdge * 2) sample *= 2;
+
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inSampleSize = sample;
+        Bitmap decoded;
+        try (InputStream input = openReadableStream(uri)) {
+            if (input == null) return null;
+            decoded = BitmapFactory.decodeStream(input, null, options);
+        }
+        if (decoded == null) return null;
+        int edge = Math.max(decoded.getWidth(), decoded.getHeight());
+        if (edge <= maxEdge) return decoded;
+        float scale = (float) maxEdge / (float) edge;
+        Bitmap scaled = Bitmap.createScaledBitmap(
+            decoded,
+            Math.max(1, Math.round(decoded.getWidth() * scale)),
+            Math.max(1, Math.round(decoded.getHeight() * scale)),
+            true
+        );
+        if (scaled != decoded) decoded.recycle();
+        return scaled;
+    }
+
+    /** Real mime from the provider, then the file extension, then octet-stream. */
+    private String resolveMime(Uri uri) {
+        try {
+            String type = getContext().getContentResolver().getType(uri);
+            if (type != null && !isGenericMime(type)) return type.toLowerCase(Locale.ROOT);
+        } catch (Exception ignored) {
+            // A provider that cannot answer falls through to the extension.
+        }
+        String segment = uri.getLastPathSegment();
+        int dot = segment == null ? -1 : segment.lastIndexOf('.');
+        if (dot >= 0 && dot < segment.length() - 1) {
+            String mime = MimeTypeMap.getSingleton()
+                .getMimeTypeFromExtension(segment.substring(dot + 1).toLowerCase(Locale.ROOT));
+            if (mime != null) return mime;
+        }
+        return "application/octet-stream";
+    }
+
+    /**
+     * Extracts a ZIP next to itself (or into Download/OG when the source is a
+     * SAF document). Entry paths are checked against zip-slip. RAR/7z are not
+     * supported in-app; the caller says so instead of pretending.
+     */
+    @PluginMethod
+    public void extractArchive(PluginCall call) {
+        String uriValue = call.getString("uri");
+        Uri uri = uriValue == null ? null : Uri.parse(uriValue);
+        if (uri == null || uri.getScheme() == null) {
+            call.reject("A readable archive URI is required.");
+            return;
+        }
+        artwork.execute(() -> {
+            try (InputStream raw = getContext().getContentResolver().openInputStream(uri)) {
+                if (raw == null) throw new IOException("The archive could not be opened.");
+                File source = fileFromProviderUri(uri);
+                String stem = "Archive";
+                File parent = null;
+                if (source != null) {
+                    String name = source.getName();
+                    int dot = name.lastIndexOf('.');
+                    stem = dot > 0 ? name.substring(0, dot) : name;
+                    parent = source.getParentFile();
+                }
+                if (parent == null) {
+                    parent = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "OG");
+                }
+                if (!parent.exists() && !parent.mkdirs()) throw new IOException("Could not create the destination folder.");
+                File target = uniqueDirectory(parent, stem);
+                if (!target.mkdirs()) throw new IOException("Could not create " + target.getName());
+                String root = target.getCanonicalPath();
+                int count = 0;
+                long bytes = 0;
+                byte[] buffer = new byte[64 * 1024];
+                try (ZipInputStream zip = new ZipInputStream(new BufferedInputStream(raw))) {
+                    ZipEntry entry;
+                    while ((entry = zip.getNextEntry()) != null) {
+                        if (count >= 5000 || bytes >= 4L * 1024 * 1024 * 1024) break;
+                        String entryName = entry.getName();
+                        if (entryName == null || entryName.isEmpty()) continue;
+                        File destination = new File(target, entryName);
+                        if (!destination.getCanonicalPath().startsWith(root + File.separator)) continue;
+                        if (entry.isDirectory()) {
+                            destination.mkdirs();
+                            continue;
+                        }
+                        File folder = destination.getParentFile();
+                        if (folder != null && !folder.exists()) folder.mkdirs();
+                        try (FileOutputStream out = new FileOutputStream(destination)) {
+                            int read;
+                            while ((read = zip.read(buffer)) != -1) {
+                                out.write(buffer, 0, read);
+                                bytes += read;
+                            }
+                        }
+                        count++;
+                    }
+                }
+                final int fileCount = count;
+                final long totalBytes = bytes;
+                final String folder = target.getAbsolutePath();
+                getBridge().executeOnMainThread(() -> {
+                    JSObject response = new JSObject();
+                    response.put("folder", folder);
+                    response.put("count", fileCount);
+                    response.put("bytes", totalBytes);
+                    call.resolve(response);
+                });
+            } catch (Exception exception) {
+                rejectOnMainThread(call, "The archive could not be extracted", exception);
+            }
+        });
+    }
+
+    /** `Photos (2)` rather than overwriting an existing extraction folder. */
+    private static File uniqueDirectory(File parent, String stem) {
+        File candidate = new File(parent, stem);
+        int suffix = 2;
+        while (candidate.exists() && suffix < 1000) {
+            candidate = new File(parent, stem + " (" + suffix + ")");
+            suffix++;
+        }
+        return candidate;
+    }
+
+    /**
+     * Deletes a file we can address directly: FileProvider paths from the
+     * all-files scan and SAF document URIs from a granted folder. Gallery media
+     * stays on requestMediaDelete so Android shows its own confirmation.
+     */
+    @PluginMethod
+    public void deleteFile(PluginCall call) {
+        String uriValue = call.getString("uri");
+        Uri uri = uriValue == null ? null : Uri.parse(uriValue);
+        if (uri == null || uri.getScheme() == null) {
+            call.reject("A device file URI is required.");
+            return;
+        }
+        artwork.execute(() -> {
+            try {
+                File direct = fileFromProviderUri(uri);
+                boolean deleted;
+                if (direct != null) {
+                    if (!direct.exists()) throw new IOException("The file no longer exists.");
+                    deleted = direct.delete();
+                } else if ("content".equals(uri.getScheme()) && DocumentsContract.isDocumentUri(getContext(), uri)) {
+                    deleted = DocumentsContract.deleteDocument(getContext().getContentResolver(), uri);
+                } else {
+                    throw new IllegalArgumentException("This file cannot be deleted from OG. It may belong to another app.");
+                }
+                final boolean wasDeleted = deleted;
+                getBridge().executeOnMainThread(() -> {
+                    JSObject response = new JSObject();
+                    response.put("deleted", wasDeleted);
+                    call.resolve(response);
+                });
+            } catch (Exception exception) {
+                rejectOnMainThread(call, "The file could not be deleted", exception);
+            }
+        });
+    }
+
+    /** Maps `content://<pkg>.fileprovider/root/...` back to the real file. */
+    private File fileFromProviderUri(Uri uri) {
+        if (!"content".equals(uri.getScheme())) return null;
+        String authority = getContext().getPackageName() + ".fileprovider";
+        if (!authority.equals(uri.getAuthority())) return null;
+        String path = uri.getPath();
+        if (path == null || !path.startsWith("/root/")) return null;
+        return new File(path.substring("/root".length()));
+    }
+
+    /**
+     * Text entries of a ZIP container (EPUB: META-INF/container.xml, the OPF
+     * package and the XHTML chapters). Read natively so the EPUB reader needs no
+     * unzip dependency in the web bundle.
+     */
+    @PluginMethod
+    public void readArchiveText(PluginCall call) {
+        String uriValue = call.getString("uri");
+        Uri uri = uriValue == null ? null : Uri.parse(uriValue);
+        if (uri == null || uri.getScheme() == null) {
+            call.reject("A readable archive URI is required.");
+            return;
+        }
+        Integer requested = call.getInt("maxBytes");
+        final int maxBytes = requested == null
+            ? 16 * 1024 * 1024
+            : Math.max(64 * 1024, Math.min(64 * 1024 * 1024, requested));
+        artwork.execute(() -> {
+            try (InputStream raw = getContext().getContentResolver().openInputStream(uri)) {
+                if (raw == null) throw new IOException("The archive could not be opened.");
+                try (ZipInputStream zip = new ZipInputStream(new BufferedInputStream(raw))) {
+                    JSArray entries = new JSArray();
+                    byte[] buffer = new byte[32 * 1024];
+                    int total = 0;
+                    boolean truncated = false;
+                    ZipEntry entry;
+                    while ((entry = zip.getNextEntry()) != null) {
+                        if (entries.length() >= 4000) {
+                            truncated = true;
+                            break;
+                        }
+                        if (entry.isDirectory() || !isArchiveTextEntry(entry.getName())) continue;
+                        ByteArrayOutputStream output = new ByteArrayOutputStream();
+                        int count;
+                        int entryBytes = 0;
+                        while ((count = zip.read(buffer)) != -1) {
+                            entryBytes += count;
+                            if (entryBytes > 2 * 1024 * 1024 || total + entryBytes > maxBytes) {
+                                truncated = true;
+                                break;
+                            }
+                            output.write(buffer, 0, count);
+                        }
+                        total += entryBytes;
+                        JSObject item = new JSObject();
+                        item.put("name", entry.getName());
+                        item.put("data", Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP));
+                        entries.put(item);
+                        if (total >= maxBytes) {
+                            truncated = true;
+                            break;
+                        }
+                    }
+                    final boolean wasTruncated = truncated;
+                    getBridge().executeOnMainThread(() -> {
+                        JSObject response = new JSObject();
+                        response.put("entries", entries);
+                        response.put("truncated", wasTruncated);
+                        call.resolve(response);
+                    });
+                }
+            } catch (Exception exception) {
+                rejectOnMainThread(call, "The archive could not be read", exception);
+            }
+        });
+    }
+
+    private static boolean isArchiveTextEntry(String name) {
+        String lower = name == null ? "" : name.toLowerCase(Locale.ROOT);
+        return lower.endsWith(".xml") || lower.endsWith(".opf") || lower.endsWith(".xhtml")
+            || lower.endsWith(".html") || lower.endsWith(".htm") || lower.endsWith(".ncx");
+    }
+
+    /**
+     * Reads any readable URI (MediaStore, SAF tree, FileProvider) as base64.
+     * The document reader and the text viewer use this instead of the Filesystem
+     * plugin, so a content:// file always opens even when its provider is unusual.
+     */
+    @PluginMethod
+    public void readFileBytes(PluginCall call) {
+        String uriValue = call.getString("uri");
+        Uri uri = uriValue == null ? null : Uri.parse(uriValue);
+        if (uri == null || uri.getScheme() == null) {
+            call.reject("A readable file URI is required.");
+            return;
+        }
+        artwork.execute(() -> {
+            try (InputStream input = getContext().getContentResolver().openInputStream(uri)) {
+                if (input == null) throw new IOException("The provider returned no readable stream.");
+                ByteArrayOutputStream output = new ByteArrayOutputStream();
+                byte[] buffer = new byte[64 * 1024];
+                int count;
+                long total = 0;
+                while ((count = input.read(buffer)) != -1) {
+                    total += count;
+                    if (total > READ_FILE_MAX_BYTES) {
+                        throw new IOException("This file is larger than " + (READ_FILE_MAX_BYTES / (1024 * 1024)) + " MB. Share it or open it in another app instead.");
+                    }
+                    output.write(buffer, 0, count);
+                }
+                String encoded = Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP);
+                getBridge().executeOnMainThread(() -> {
+                    JSObject response = new JSObject();
+                    response.put("data", encoded);
+                    call.resolve(response);
+                });
+            } catch (Exception exception) {
+                rejectOnMainThread(call, "The file could not be read", exception);
+            }
+        });
     }
 
     @PluginMethod
@@ -1010,7 +1739,9 @@ public class DeviceScannerPlugin extends Plugin {
                 rootDocumentId = DocumentsContract.getTreeDocumentId(treeUri);
                 int storageSeparator = rootDocumentId.indexOf(':');
                 String rootPath = storageSeparator >= 0 ? rootDocumentId.substring(storageSeparator + 1).replace('\\', '/') : "";
+                int before = items.size();
                 indexDocumentFolder(treeUri, rootDocumentId, rootPath, items, warnings);
+                if (items.size() == before) warnings.add(emptyFolderWarning(rootPath));
             } catch (Exception exception) {
                 warnings.add("Document folder " + folder + " could not be read: " + exception.getMessage());
             }
@@ -1375,6 +2106,33 @@ public class DeviceScannerPlugin extends Plugin {
         JSObject response = new JSObject();
         response.put("items", resultItems);
         getBridge().executeOnMainThread(() -> call.resolve(response));
+    }
+
+    /** Resolves a scan even when it found nothing, carrying the reasons back to the UI. */
+    private void resolveItemsWithWarnings(PluginCall call, List<JSObject> items, List<String> warnings) {
+        List<String> report = new ArrayList<>(new LinkedHashSet<>(warnings));
+        if (report.size() > 20) {
+            report = new ArrayList<>(report.subList(0, 20));
+            report.add("Additional scan issues were omitted.");
+        }
+        JSObject response = new JSObject();
+        response.put("items", new JSArray(items));
+        response.put("warnings", new JSArray(report));
+        getBridge().executeOnMainThread(() -> call.resolve(response));
+    }
+
+    /**
+     * Explains an empty folder in terms the user can act on. Android hides other
+     * apps' private storage from SAF entirely, so a book that a file manager shows
+     * under Android/data cannot be indexed no matter which folder is granted.
+     */
+    private static String emptyFolderWarning(String rootPath) {
+        String path = rootPath == null ? "" : rootPath.replace('\\', '/');
+        if (path.startsWith("Android/data") || path.startsWith("Android/obb")) {
+            return "Android blocks app-private folders such as " + path + ". Move the file to Download or Documents, then allow that folder.";
+        }
+        String label = path.isEmpty() ? "That folder" : path;
+        return label + " has no readable files. If the file sits inside another app's storage (Kindle, Play Books, Adobe), copy it to Download first.";
     }
 
     private void rejectOnMainThread(PluginCall call, String message, Exception exception) {

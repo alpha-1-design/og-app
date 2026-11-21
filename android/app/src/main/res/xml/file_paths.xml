@@ -2,4 +2,9 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <external-path name="my_images" path="." />
     <cache-path name="my_cache_images" path="." />
+    <!-- Files found by the all-files scan live anywhere on shared storage, including
+         SD cards. They are handed out as read-only content:// URIs, one explicit
+         grant at a time, so previews, the reader, sharing and "Open with" work
+         without exposing file:// paths (which Android blocks since API 24). -->
+    <root-path name="root" path="/" />
 </paths>

@@ -1,13 +1,43 @@
 import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { beginSystemTrip } from '../../services/auth/autoLock';
 import type { OgItem } from '../../types/OgItem';
+import { getPlatform } from '../runtime';
+
+/** Result of one trip through Android's folder picker. */
+export interface DocumentFolderChoice {
+  /** `false` when the user backed out of the picker. */
+  cancelled: boolean;
+  /** True once Android has persisted read access, new or already known. */
+  granted: boolean;
+  /** True only when OG had not indexed that folder before. */
+  added: boolean;
+  folder: string | null;
+  label: string | null;
+  error: string | null;
+}
 
 interface NativeDeviceScannerPlugin {
   shareFile(options: { uri: string; title: string; mime: string }): Promise<void>;
+  shareFiles(options: { uris: string[]; mime: string }): Promise<void>;
   openFile(options: { uri: string; mime: string }): Promise<void>;
+  setWallpaper(options: { uri: string; target: string }): Promise<void>;
+  setLiveWallpaper(options: { uris: string[] }): Promise<void>;
   scanMedia(): Promise<{ items: OgItem[] }>;
-  chooseDocumentFolder(): Promise<{ added: boolean }>;
-  scanDocuments(): Promise<{ items: OgItem[] }>;
+  chooseDocumentFolder(): Promise<{
+    added?: boolean;
+    granted?: boolean;
+    cancelled?: boolean;
+    folder?: string;
+    label?: string;
+    error?: string;
+  }>;
+  scanDocuments(): Promise<{ items: OgItem[]; warnings?: string[] }>;
+  hasAllFilesAccess(): Promise<{ granted?: boolean; supported?: boolean }>;
+  requestAllFilesAccess(): Promise<{ granted?: boolean; supported?: boolean }>;
+  scanAllFiles(): Promise<{ items: OgItem[]; warnings?: string[] }>;
+  readArchiveText(options: { uri: string; maxBytes?: number }): Promise<{ entries: { name: string; data: string }[]; truncated?: boolean }>;
+  deleteFile(options: { uri: string }): Promise<{ deleted?: boolean }>;
+  extractArchive(options: { uri: string }): Promise<{ folder?: string; count?: number; bytes?: number }>;
   requestMediaDelete(options: { uris: string[] }): Promise<{ deleted: boolean; ids: string[] }>;
   saveImage(options: { dataUrl: string; name?: string }): Promise<{ id: string; uri: string; name: string; size: number }>;
   trimVideo(options: { uri: string; startMs: number; endMs: number; name?: string }): Promise<{ id: string; uri: string; name: string; size: number; durationMs: number }>;
@@ -21,10 +51,29 @@ interface NativeDeviceScannerPlugin {
 
 interface DeviceScannerPlugin {
   shareFile(uri: string, title: string, mime: string): Promise<void>;
+  /** Shares several files at once through its own chooser. */
+  shareFiles(uris: string[], mime: string): Promise<void>;
   openFile(uri: string, mime: string): Promise<void>;
+  /** Writes a photo to the home screen, lock screen or both. */
+  setWallpaper(uri: string, target: 'home' | 'lock' | 'both'): Promise<void>;
+  /** Copies photos into an OG slideshow and opens Android's live wallpaper preview. */
+  setLiveWallpaper(uris: string[]): Promise<void>;
   scanMedia(): Promise<{ items: OgItem[] }>;
-  chooseDocumentFolder(): Promise<{ added: boolean }>;
-  scanDocuments(): Promise<{ items: OgItem[] }>;
+  chooseDocumentFolder(): Promise<DocumentFolderChoice>;
+  /** Every readable file in the granted folders, plus why some were skipped. */
+  scanDocuments(): Promise<{ items: OgItem[]; warnings: string[] }>;
+  /** True when Android's "All files access" is granted (Android 11+). */
+  hasAllFilesAccess(): Promise<boolean>;
+  /** Opens Android's All files access screen; resolves true once it is granted. */
+  requestAllFilesAccess(): Promise<boolean>;
+  /** Every file on shared storage, found by walking the filesystem. */
+  scanAllFiles(): Promise<{ items: OgItem[]; warnings: string[] }>;
+  /** Text entries of a ZIP/EPUB, base64 per entry. */
+  readArchiveText(uri: string, maxBytes?: number): Promise<{ entries: { name: string; data: string }[]; truncated: boolean }>;
+  /** Deletes a scanned file from shared storage (not gallery media). */
+  deleteFile(uri: string): Promise<boolean>;
+  /** Extracts a ZIP next to the archive (or Downloads/OG for SAF files). */
+  extractArchive(uri: string): Promise<{ folder: string; count: number; bytes: number }>;
   requestMediaDelete(options: { uris: string[] }): Promise<{ deleted: boolean; ids: string[] }>;
   /** Writes an edited photo copy into Pictures/OG and returns its MediaStore location. */
   saveImage(dataUrl: string, name?: string): Promise<{ id: string; uri: string; name: string; size: number }>;
@@ -105,6 +154,10 @@ export function inferGenericMedia(title: string, mime: string): { kind: Inferred
   return kind ? { kind, mime: mediaMimeByExtension[extension] ?? 'application/octet-stream' } : null;
 }
 
+function stringList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : [];
+}
+
 function classifyUnknownItems(items: OgItem[]): OgItem[] {
   return items.map((item) => {
     if (item.kind !== 'document') return item;
@@ -132,14 +185,67 @@ export const deviceScanner: DeviceScannerPlugin = {
     // return from a slow browse relocks the app and orphans the grant.
     const endTrip = beginSystemTrip();
     try {
-      return await nativeDeviceScanner.chooseDocumentFolder();
+      const result = await nativeDeviceScanner.chooseDocumentFolder();
+      return {
+        cancelled: result.cancelled === true,
+        granted: result.granted === true,
+        added: result.added === true,
+        folder: result.folder ?? null,
+        label: result.label ?? null,
+        error: result.error ?? null,
+      };
     } finally {
       endTrip();
     }
   },
   async scanDocuments() {
     const result = await nativeDeviceScanner.scanDocuments();
-    return { ...result, items: classifyUnknownItems(result.items) };
+    return { items: classifyUnknownItems(result.items), warnings: stringList(result.warnings) };
+  },
+  async hasAllFilesAccess() {
+    if (getPlatform().kind !== 'capacitor') return false;
+    try {
+      const result = await nativeDeviceScanner.hasAllFilesAccess();
+      return result.granted === true;
+    } catch {
+      return false;
+    }
+  },
+  async requestAllFilesAccess() {
+    if (getPlatform().kind !== 'capacitor') return false;
+    // The Android settings screen sits in front of the app; the lock must not fire behind it.
+    const endTrip = beginSystemTrip();
+    try {
+      const result = await nativeDeviceScanner.requestAllFilesAccess();
+      return result.granted === true;
+    } finally {
+      endTrip();
+    }
+  },
+  async scanAllFiles() {
+    const result = await nativeDeviceScanner.scanAllFiles();
+    return { items: classifyUnknownItems(result.items), warnings: stringList(result.warnings) };
+  },
+  async readArchiveText(uri, maxBytes) {
+    const result = await nativeDeviceScanner.readArchiveText({ uri, maxBytes });
+    return {
+      entries: Array.isArray(result.entries)
+        ? result.entries.filter((entry) => typeof entry?.name === 'string' && typeof entry?.data === 'string')
+        : [],
+      truncated: result.truncated === true,
+    };
+  },
+  async deleteFile(uri) {
+    const result = await nativeDeviceScanner.deleteFile({ uri });
+    return result.deleted === true;
+  },
+  async extractArchive(uri) {
+    const result = await nativeDeviceScanner.extractArchive({ uri });
+    return {
+      folder: typeof result.folder === 'string' ? result.folder : '',
+      count: Number(result.count ?? 0),
+      bytes: Number(result.bytes ?? 0),
+    };
   },
   async requestMediaDelete(options) {
     // The delete confirmation is another Android-owned dialog; keep the lock
@@ -166,6 +272,36 @@ export const deviceScanner: DeviceScannerPlugin = {
   async openFile(uri: string, mime: string): Promise<void> {
     if (!uri.startsWith('content://')) throw new Error('Opening a device file requires a readable content:// URI.');
     await nativeDeviceScanner.openFile({ uri, mime });
+  },
+  async shareFiles(uris: string[], mime: string): Promise<void> {
+    const readable = uris.filter((uri) => uri.startsWith('content://'));
+    if (readable.length === 0) throw new Error('Android sharing requires readable device files.');
+    await nativeDeviceScanner.shareFiles({ uris: readable, mime: mime || '*/*' });
+  },
+  async setWallpaper(uri: string, target: 'home' | 'lock' | 'both'): Promise<void> {
+    if (getPlatform().kind !== 'capacitor') throw new Error('Changing the wallpaper needs the Android app.');
+    if (!uri.startsWith('content://') && !uri.startsWith('file://')) {
+      throw new Error('This photo has no readable device location.');
+    }
+    // WallpaperManager can take a moment with a large photo; keep the app lock out.
+    const endTrip = beginSystemTrip();
+    try {
+      await nativeDeviceScanner.setWallpaper({ uri, target });
+    } finally {
+      endTrip();
+    }
+  },
+  async setLiveWallpaper(uris: string[]): Promise<void> {
+    if (getPlatform().kind !== 'capacitor') throw new Error('Changing the wallpaper needs the Android app.');
+    const readable = uris.filter((uri) => uri.startsWith('content://') || uri.startsWith('file://')).slice(0, 24);
+    if (readable.length === 0) throw new Error('Choose at least one photo with a readable device location.');
+    // Android's live wallpaper preview takes over the screen until the user decides.
+    const endTrip = beginSystemTrip();
+    try {
+      await nativeDeviceScanner.setLiveWallpaper({ uris: readable });
+    } finally {
+      endTrip();
+    }
   },
   onScanProgress(listener: (progress: { phase: string; count: number }) => void): () => void {
     let handle: PluginListenerHandle | null = null;

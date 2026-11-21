@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { DatabaseApi } from '../../platform';
-import { createAppearanceStore } from '../useAppearanceStore';
+import { THEME_MIRROR_KEY, createAppearanceStore } from '../useAppearanceStore';
 
 function memoryDatabase(): DatabaseApi {
   const records = new Map<string, unknown>();
@@ -23,6 +23,8 @@ function memoryDatabase(): DatabaseApi {
 }
 
 describe('useAppearanceStore', () => {
+  beforeEach(() => localStorage.clear());
+
   it('restores and saves a selected theme', async () => {
     const database = memoryDatabase();
     const appearance = createAppearanceStore(database);
@@ -34,6 +36,21 @@ describe('useAppearanceStore', () => {
     const restored = createAppearanceStore(database);
     await restored.getState().load();
     expect(restored.getState().theme).toBe('oled');
+  });
+
+  it('answers the saved theme from the mirror before the database is read', async () => {
+    await createAppearanceStore(memoryDatabase()).getState().saveTheme('dark');
+    expect(localStorage.getItem(THEME_MIRROR_KEY)).toBe('dark');
+
+    // A cold start builds the store before any database read finishes.
+    expect(createAppearanceStore(memoryDatabase()).getState().theme).toBe('dark');
+  });
+
+  it('mirrors the resolved theme when nothing is saved yet', async () => {
+    const database = memoryDatabase();
+    await createAppearanceStore(database).getState().load();
+
+    expect(localStorage.getItem(THEME_MIRROR_KEY)).toBe('light');
   });
 
   it('surfaces invalid saved appearance data', async () => {

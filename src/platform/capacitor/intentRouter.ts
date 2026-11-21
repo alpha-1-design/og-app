@@ -30,12 +30,23 @@ const nativeIntentRouter = registerPlugin<NativeIntentRouterPlugin>('IntentRoute
 /** The matroska container is tagged application/x-matroska by some file managers. */
 const VIDEO_ALIASES = new Set(['application/x-matroska']);
 
+/** Documents OG can actually render in-app: PDF, EPUB and plain text. */
+export function isReadableDocumentMime(mime: string): boolean {
+  const normalized = mime.trim().toLowerCase();
+  return (
+    normalized === 'application/pdf' ||
+    normalized === 'application/epub+zip' ||
+    normalized.startsWith('text/')
+  );
+}
+
 /** The kinds OG can actually route an incoming file to (null = not claimable). */
-export function kindForMime(mime: string): 'image' | 'video' | 'audio' | null {
+export function kindForMime(mime: string): 'image' | 'video' | 'audio' | 'document' | null {
   const normalized = mime.trim().toLowerCase();
   if (normalized.startsWith('image/')) return 'image';
   if (normalized.startsWith('video/') || VIDEO_ALIASES.has(normalized)) return 'video';
   if (normalized.startsWith('audio/')) return 'audio';
+  if (isReadableDocumentMime(normalized)) return 'document';
   return null;
 }
 
@@ -43,7 +54,8 @@ function normalize(payload: IncomingMediaPayload): IncomingMedia | null {
   const mime = (payload.mime ?? '').trim().toLowerCase();
   if (!payload.uri) return null;
   const routable =
-    mime.startsWith('image/') || mime.startsWith('video/') || mime.startsWith('audio/') || VIDEO_ALIASES.has(mime);
+    mime.startsWith('image/') || mime.startsWith('video/') || mime.startsWith('audio/')
+      || VIDEO_ALIASES.has(mime) || isReadableDocumentMime(mime);
   if (!routable) return null;
   return {
     action: payload.action === 'android.intent.action.SEND' ? 'send' : 'view',
@@ -55,8 +67,9 @@ function normalize(payload: IncomingMediaPayload): IncomingMedia | null {
 
 /**
  * Bridge for media other apps hand to OG ("Open with" and share intents).
- * The manifest claims image/*, video/*, audio/* and matroska; anything else
- * arriving here is ignored so OG never promises a viewer it does not have.
+ * The manifest claims image/*, video/*, audio/*, matroska and the documents
+ * OG renders (PDF, EPUB, text); anything else is ignored so OG never promises
+ * a viewer it does not have.
  */
 export const intentRouter = {
   /** The intent that started the app, if it carried media (cold start). */
@@ -88,7 +101,7 @@ export const intentRouter = {
 };
 
 /** A stand-in item so shared media flows through the same viewers as library files. */
-export function incomingItem(media: IncomingMedia, kind: 'image' | 'video' | 'audio'): OgItem {
+export function incomingItem(media: IncomingMedia, kind: 'image' | 'video' | 'audio' | 'document'): OgItem {
   const name = media.title || 'Shared media';
   return {
     id: `incoming-${media.uri}`,
