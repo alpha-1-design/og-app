@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ExternalLink, Github, Mail, RefreshCw, ShieldCheck } from 'lucide-react';
+import { ExternalLink, FileText, Github, Mail, RefreshCw, ShieldCheck } from 'lucide-react';
 import {
   APP_NAME,
   APP_VERSION,
@@ -10,6 +10,7 @@ import {
 import { getPlatform } from '../../platform/runtime';
 import { readCrashes } from '../../services/crashCapture';
 import { reportRecipient, sendIssueReport } from '../../services/diagnostics';
+import { LegalPage, type LegalDocumentId } from './LegalPage';
 import {
   checkForUpdate,
   getUpdateContext,
@@ -46,6 +47,7 @@ export function AboutSection() {
   const [sendingReport, setSendingReport] = useState(false);
   const [reportError, setReportError] = useState<string | null>(null);
   const [reportSent, setReportSent] = useState(false);
+  const [legal, setLegal] = useState<LegalDocumentId | null>(null);
 
   // Counted when the panel opens so the number reflects this visit's captures.
   const [crashCount, setCrashCount] = useState(0);
@@ -148,6 +150,32 @@ export function AboutSection() {
               F-Droid listing
               <ExternalLink size={13} className="text-[var(--muted-2)]" aria-hidden="true" />
             </a>
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="legal-heading" className="space-y-3">
+        <Heading id="legal-heading">Legal</Heading>
+        <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+          <p className="text-sm font-medium">Terms of Service and Privacy Policy</p>
+          <p className="mt-1 text-xs leading-relaxed text-[var(--muted)]">
+            The complete text that applies to this app, readable offline — no browser needed.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setLegal('terms')}
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[var(--border)] px-3.5 text-sm font-medium hover:bg-[var(--hover)]"
+            >
+              <FileText size={15} aria-hidden="true" /> Terms of Service
+            </button>
+            <button
+              type="button"
+              onClick={() => setLegal('privacy')}
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[var(--border)] px-3.5 text-sm font-medium hover:bg-[var(--hover)]"
+            >
+              <ShieldCheck size={15} aria-hidden="true" /> Privacy Policy
+            </button>
           </div>
         </div>
       </section>
@@ -286,6 +314,8 @@ export function AboutSection() {
           )}
         </div>
       </section>
+
+      {legal && <LegalPage document={legal} onClose={() => setLegal(null)} />}
     </>
   );
 }
