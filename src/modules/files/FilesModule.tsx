@@ -1600,7 +1600,10 @@ export function FilesModule({
                 const selected = selecting ? selectionIds.has(item.id) : selectedId === item.id;
                 const previewable = item.kind === 'image' || item.kind === 'video' || item.mime === 'application/pdf';
                 return (
-                  <li key={item.id} className="min-w-0">
+                  <li
+                    key={item.id}
+                    className="min-w-0 [content-visibility:auto] [contain-intrinsic-size:auto_180px]"
+                  >
                     <button
                       type="button"
                       aria-pressed={selected}

@@ -12,8 +12,21 @@ interface MediaArtworkProps {
   shape?: 'square' | 'poster' | 'tile' | 'banner';
 }
 
+// Bounded on purpose: a library of thousands of screenshots would otherwise
+// pin every decoded preview in memory for the rest of the session.
+const ARTWORK_CACHE_LIMIT = 160;
 const artworkCache = new Map<string, string | null>();
 const inFlight = new Map<string, Promise<string | null>>();
+
+function cacheArtwork(id: string, value: string | null): void {
+  artworkCache.delete(id);
+  artworkCache.set(id, value);
+  while (artworkCache.size > ARTWORK_CACHE_LIMIT) {
+    const oldest = artworkCache.keys().next().value;
+    if (oldest === undefined) break;
+    artworkCache.delete(oldest);
+  }
+}
 
 /** True when Android can decode a preview from this item (media, photos, PDFs). */
 function supportsDevicePreview(item: OgItem): boolean {
@@ -49,12 +62,12 @@ async function loadDeviceArtwork(item: OgItem): Promise<string | null> {
         : null;
     })
     .then((result) => {
-      artworkCache.set(item.id, result);
+      cacheArtwork(item.id, result);
       if (result) rememberArtwork(item, result);
       return result;
     })
     .catch(() => {
-      artworkCache.set(item.id, null);
+      cacheArtwork(item.id, null);
       return null;
     })
     .finally(() => inFlight.delete(item.id));
@@ -108,6 +121,7 @@ export function MediaArtwork({ item, shape = 'square' }: MediaArtworkProps) {
           alt=""
           aria-hidden="true"
           loading="lazy"
+          decoding="async"
           onError={() => setFailed(true)}
           className={`h-full w-full ${isBanner || (isTile && item.kind === 'document') ? 'object-contain' : 'object-cover'}`}
         />
