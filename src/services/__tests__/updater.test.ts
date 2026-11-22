@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { APP_VERSION, FDROID_URL } from '../../config/appInfo';
+import { APP_VERSION } from '../../config/appInfo';
 import {
   channelForInstaller,
   checkForUpdate,
   isNewerVersion,
+  updateAdvice,
   updateDestination,
 } from '../updater';
 
@@ -33,14 +34,14 @@ describe('updater', () => {
   });
 
   it('classifies F-Droid and store installs conservatively', () => {
-    expect(channelForInstaller('org.fdroid.fdroid', 'capacitor')).toBe('fdroid');
-    expect(channelForInstaller('org.fdroid.fdroid.privileged', 'capacitor')).toBe('fdroid');
+    expect(channelForInstaller('org.fdroid.fdroid', 'capacitor')).toBe('android');
+    expect(channelForInstaller('org.fdroid.fdroid.privileged', 'capacitor')).toBe('android');
     expect(channelForInstaller('com.android.vending', 'capacitor')).toBe('android');
     expect(channelForInstaller('', 'capacitor')).toBe('github');
     expect(channelForInstaller('org.fdroid.fdroid', 'web')).toBe('web');
   });
 
-  it('sends F-Droid installs to F-Droid instead of a GitHub APK', async () => {
+  it('never offers a GitHub APK to a store install', async () => {
     const result = await checkForUpdate({
       fetch: mockFetch(),
       platformKind: 'capacitor',
@@ -48,11 +49,11 @@ describe('updater', () => {
       now: () => 1234,
     });
 
-    expect(result.channel).toBe('fdroid');
+    expect(result.channel).toBe('android');
     expect(result.updateAvailable).toBe(true);
     expect(result.latest?.version).toBe('0.3.0');
     expect(result.checkedAt).toBe(1234);
-    expect(updateDestination(result)).toBe(FDROID_URL);
+    expect(updateAdvice(result)).toContain('app store');
     expect(result.latest?.apkUrl).toBeTruthy();
   });
 

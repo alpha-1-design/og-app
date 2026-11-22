@@ -22,7 +22,6 @@ const PERMISSION_LABELS: Record<string, { label: string; reason: string }> = {
 export const NETWORK_PATHS: WarningEntry[] = [
   { level: 'info', text: 'No telemetry, analytics, ads or crash reporting exist anywhere in OG.' },
   { level: 'info', text: 'Update checks are opt-in: tapping Check for updates reads the public GitHub release feed. No library, note or device data is sent.' },
-  { level: 'info', text: 'F-Droid installs are sent to F-Droid, because F-Droid signs its own builds. OG never offers a GitHub APK as an in-place update.' },
   { level: 'info', text: 'PDF rendering, lyrics, artwork fallbacks and all assets are bundled or read from local storage.' },
   { level: 'info', text: 'Online enrichment (e.g. community lyrics lookup) is planned strictly as an opt-in feature; no such request exists in the current build.' },
 ];

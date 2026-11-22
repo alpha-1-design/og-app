@@ -6,7 +6,10 @@ import android.util.Log;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.Charset;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 
@@ -126,7 +129,39 @@ public final class EmbeddedLyrics {
             if (Character.isISOControl(ch) || ch == '\uFFFD') bad++;
         }
         if (total == 0 || bad > total * 0.02) return null;
+        if (looksScrambled(cleaned)) return null;
         return cleaned;
+    }
+
+    /**
+     * Bytes pulled from the wrong frame offset decode into plausible Unicode:
+     * Han, kana, Greek, Cyrillic and box-drawing all at once. No lyric does
+     * that, so treat such a payload as "no lyrics" instead of showing soup.
+     */
+    private static boolean looksScrambled(String value) {
+        int sample = Math.min(value.length(), 4000);
+        if (sample < 12) return false;
+        int latin = 0, cjk = 0, kana = 0, hangul = 0, cyrillic = 0, greek = 0, arabic = 0, hebrew = 0, indic = 0, thai = 0, decorative = 0;
+        for (int index = 0; index < sample; index++) {
+            char ch = value.charAt(index);
+            int code = ch;
+            if (code < 0x0250) latin++;
+            else if (code >= 0x0370 && code <= 0x03ff) greek++;
+            else if (code >= 0x0400 && code <= 0x052f) cyrillic++;
+            else if (code >= 0x0590 && code <= 0x05ff) hebrew++;
+            else if (code >= 0x0600 && code <= 0x06ff) arabic++;
+            else if (code >= 0x0900 && code <= 0x097f) indic++;
+            else if (code >= 0x0e00 && code <= 0x0e7f) thai++;
+            else if (code >= 0x3040 && code <= 0x30ff) kana++;
+            else if (code >= 0xac00 && code <= 0xd7af) hangul++;
+            else if (code >= 0x4e00 && code <= 0x9fff) cjk++;
+            else if (code >= 0x2500 && code <= 0x25ff) decorative++;
+        }
+        if (decorative > sample * 0.02) return true;
+        int active = 0;
+        int[] groups = {latin, cjk, kana, hangul, cyrillic, greek, arabic, hebrew, indic, thai};
+        for (int count : groups) if (count >= sample * 0.01) active++;
+        return active >= 4;
     }
 
     /** [encoding][language 3][descriptor terminated][text]. */
@@ -347,35 +382,57 @@ public final class EmbeddedLyrics {
         int length = end - start;
         if (length <= 0) return "";
         if (encoding == 0) {
-            boolean hasHighByte = false;
-            for (int index = start; index < end; index++) {
-                if ((data[index] & 0x80) != 0) {
-                    hasHighByte = true;
-                    break;
-                }
-            }
-            if (hasHighByte) {
-                String utf8 = new String(data, start, length, StandardCharsets.UTF_8);
-                if (!utf8.contains("\uFFFD")) return utf8;
+            String utf8 = strictUtf8(data, start, length);
+            if (utf8 != null) return utf8;
+            // Chinese taggers routinely store GBK under the Latin-1 flag.
+            String gbk = new String(data, start, length, Charset.forName("GBK"));
+            if (gbk.indexOf('\uFFFD') < 0 && gbk.codePoints().anyMatch(code -> code >= 0x4e00 && code <= 0x9fff)) {
+                return gbk;
             }
             return new String(data, start, length, StandardCharsets.ISO_8859_1);
         }
-        if (encoding == 1 && length >= 2) {
+        if ((encoding == 1 || encoding == 2) && length >= 2) {
             boolean bom = (data[start] == (byte) 0xFF && data[start + 1] == (byte) 0xFE)
                 || (data[start] == (byte) 0xFE && data[start + 1] == (byte) 0xFF);
-            if (!bom) {
-                int evenZeros = 0;
-                int oddZeros = 0;
-                int stop = Math.min(end, start + 400);
-                for (int index = start; index < stop; index++) {
-                    if (data[index] != 0) continue;
-                    if ((index - start) % 2 == 0) evenZeros++;
-                    else oddZeros++;
-                }
-                return new String(data, start, length, evenZeros > oddZeros ? StandardCharsets.UTF_16BE : StandardCharsets.UTF_16LE);
+            if (bom) return new String(data, start, length, StandardCharsets.UTF_16);
+            // Plenty of writers keep the UTF-16 flag but write UTF-8. Decoding
+            // those bytes as UTF-16 is exactly how lyrics became CJK soup.
+            String utf8 = strictUtf8(data, start, length);
+            if (utf8 != null) return utf8;
+            int evenZeros = 0;
+            int oddZeros = 0;
+            int stop = Math.min(end, start + 400);
+            for (int index = start; index < stop; index++) {
+                if (data[index] != 0) continue;
+                if ((index - start) % 2 == 0) evenZeros++;
+                else oddZeros++;
             }
+            return new String(data, start, length, evenZeros > oddZeros ? StandardCharsets.UTF_16BE : StandardCharsets.UTF_16LE);
         }
         return new String(data, start, length, charset);
+    }
+
+    /**
+     * UTF-8 decode that refuses rather than substituting: NULs mean this is
+     * UTF-16, and a payload without any multi-byte sequence is plain ASCII.
+     */
+    private static String strictUtf8(byte[] data, int start, int length) {
+        boolean multiByte = false;
+        for (int index = start; index < start + length; index++) {
+            int value = data[index] & 0xFF;
+            if (value == 0) return null;
+            if (value >= 0x80) multiByte = true;
+        }
+        if (!multiByte) return null;
+        try {
+            return StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(data, start, length))
+                .toString();
+        } catch (CharacterCodingException exception) {
+            return null;
+        }
     }
 
     /** Skips one encoding-aware terminated string; returns {contentEnd, valueEnd}. */

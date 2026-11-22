@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { ArrowUpDown, Disc3, Heart, Music2, Play, Search, Shuffle } from 'lucide-react';
 import { clsx } from 'clsx';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { ScrollRail } from '../../components/ScrollRail';
 import { useStore, type StoreApi } from 'zustand';
 import type { OgItem } from '../../types/OgItem';
 import { MediaArtwork } from '../media/MediaArtwork';
@@ -88,6 +89,7 @@ export function MusicModule({
   const [renameItem, setRenameItem] = useState<OgItem | null>(null);
   const longPressTimer = useRef<number | null>(null);
   const longPressFired = useRef(false);
+  const scrollRef = useRef<HTMLElement | null>(null);
   const cancelLongPress = () => {
     if (longPressTimer.current !== null) {
       window.clearTimeout(longPressTimer.current);
@@ -216,7 +218,8 @@ export function MusicModule({
   };
 
   return (
-    <section aria-labelledby="music-title" aria-busy={loading || scanning} className="flex h-full min-h-0 flex-col overflow-y-auto bg-[var(--bg)] text-[var(--text)]">
+    <section ref={scrollRef} aria-labelledby="music-title" aria-busy={loading || scanning} className="flex h-full min-h-0 flex-col overflow-y-auto bg-[var(--bg)] text-[var(--text)]">
+      <ScrollRail targetRef={scrollRef} label="Music" refreshKey={`${audio.length}:${voiceNoteView}`} />
       <header
         data-artwork-tone="true"
         className={clsx('relative isolate flex-none overflow-hidden border-b border-[var(--border)] px-4 pb-4 pt-5 sm:px-6', audio.length === 0 && !loading && 'hidden')}

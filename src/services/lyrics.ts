@@ -170,6 +170,66 @@ export function decodeLyricsBytes(bytes: Uint8Array): string {
   }
 }
 
+/**
+ * Characters every real Chinese lyric leans on. GBK/Big5 mojibake and tag
+ * bytes decoded as UTF-16 produce plenty of rare Han characters but almost
+ * none of these, so density is what separates words from soup.
+ */
+const COMMON_HAN = new Set(
+  '的一是不了在人有我他她它你您們们這这那們们個个中大小上天日年月時时來来去說说看聽听想要會会能就都而及與与和也還还愛爱心夢梦風风花雨雲云歌聲声唱曲情間间裡里為为對对沒没開开關关誰谁讓让給给從从見见頭头長长東东西南北前後后裡里走到的过了起著着好多少真假分別别因果子女男老新舊旧白黑紅红黃黄藍蓝綠绿光明暗夜晚早春夏秋冬生死哭笑眼淚泪手足身魂神靈灵世界路車车家國国城市山水河海地空星辰陽阳月亮亮火冰雪石木林鳥鸟魚鱼狗爸媽妈友朋時时唱愛爱'.split(''),
+);
+
+/**
+ * Detects text that only looks like words. Random tag bytes decoded as UTF-16,
+ * a payload pulled from the wrong frame offset, or UTF-8 lyrics read through a
+ * GBK decoder arrive as valid Unicode and sail past the control-character
+ * check — yet no real lyric mixes Han, kana, Greek, Cyrillic, Arabic and
+ * box-drawing in one paragraph, and Han text made entirely of rare characters
+ * is a decode accident, not a song.
+ */
+export function looksLikeScrambledLyrics(source: string): boolean {
+  const sample = source.slice(0, 4000);
+  if (sample.length < 12) return false;
+  let latin = 0;
+  let cjk = 0;
+  let kana = 0;
+  let hangul = 0;
+  let cyrillic = 0;
+  let greek = 0;
+  let arabic = 0;
+  let hebrew = 0;
+  let indic = 0;
+  let thai = 0;
+  let decorative = 0;
+  for (const char of sample) {
+    const code = char.codePointAt(0) ?? 0;
+    if (code < 0x0250) latin += 1;
+    else if (code >= 0x0370 && code <= 0x03ff) greek += 1;
+    else if (code >= 0x0400 && code <= 0x052f) cyrillic += 1;
+    else if (code >= 0x0590 && code <= 0x05ff) hebrew += 1;
+    else if (code >= 0x0600 && code <= 0x06ff) arabic += 1;
+    else if (code >= 0x0900 && code <= 0x097f) indic += 1;
+    else if (code >= 0x0e00 && code <= 0x0e7f) thai += 1;
+    else if (code >= 0x3040 && code <= 0x30ff) kana += 1;
+    else if (code >= 0xac00 && code <= 0xd7af) hangul += 1;
+    else if (code >= 0x4e00 && code <= 0x9fff) cjk += 1;
+    else if (code >= 0x2500 && code <= 0x25ff) decorative += 1;
+  }
+  const total = sample.length;
+  // Box drawing, blocks and geometric shapes do not belong in a song lyric.
+  if (decorative > total * 0.02) return true;
+  // A Han-only payload with no everyday characters is mojibake, not Mandarin
+  // or Cantonese. Japanese keeps kana, so it is exempt.
+  if (cjk >= 20 && kana < total * 0.01) {
+    let common = 0;
+    for (const char of sample) if (COMMON_HAN.has(char)) common += 1;
+    if (common < cjk * 0.15) return true;
+  }
+  const activeScripts = [latin, cjk, kana, hangul, cyrillic, greek, arabic, hebrew, indic, thai]
+    .filter((count) => count >= total * 0.01).length;
+  return activeScripts >= 4;
+}
+
 /** A lyric source once it is safe to store and display, or null if it is junk. */
 export function usableLyricsText(source: string | null | undefined): string | null {
   if (!source) return null;
@@ -177,6 +237,7 @@ export function usableLyricsText(source: string | null | undefined): string | nu
   if (looksLikeBinaryText(source)) return null;
   const clean = sanitizeLyricsText(source);
   if (!clean || looksLikeBinaryText(clean)) return null;
+  if (looksLikeScrambledLyrics(clean)) return null;
   return clean;
 }
 

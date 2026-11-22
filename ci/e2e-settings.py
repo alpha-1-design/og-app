@@ -88,7 +88,8 @@ with sync_playwright() as p:
     check(pg.get_by_role("heading", name="About", exact=True).count() > 0, "About section is present")
     check("Version 0.2.0" in settings_text, "About shows the installed version")
     check(pg.get_by_role("link", name="Source code").count() > 0, "About links to the source repository")
-    check(pg.get_by_role("link", name="F-Droid listing").count() > 0, "About links to the F-Droid listing")
+    check(pg.get_by_role("link", name="F-Droid listing").count() == 0,
+          "About does not advertise an F-Droid listing before OG is published there")
     check(pg.get_by_role("button", name="Check for updates").count() > 0, "manual update check is available")
 
     pg.get_by_role("button", name="Check for updates").first.click()

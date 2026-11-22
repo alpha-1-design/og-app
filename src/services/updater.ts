@@ -1,13 +1,8 @@
-import {
-  APP_VERSION,
-  FDROID_URL,
-  LATEST_RELEASE_API,
-  RELEASES_URL,
-} from '../config/appInfo';
+import { APP_VERSION, LATEST_RELEASE_API, RELEASES_URL } from '../config/appInfo';
 import { getNativeInstallInfo } from '../platform/capacitor/appInfo';
 import { getPlatform } from '../platform/runtime';
 
-export type UpdateChannel = 'web' | 'fdroid' | 'github' | 'android';
+export type UpdateChannel = 'web' | 'github' | 'android';
 
 export interface InstallInfo {
   installer: string;
@@ -61,12 +56,15 @@ interface GitHubRelease {
 
 const FALLBACK_INSTALL: InstallInfo = { installer: '', version: '', versionCode: 0 };
 
-/** F-Droid signs builds itself, so a GitHub APK must never be offered as an in-place update. */
+/**
+ * OG is published through GitHub releases for now. F-Droid and other stores
+ * sign their own builds, so those installs are treated as store builds and
+ * never pointed at a GitHub APK.
+ */
 export function channelForInstaller(installer: string, platformKind = 'web'): UpdateChannel {
   if (platformKind !== 'capacitor') return 'web';
   const source = installer.toLowerCase();
-  if (source.includes('fdroid')) return 'fdroid';
-  if (source.includes('vending') || source.includes('amazon')) return 'android';
+  if (source.includes('fdroid') || source.includes('vending') || source.includes('amazon')) return 'android';
   return 'github';
 }
 
@@ -80,14 +78,10 @@ export function isNewerVersion(latest: string, current: string): boolean {
 }
 
 export function updateDestination(result: UpdateCheckResult): string {
-  if (result.channel === 'fdroid') return FDROID_URL;
   return result.latest?.htmlUrl || RELEASES_URL;
 }
 
 export function updateAdvice(result: UpdateCheckResult): string {
-  if (result.channel === 'fdroid') {
-    return 'F-Droid signs its own builds. Open the F-Droid listing to update; do not side-load a GitHub APK over this install.';
-  }
   if (result.channel === 'web') {
     return 'The web build is served fresh. The check only read the public release feed; no library data was sent and no APK is needed.';
   }

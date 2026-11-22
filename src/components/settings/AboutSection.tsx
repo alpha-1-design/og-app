@@ -1,12 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ExternalLink, FileText, Github, Mail, RefreshCw, ShieldCheck } from 'lucide-react';
-import {
-  APP_NAME,
-  APP_VERSION,
-  FDROID_URL,
-  REPO_URL,
-  RELEASES_URL,
-} from '../../config/appInfo';
+import { APP_NAME, APP_VERSION, REPO_URL, RELEASES_URL } from '../../config/appInfo';
 import { getPlatform } from '../../platform/runtime';
 import { readCrashes } from '../../services/crashCapture';
 import { reportRecipient, sendIssueReport } from '../../services/diagnostics';
@@ -22,7 +16,6 @@ import {
 
 const CHANNEL_LABEL: Record<UpdateChannel, string> = {
   web: 'Web build',
-  fdroid: 'F-Droid build',
   github: 'Direct install',
   android: 'Store build',
 };
@@ -105,12 +98,7 @@ export function AboutSection() {
 
   const currentVersion = result?.currentVersion || APP_VERSION;
   const destination = result ? updateDestination(result) : RELEASES_URL;
-  const actionLabel =
-    channel === 'fdroid'
-      ? 'Open in F-Droid'
-      : channel === 'web'
-        ? 'View release notes'
-        : 'View signed release';
+  const actionLabel = channel === 'web' ? 'View release notes' : 'View signed release';
 
   return (
     <>
@@ -139,15 +127,6 @@ export function AboutSection() {
               className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[var(--border)] px-3.5 text-sm font-medium hover:bg-[var(--hover)]"
             >
               <Github size={15} aria-hidden="true" /> Source code
-              <ExternalLink size={13} className="text-[var(--muted-2)]" aria-hidden="true" />
-            </a>
-            <a
-              href={FDROID_URL}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[var(--border)] px-3.5 text-sm font-medium hover:bg-[var(--hover)]"
-            >
-              F-Droid listing
               <ExternalLink size={13} className="text-[var(--muted-2)]" aria-hidden="true" />
             </a>
           </div>
@@ -238,9 +217,7 @@ export function AboutSection() {
 
           {!result && (
             <p className="mt-3 text-[11px] leading-relaxed text-[var(--muted-2)]">
-              {channel === 'fdroid'
-                ? 'F-Droid signs its own builds. Updates open the F-Droid listing, never a GitHub APK.'
-                : 'Nothing is sent until you tap. The check only reads the public release feed.'}
+              Nothing is sent until you tap. The check only reads the public release feed.
             </p>
           )}
         </div>

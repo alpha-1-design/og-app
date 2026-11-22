@@ -3,6 +3,7 @@ import {
   activeLyricLine,
   decodeLyricsBytes,
   looksLikeBinaryText,
+  looksLikeScrambledLyrics,
   looksLikeLrc,
   normalizePastedLyrics,
   parseLyrics,
@@ -174,6 +175,28 @@ describe('lyric text safety', () => {
     expect(looksLikeBinaryText('\u0000\u0001junk\u0002\u0003\u0004')).toBe(true);
     expect(usableLyricsText('\u0000\u0000\u0000binary')).toBeNull();
     expect(usableLyricsText('[00:01] fine')).toBe('[00:01] fine');
+  });
+
+  it('rejects CJK mojibake instead of showing it as lyrics', () => {
+    // “一閃一閃亮晶晶，滿天都是小星星” decoded through GBK — the soup a
+    // tester saw in place of the real lyrics.
+    const mangled = '涓€闁冧竴闁冧寒鏅舵櫠锛屾豢澶╅兘鏄皬鏄熸槦';
+    expect(looksLikeScrambledLyrics(mangled)).toBe(true);
+    expect(usableLyricsText(mangled)).toBeNull();
+  });
+
+  it('keeps real Chinese and Japanese lyrics', () => {
+    const chinese = '月亮代表我的心\n你問我愛你有多深\n我愛你有幾分\n我的情也真\n我的愛也真';
+    expect(looksLikeScrambledLyrics(chinese)).toBe(false);
+    expect(usableLyricsText(chinese)).toBe(chinese);
+    const japanese = '君のことが好きだよ\nずっと一緒にいたい\n今夜の月はきれいだね';
+    expect(looksLikeScrambledLyrics(japanese)).toBe(false);
+  });
+
+  it('rejects a payload that only mixes scripts by accident', () => {
+    const soup = '媽揉剮┐づ崑βξж دא媽揉剮┐づ崑βξж دא媽揉剮┐づ崑';
+    expect(looksLikeScrambledLyrics(soup)).toBe(true);
+    expect(usableLyricsText(soup)).toBeNull();
   });
 
   it('round-trips tapped syncing through LRC', () => {

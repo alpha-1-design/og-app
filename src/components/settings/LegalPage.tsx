@@ -29,7 +29,7 @@ const TERMS: LegalDocument = {
       heading: '1. Accepting these terms',
       paragraphs: [
         'By installing or using OG you agree to these terms. If you do not agree, uninstall the app and stop using it.',
-        'OG is free software distributed through this repository and, where listed, F-Droid. Using it does not create an account, a subscription or a support contract.',
+        'OG is free software distributed through this repository. Using it does not create an account, a subscription or a support contract.',
       ],
     },
     {
@@ -86,7 +86,7 @@ const TERMS: LegalDocument = {
     {
       heading: '9. Third-party components and links',
       paragraphs: [
-        'OG is built on open-source libraries and links to external services such as GitHub and F-Droid. Those components and sites have their own licences and terms, and the developer is not responsible for their content or availability.',
+        'OG is built on open-source libraries and links to external services such as GitHub. Those components and sites have their own licences and terms, and the developer is not responsible for their content or availability.',
       ],
     },
     {
@@ -169,7 +169,7 @@ const PRIVACY: LegalDocument = {
       items: [
         'Update check: when you tap "Check for updates", the app requests the public release feed from GitHub. The request contains no account, identifier or file information, and GitHub sees your IP address as with any website.',
         'Issue report: when you tap "Create report", the app prepares a text file with the app version, device model, Android version and the last few captured errors, then hands it to your email app. Nothing is sent until you send that email yourself.',
-        'Links you open: tapping a link to GitHub, F-Droid or another site opens it in your browser, where that site’s own privacy policy applies.',
+        'Links you open: tapping a link to GitHub or another site opens it in your browser, where that site’s own privacy policy applies.',
         'Sharing: when you share a file, Android’s share sheet passes it to the app you pick. What that app does with it is outside OG’s control.',
         'Incoming files: if you open a file from another app into OG, that app chose to share it with OG; OG only reads what it was given.',
       ],
@@ -205,7 +205,7 @@ const PRIVACY: LegalDocument = {
     {
       heading: '10. Third parties',
       paragraphs: [
-        'The only third parties involved are the ones you interact with directly: GitHub for release information and source code, F-Droid for distribution, and your email provider when you send a report. Each of those services has its own privacy policy.',
+        'The only third parties involved are the ones you interact with directly: GitHub for release information and source code, and your email provider when you send a report. Each of those services has its own privacy policy.',
       ],
     },
     {

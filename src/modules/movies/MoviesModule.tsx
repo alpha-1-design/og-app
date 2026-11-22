@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUpDown, Bookmark, Check, Clapperboard, Play, Search } from 'lucide-react';
 import { clsx } from 'clsx';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { ScrollRail } from '../../components/ScrollRail';
 import { useStore, type StoreApi } from 'zustand';
 import type { OgItem } from '../../types/OgItem';
 import { MediaArtwork } from '../media/MediaArtwork';
@@ -203,6 +204,7 @@ export function MoviesModule({
   const [query, setQuery] = useState('');
   const [genre, setGenre] = useState('');
   const [viewing, setViewing] = useState<ViewingFilter>('all');
+  const scrollRef = useRef<HTMLElement | null>(null);
   const [showSeries, setShowSeries] = useState(false);
   const [organizationId, setOrganizationId] = useState('');
   const [sort, setSort] = useState<MovieSort>('recent');
@@ -337,7 +339,8 @@ export function MoviesModule({
   };
 
   return (
-    <section aria-labelledby="movies-title" aria-busy={loading || scanning} className="flex h-full min-h-0 flex-col overflow-y-auto bg-[var(--bg)] text-[var(--text)]">
+    <section ref={scrollRef} aria-labelledby="movies-title" aria-busy={loading || scanning} className="flex h-full min-h-0 flex-col overflow-y-auto bg-[var(--bg)] text-[var(--text)]">
+      <ScrollRail targetRef={scrollRef} label="Movies" refreshKey={`${filtered.length}:${viewing}:${showSeries}`} />
       <header className={clsx('flex-none border-b border-[var(--border)] px-4 pb-4 pt-5 sm:px-6', movies.length === 0 && !loading && 'hidden')}>
         <div className="mx-auto w-full max-w-6xl">
           <div className="mb-3 flex items-center gap-3">

@@ -1,5 +1,6 @@
 import { clsx } from 'clsx';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { ScrollRail } from '../../components/ScrollRail';
 import {
   Archive,
   AudioLines,
@@ -179,6 +180,7 @@ export function FilesModule({
   const longPressTimer = useRef<number | null>(null);
   const longPressFired = useRef(false);
   const lastScrollTop = useRef(0);
+  const contentScrollRef = useRef<HTMLDivElement | null>(null);
   const [removalMessage, setRemovalMessage] = useState<string | null>(null);
   const [readerDocument, setReaderDocument] = useState<{ item: OgItem; bytes: ArrayBuffer | null } | null>(null);
   const [readerError, setReaderError] = useState<string | null>(null);
@@ -1034,6 +1036,7 @@ export function FilesModule({
       aria-busy={loading || scanning}
       className="flex h-full min-h-0 flex-col bg-[var(--bg)] text-[var(--text)]"
     >
+      <ScrollRail targetRef={contentScrollRef} label="Files" refreshKey={`${visibleFiles.length}:${filter}`} />
       {discoveredDownloads.length > 0 && filter !== 'trash' && (
         <aside className="flex-none border-b border-[var(--border)] bg-[var(--accent-files-soft)] px-4 py-3 sm:px-6" aria-label="New Downloads">
           <div className="mx-auto flex max-w-6xl items-start gap-3">
@@ -1200,9 +1203,11 @@ export function FilesModule({
             </div>
           </div>
 
-          <div className={clsx('overflow-hidden transition-all duration-200', chipsHidden ? 'max-h-0 opacity-0' : 'max-h-44 opacity-100')}>
-            <div className="-mx-1 px-1 pb-1">
-              <div role="group" aria-label="Filter files" className="flex flex-wrap gap-2">
+          {/* One horizontal row on purpose: wrapping pushed the list halfway
+              down the screen on phones. Keep it scrollable — see AGENTS.md. */}
+          <div className={clsx('overflow-hidden transition-all duration-200', chipsHidden ? 'max-h-0 opacity-0' : 'max-h-16 opacity-100')}>
+            <div className="-mx-1 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <div role="group" aria-label="Filter files" className="flex w-max gap-2">
                 {FILTERS.map(({ id, label }) => (
                   <button
                     key={id}
@@ -1292,7 +1297,7 @@ export function FilesModule({
         </div>
       )}
       <div className="mx-auto flex min-h-0 w-full max-w-6xl flex-1">
-        <div className="min-w-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6" onScroll={handleContentScroll}>
+        <div ref={contentScrollRef} className="min-w-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6" onScroll={handleContentScroll}>
           {(scanError || removalMessage) && (
             <div aria-live="polite" className="mb-3 text-sm">
               {scanError && (
