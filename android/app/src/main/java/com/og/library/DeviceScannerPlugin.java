@@ -1000,15 +1000,16 @@ public class DeviceScannerPlugin extends Plugin {
         }
         artwork.execute(() -> {
             try {
-                File direct = fileFromProviderUri(uri);
-                boolean deleted;
-                if (direct != null) {
-                    if (!direct.exists()) throw new IOException("The file no longer exists.");
-                    deleted = direct.delete();
-                } else if ("content".equals(uri.getScheme()) && DocumentsContract.isDocumentUri(getContext(), uri)) {
-                    deleted = DocumentsContract.deleteDocument(getContext().getContentResolver(), uri);
+                File target = resolveFileForUri(uri);
+                boolean deleted = false;
+                if (target != null) {
+                    if (!target.exists()) throw new IOException("The file no longer exists.");
+                    deleted = target.delete();
+                    // A provider-managed entry can still allow its own delete call.
+                    if (!deleted && "content".equals(uri.getScheme())) deleted = deleteThroughProvider(uri);
+                    if (!deleted && !hasAllFilesAccess()) throw allFilesAccessError(null);
                 } else {
-                    throw new IllegalArgumentException("This file cannot be deleted from OG. It may belong to another app.");
+                    deleted = deleteThroughProvider(uri);
                 }
                 final boolean wasDeleted = deleted;
                 getBridge().executeOnMainThread(() -> {
@@ -1016,10 +1017,101 @@ public class DeviceScannerPlugin extends Plugin {
                     response.put("deleted", wasDeleted);
                     call.resolve(response);
                 });
+            } catch (SecurityException denied) {
+                rejectOnMainThread(call,
+                    denied.getMessage() == null ? "Android did not allow this deletion." : denied.getMessage(), denied);
             } catch (Exception exception) {
                 rejectOnMainThread(call, "The file could not be deleted", exception);
             }
         });
+    }
+
+    /** True when OG can write outside its own folders (Android 11+ all-files access). */
+    private boolean hasAllFilesAccess() {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager();
+    }
+
+    private static SecurityException allFilesAccessError(Exception cause) {
+        return new SecurityException(
+            "Android only lets OG delete files outside its own folders with All files access. "
+                + "Turn it on in Settings, then try again.", cause);
+    }
+
+    /**
+     * Finds the real file behind any URI the scanner can produce: our own
+     * FileProvider, file://, a SAF document id (`primary:Download/x.pdf`) or a
+     * MediaStore row's data column. Deletion through a resolved path works even
+     * for providers that refuse to delete their own documents.
+     */
+    private File resolveFileForUri(Uri uri) {
+        String scheme = uri.getScheme();
+        if ("file".equals(scheme)) {
+            String path = uri.getPath();
+            return path == null ? null : new File(path);
+        }
+        if (!"content".equals(scheme)) return null;
+        File own = fileFromProviderUri(uri);
+        if (own != null) return own;
+        try (Cursor cursor = getContext().getContentResolver().query(
+            uri, new String[]{MediaStore.MediaColumns.DATA}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int index = cursor.getColumnIndex(MediaStore.MediaColumns.DATA);
+                if (index >= 0) {
+                    String path = cursor.getString(index);
+                    if (path != null && !path.isEmpty()) return new File(path);
+                }
+            }
+        } catch (Exception ignored) {
+            // Not a MediaStore row, or the provider hides its data column.
+        }
+        String documentPath = pathFromDocumentUri(uri);
+        return documentPath == null ? null : new File(documentPath);
+    }
+
+    /** `primary:Download/x.pdf`, `home:...` and `raw:/storage/...` document ids. */
+    private String pathFromDocumentUri(Uri uri) {
+        try {
+            if (!DocumentsContract.isDocumentUri(getContext(), uri)) return null;
+            String documentId = DocumentsContract.getDocumentId(uri);
+            if (documentId == null || documentId.isEmpty()) return null;
+            if (documentId.startsWith("raw:")) return documentId.substring(4);
+            int colon = documentId.indexOf(':');
+            if (colon <= 0) return null;
+            String volume = documentId.substring(0, colon);
+            String relative = documentId.substring(colon + 1);
+            String root;
+            if ("primary".equalsIgnoreCase(volume) || "home".equalsIgnoreCase(volume)) {
+                File base = Environment.getExternalStorageDirectory();
+                root = base == null ? null : base.getAbsolutePath();
+            } else if ("msf".equalsIgnoreCase(volume) || "image".equalsIgnoreCase(volume)
+                || "video".equalsIgnoreCase(volume) || "audio".equalsIgnoreCase(volume)
+                || "document".equalsIgnoreCase(volume) || "downloads".equalsIgnoreCase(volume)) {
+                root = null;
+            } else {
+                root = "/storage/" + volume;
+            }
+            if (root == null) return null;
+            File candidate = new File(root, relative);
+            return candidate.exists() ? candidate.getAbsolutePath() : null;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    /** Provider-side delete, used when no path is expressible or the file is managed. */
+    private boolean deleteThroughProvider(Uri uri) {
+        ContentResolver resolver = getContext().getContentResolver();
+        try {
+            if (DocumentsContract.isDocumentUri(getContext(), uri)) {
+                return DocumentsContract.deleteDocument(resolver, uri);
+            }
+            return resolver.delete(uri, null, null) > 0;
+        } catch (SecurityException denied) {
+            throw allFilesAccessError(denied);
+        } catch (Exception unsupported) {
+            throw new IllegalStateException(
+                "This file is managed by another app and does not allow deletion from OG.", unsupported);
+        }
     }
 
     /** Maps `content://<pkg>.fileprovider/root/...` back to the real file. */

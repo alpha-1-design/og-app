@@ -576,16 +576,19 @@ export function FilesModule({
     }, 450);
   };
 
+  // Only real gallery rows go through Android's media confirmation. A document
+  // row in MediaStore.Files (`content://media/external/file/…`) is deleted by
+  // path instead, because createDeleteRequest refuses non-media items.
   const isMediaStorePath = (item: OgItem | undefined) =>
-    Boolean(item?.sourcePath?.startsWith('content://media/'));
+    /^content:\/\/media\/external\/(images|video|audio)\//.test(item?.sourcePath ?? '');
 
-  /** Only locations Android's delete bridge can actually write to. */
+  /**
+   * Everything the scanner exposes is deletable: the native bridge resolves the
+   * FileProvider, SAF document and MediaStore shapes itself, and reports an
+   * all-files-access problem instead of pretending the file belongs elsewhere.
+   */
   const isDeletableDevicePath = (uri: string | undefined) =>
-    Boolean(uri && (
-      uri.startsWith('content://media/')
-      || uri.includes('.documents/')
-      || uri.includes('.fileprovider/')
-    ));
+    Boolean(uri && (uri.startsWith('content://') || uri.startsWith('file://')));
 
   const canDeleteFromDevice = (item: OgItem | undefined) =>
     getPlatform().kind === 'capacitor' && isDeletableDevicePath(item?.sourcePath);
@@ -609,7 +612,7 @@ export function FilesModule({
     } else {
       const deleted = await deviceScanner.deleteFile(uri);
       if (!deleted) {
-        setRemovalMessage('The file could not be deleted. It may be read-only or owned by another app.');
+        setRemovalMessage('The file could not be deleted. It may be read-only, or OG needs All files access.');
         return false;
       }
     }
