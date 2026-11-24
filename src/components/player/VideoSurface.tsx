@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Maximize2, Pause, PictureInPicture2, Play, Volume2 } from 'lucide-react';
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { ChevronDown, FastForward, Maximize2, Pause, PictureInPicture2, Play, Rewind, Sun, Volume2 } from 'lucide-react';
 import { useBackClose } from '../../services/backNavigation';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import type { OgItem } from '../../types/OgItem';
@@ -24,7 +24,25 @@ export function VideoSurface({ item, onClose, startPositionSeconds = 0 }: VideoS
   const [durationMs, setDurationMs] = useState(0);
   const [pip, setPip] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [brightness, setBrightness] = useState(1);
+  const [hud, setHud] = useState<{ kind: 'seek' | 'brightness' | 'volume'; label: string; value: string } | null>(null);
+  const gesture = useRef<{
+    pointerId: number;
+    x: number;
+    y: number;
+    startTime: number;
+    startVolume: number;
+    startBrightness: number;
+    mode: 'seek' | 'brightness' | 'volume' | null;
+    moved: boolean;
+  } | null>(null);
+  const suppressClick = useRef(false);
+  const hudTimer = useRef<number | null>(null);
   useBackClose(onClose, true);
+
+  useEffect(() => () => {
+    if (hudTimer.current !== null) window.clearTimeout(hudTimer.current);
+  }, []);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -125,6 +143,77 @@ export function VideoSurface({ item, onClose, startPositionSeconds = 0 }: VideoS
     }
   };
 
+  const showHud = (next: { kind: 'seek' | 'brightness' | 'volume'; label: string; value: string }) => {
+    setHud(next);
+    if (hudTimer.current !== null) window.clearTimeout(hudTimer.current);
+    hudTimer.current = window.setTimeout(() => {
+      setHud(null);
+      hudTimer.current = null;
+    }, 900);
+  };
+
+  const onGestureStart = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const video = videoRef.current;
+    if (!video || (event.pointerType === 'mouse' && event.button !== 0)) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    gesture.current = {
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      startTime: video.currentTime,
+      startVolume: video.volume,
+      startBrightness: brightness,
+      mode: null,
+      moved: false,
+    };
+  };
+
+  const onGestureMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const active = gesture.current;
+    const video = videoRef.current;
+    if (!active || !video || active.pointerId !== event.pointerId) return;
+    const dx = event.clientX - active.x;
+    const dy = event.clientY - active.y;
+    if (!active.mode) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < 12) return;
+      active.mode = Math.abs(dx) > Math.abs(dy) * 1.2
+        ? 'seek'
+        : active.x < window.innerWidth / 2 ? 'brightness' : 'volume';
+    }
+    active.moved = true;
+    if (active.mode === 'seek') {
+      const width = Math.max(1, event.currentTarget.clientWidth);
+      const duration = Number.isFinite(video.duration) ? video.duration : 0;
+      const next = Math.min(Math.max(0, active.startTime - (dx / width) * duration), Math.max(0, duration - 0.1));
+      video.currentTime = next;
+      const delta = Math.round(next - active.startTime);
+      showHud({
+        kind: 'seek',
+        label: delta >= 0 ? 'Forward' : 'Back',
+        value: `${delta >= 0 ? '+' : ''}${clock(Math.abs(delta) * 1000)} · ${clock(next * 1000)}`,
+      });
+    } else if (active.mode === 'brightness') {
+      const next = Math.min(1.25, Math.max(0.35, active.startBrightness - dy / 260));
+      setBrightness(next);
+      showHud({ kind: 'brightness', label: 'Brightness', value: `${Math.round((next / 1.25) * 100)}%` });
+    } else {
+      const next = Math.min(1, Math.max(0, active.startVolume - dy / 200));
+      video.volume = next;
+      showHud({ kind: 'volume', label: 'Volume', value: `${Math.round(next * 100)}%` });
+    }
+  };
+
+  const onGestureEnd = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const active = gesture.current;
+    if (!active || active.pointerId !== event.pointerId) return;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    if (active.moved) {
+      suppressClick.current = true;
+      window.setTimeout(() => { suppressClick.current = false; }, 0);
+    }
+    gesture.current = null;
+  };
+
   return (
     <div
       role="dialog"
@@ -156,14 +245,30 @@ export function VideoSurface({ item, onClose, startPositionSeconds = 0 }: VideoS
         </button>
       </div>
 
-      <div className="relative flex min-h-0 flex-1 items-center justify-center">
+      <div
+        className="relative flex min-h-0 flex-1 touch-none items-center justify-center"
+        onPointerDown={onGestureStart}
+        onPointerMove={onGestureMove}
+        onPointerUp={onGestureEnd}
+        onPointerCancel={onGestureEnd}
+      >
         <video
           ref={videoRef}
           playsInline
           controls={false}
           className="h-full w-full object-contain"
-          onClick={togglePlay}
+          style={{ filter: `brightness(${brightness})` }}
+          onClick={() => { if (!suppressClick.current) togglePlay(); }}
         />
+        {hud && (
+          <div className="pointer-events-none absolute left-1/2 top-8 flex -translate-x-1/2 items-center gap-3 rounded-2xl bg-black/75 px-4 py-3 text-white shadow-xl backdrop-blur-sm" role="status" aria-live="polite">
+            {hud.kind === 'brightness' ? <Sun aria-hidden="true" size={22} /> : hud.kind === 'volume' ? <Volume2 aria-hidden="true" size={22} /> : hud.label === 'Forward' ? <FastForward aria-hidden="true" size={22} /> : <Rewind aria-hidden="true" size={22} />}
+            <span className="min-w-0">
+              <span className="block text-[11px] uppercase tracking-wide text-white/65">{hud.label}</span>
+              <span className="block font-mono text-sm font-semibold tabular-nums">{hud.value}</span>
+            </span>
+          </div>
+        )}
         {error && (
           <p role="alert" className="absolute inset-x-4 top-4 rounded-xl bg-black/75 px-3 py-2 text-center text-xs">
             {error}

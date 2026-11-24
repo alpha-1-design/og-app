@@ -253,7 +253,7 @@ export function MoviesModule({
 
   const deleteVideo = async (target: OgItem) => {
     if (!target.sourcePath?.startsWith('content://media/')) {
-      setActionNotice('Only videos from the device gallery can be deleted with Android’s confirmation.');
+      setActionNotice('This video cannot be deleted from the device here.');
       setDeleteTarget(null);
       return;
     }
@@ -261,12 +261,12 @@ export function MoviesModule({
     try {
       const result = await deviceScanner.requestMediaDelete({ uris: [target.sourcePath] });
       if (!result.deleted) {
-        setActionNotice('Android canceled the request. The video is still here.');
+        setActionNotice('Deletion canceled.');
         return;
       }
       await useLibraryStore.getState().removeItem(target.id);
       setSelected((current) => (current?.id === target.id ? null : current));
-      setActionNotice('Video deleted after Android confirmation.');
+      setActionNotice('Video deleted.');
     } catch (cause) {
       setActionNotice(cause instanceof Error ? cause.message : 'The video could not be deleted.');
     } finally {
@@ -339,7 +339,7 @@ export function MoviesModule({
   };
 
   return (
-    <section ref={scrollRef} aria-labelledby="movies-title" aria-busy={loading || scanning} className="flex h-full min-h-0 flex-col overflow-y-auto bg-[var(--bg)] text-[var(--text)]">
+    <section ref={scrollRef} aria-labelledby="movies-title" aria-busy={loading || scanning} className="og-immersive-scroll flex h-full min-h-0 flex-col overflow-y-auto bg-[var(--bg)] text-[var(--text)]">
       <ScrollRail targetRef={scrollRef} label="Movies" refreshKey={`${filtered.length}:${viewing}:${showSeries}`} />
       <header className={clsx('flex-none border-b border-[var(--border)] px-4 pb-4 pt-5 sm:px-6', movies.length === 0 && !loading && 'hidden')}>
         <div className="mx-auto w-full max-w-6xl">
@@ -390,7 +390,7 @@ export function MoviesModule({
               </select>
             </label>
           </div>
-          <div className="-mx-1 mb-3 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className="chip-scroller -mx-1 mb-3 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             <div role="group" aria-label="Filter movies by watch status" className="flex w-max gap-2">
               {([
                 ['all', 'All'],
@@ -658,7 +658,7 @@ export function MoviesModule({
           >
             <h2 id="delete-video-title" className="text-lg font-semibold">Delete this video?</h2>
             <p className="mt-2 text-sm text-[var(--muted)]">
-              Android will ask for confirmation, and the video leaves OG only after it approves. This removes the file from the device.
+              Delete this video from the device? Android will ask you to confirm.
             </p>
             <div className="mt-5 flex justify-end gap-2">
               <button type="button" onClick={() => setDeleteTarget(null)} className="min-h-11 rounded-lg border border-[var(--border)] px-4 text-sm">

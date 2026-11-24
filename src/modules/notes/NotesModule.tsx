@@ -15,6 +15,7 @@ import type { Stroke } from '../../services/whiteboardGeometry';
 import type { OgItem } from '../../types/OgItem';
 import { getPlatform } from '../../platform/runtime';
 import { useShareStore } from '../../store/useShareStore';
+import { useChromeStore } from '../../store/useChromeStore';
 import { normalizeAlarmSound } from '../../services/alarmTone';
 import {
   cancelReminderForNote,
@@ -101,7 +102,13 @@ export function NotesModule({ dataSource, initialNoteId, onItemOpened, className
   const firingRef = useRef(firingReminders);
   firingRef.current = firingReminders;
   const compact = useMediaQuery('(max-width: 839px)');
-  useBackClose(() => setSelectedId(null), compact && selectedId !== null);
+  const noteEditorOpen = compact && selectedId !== null;
+  const setChromeNoteEditorOpen = useChromeStore((state) => state.setNoteEditorOpen);
+  useEffect(() => {
+    setChromeNoteEditorOpen(noteEditorOpen);
+    return () => setChromeNoteEditorOpen(false);
+  }, [noteEditorOpen, setChromeNoteEditorOpen]);
+  useBackClose(() => setSelectedId(null), noteEditorOpen);
 
   const showToast = useCallback((text: string, actionLabel?: string, onAction?: () => void) => {
     toastId.current += 1;

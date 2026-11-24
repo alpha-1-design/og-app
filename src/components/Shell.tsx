@@ -103,11 +103,18 @@ export function Shell() {
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
   const [navExpanded, setNavExpanded] = useState(false);
   const immersiveSection = currentModule === 'music' || currentModule === 'movies';
-  // The note editor's in-app keyboard needs the bottom edge of the screen, so the
-  // nav disappears entirely (no restore bubble to sit on top of the keys).
+  // The note editor (and its in-app keyboard) needs the bottom edge of the
+  // screen, so the nav disappears entirely instead of crowding its toolbar.
   const keyboardOpen = useChromeStore((state) => state.keyboardOpen);
-  const navCollapsed = (fullscreenOpen || immersiveSection) && !navExpanded;
+  const noteEditorOpen = useChromeStore((state) => state.noteEditorOpen);
+  const navHidden = keyboardOpen || noteEditorOpen;
+  const navCollapsed = (fullscreenOpen || immersiveSection) && !navExpanded && !navHidden;
   const hasMiniPlayer = usePlayerStore((state) => Boolean(state.current));
+
+  useEffect(() => {
+    document.body.dataset.navCollapsed = navCollapsed ? 'true' : 'false';
+    return () => { delete document.body.dataset.navCollapsed; };
+  }, [navCollapsed]);
 
   useEffect(() => {
     const update = () => setFullscreenOpen(hasFullscreenOverlay(document));
@@ -215,8 +222,8 @@ export function Shell() {
             />
           </div>
         </main>
-        <PlayerSurface insetBottom={navCollapsed || keyboardOpen} />
-        {keyboardOpen ? null : navCollapsed ? (
+        <PlayerSurface insetBottom={navCollapsed || navHidden} />
+        {navHidden ? null : navCollapsed ? (
           // With the nav collapsed the mini player owns the bottom edge, so the
           // restore bubble sits above it instead of on top of it.
           <button
@@ -224,14 +231,14 @@ export function Shell() {
             onClick={() => setNavExpanded(true)}
             aria-label="Show navigation"
             title="Show navigation"
-            className="og-press fixed right-3 z-[60] grid size-12 place-items-center rounded-2xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] shadow-lg md:hidden"
+            className="og-press fixed right-3 z-[90] grid size-12 place-items-center rounded-2xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] shadow-lg md:hidden"
             style={{ bottom: hasMiniPlayer ? 'calc(var(--safe-area-bottom) + 84px)' : 'calc(var(--safe-area-bottom) + 16px)' }}
           >
             <Menu size={20} aria-hidden="true" />
           </button>
         ) : (
           <div
-            className={`shrink-0 px-3 pt-1 md:hidden ${fullscreenOpen ? 'relative z-[60]' : ''}`}
+            className={`shrink-0 px-3 pt-1 md:hidden ${fullscreenOpen ? 'relative z-30' : ''}`}
             style={{ paddingBottom: 'calc(var(--safe-area-bottom) + 8px)' }}
           >
             <Navigation

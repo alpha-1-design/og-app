@@ -38,8 +38,8 @@ export function IconButton({
         'inline-flex flex-none items-center justify-center rounded-[var(--r-md)] transition-colors duration-150',
         size === 'sm' ? 'h-10 w-10' : 'h-11 w-11',
         danger
-          ? 'text-[var(--og-muted)] hover:bg-[var(--og-danger-soft)] hover:text-[var(--og-danger)]'
-          : 'text-[var(--og-muted)] hover:bg-[var(--og-hover)] hover:text-[var(--og-text)]',
+          ? 'text-[var(--danger)] hover:bg-[var(--hover)] hover:text-[var(--danger)]'
+          : 'text-[var(--text)] hover:bg-[var(--hover)] hover:text-[var(--text)]',
         active && 'bg-[var(--og-accent-soft)] text-[var(--og-accent)] hover:text-[var(--og-accent)]',
         disabled && 'opacity-40 pointer-events-none',
         className,

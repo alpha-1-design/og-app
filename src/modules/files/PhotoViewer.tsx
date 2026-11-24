@@ -399,7 +399,7 @@ export function PhotoViewer({ photos, initialId, onClose, onDelete, onMoveToTras
           >
             <h2 id="viewer-delete-title" className="text-base font-semibold">Delete this photo?</h2>
             <p className="mt-2 text-sm text-white/60">
-              Android will ask you to confirm. The photo is removed from OG only after Android approves it.
+              Delete this photo from the device? Android will ask you to confirm.
             </p>
             <div className="mt-4 flex justify-end gap-2">
               <button type="button" onClick={() => setConfirmDelete(false)} className="min-h-11 rounded-lg px-4 text-sm text-white/80">
@@ -414,7 +414,7 @@ export function PhotoViewer({ photos, initialId, onClose, onDelete, onMoveToTras
                   void onDelete(photo)
                     .then((deleted) => {
                       if (deleted) onClose();
-                      else setNotice('Android canceled the request. The photo is still here.');
+                      else setNotice('Deletion canceled.');
                     })
                     .catch((cause: unknown) => setNotice(cause instanceof Error ? cause.message : 'The photo could not be deleted.'))
                     .finally(() => {

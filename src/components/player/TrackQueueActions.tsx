@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { clsx } from 'clsx';
 import { Heart, ImagePlus, ListEnd, ListStart, MoreVertical } from 'lucide-react';
 import type { OgItem } from '../../types/OgItem';
@@ -23,6 +23,15 @@ export function TrackQueueActions({ item, onUpdateItem }: TrackQueueActionsProps
   const liked = item.metadata.favorite === true;
 
   const close = () => setOpen(false);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') close();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [open]);
 
   const toggleLiked = async () => {
     if (!onUpdateItem || saving) return;

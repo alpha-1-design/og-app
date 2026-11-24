@@ -270,6 +270,12 @@ export const deviceScanner: DeviceScannerPlugin = {
     const endTrip = beginSystemTrip();
     try {
       return await nativeDeviceScanner.requestMediaDelete(options);
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : String(cause);
+      if (/confirmation|MediaStore|system photo|Android 11/i.test(message)) {
+        throw new Error("Couldn't open Android's confirmation. Nothing was deleted.");
+      }
+      throw cause;
     } finally {
       endTrip();
     }

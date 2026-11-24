@@ -159,6 +159,16 @@ with sync_playwright() as p:
             pin.first.click()
             page.wait_for_timeout(200)
             check(page.get_by_role("button", name="Unpin note").count() > 0, "note pin toggles")
+        more = page.get_by_role("button", name="More actions")
+        if more.count():
+            more.first.click()
+            page.wait_for_timeout(250)
+            menu = page.locator("[role='menu']:visible").first
+            bg = menu.evaluate("el => getComputedStyle(el).backgroundColor") if menu.count() else ''
+            check(bg not in ('', 'rgba(0, 0, 0, 0)', 'transparent'),
+                  f"note more-actions menu is opaque ({bg})")
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(200)
         # Save is typically auto-save on blur/navigation; go back to list.
         page.wait_for_timeout(600)
 

@@ -193,7 +193,7 @@ export function StickyNotesPanel({ open, onClose }: StickyNotesPanelProps) {
                 aria-pressed={color === option.value}
                 onClick={() => setColorOverride(option.value)}
                 className={clsx(
-                  'size-7 rounded-full border transition-transform',
+                  'size-10 rounded-full border transition-transform',
                   color === option.value ? 'scale-110 border-[var(--text)]' : 'border-black/10',
                 )}
                 style={{ backgroundColor: option.value }}

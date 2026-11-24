@@ -8,9 +8,14 @@ interface ChromeState {
    */
   keyboardOpen: boolean;
   setKeyboardOpen: (keyboardOpen: boolean) => void;
+  /** A note is being edited on a compact screen; its toolbar owns the bottom edge. */
+  noteEditorOpen: boolean;
+  setNoteEditorOpen: (noteEditorOpen: boolean) => void;
 }
 
 export const useChromeStore = create<ChromeState>((set) => ({
   keyboardOpen: false,
   setKeyboardOpen: (keyboardOpen) => set({ keyboardOpen }),
+  noteEditorOpen: false,
+  setNoteEditorOpen: (noteEditorOpen) => set({ noteEditorOpen }),
 }));

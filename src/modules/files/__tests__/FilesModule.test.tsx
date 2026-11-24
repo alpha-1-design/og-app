@@ -261,7 +261,7 @@ describe('FilesModule', () => {
     act(() => checkboxes[1].click());
     expect(container.textContent).toContain('Keep at least one photo');
     expect(container.textContent).toContain('1 selected for removal');
-    expect(container.querySelector<HTMLButtonElement>('button')?.textContent).not.toBe('Continue to Android confirmation');
+    expect(container.querySelector<HTMLButtonElement>('button')?.textContent).not.toBe('Delete photos');
     expect([...container.querySelectorAll('button')].find((button) => button.textContent === 'Review removal')?.disabled).toBe(true);
     expect(container.textContent).toContain('Removal is available only for Android MediaStore photos.');
   });
@@ -278,14 +278,14 @@ describe('FilesModule', () => {
     const checkbox = container.querySelector<HTMLInputElement>('input[type="checkbox"][aria-label="Select photo-a.jpg for removal"]')!;
     act(() => checkbox.click());
     act(() => [...container.querySelectorAll('button')].find((button) => button.textContent === 'Review removal')?.click());
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Nothing is removed unless you approve the system prompt.');
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Delete 1 selected photo from the device?');
 
     await act(async () => {
-      [...container.querySelectorAll('button')].find((button) => button.textContent === 'Continue to Android confirmation')?.click();
+      [...container.querySelectorAll('button')].find((button) => button.textContent === 'Delete photos')?.click();
     });
 
     expect(mocks.requestMediaDelete).toHaveBeenCalledWith({ uris: ['content://media/external/images/media/1'] });
-    expect(container.textContent).toContain('Android canceled the request. No photos were removed.');
+    expect(container.textContent).toContain('Deletion canceled.');
     expect(container.textContent).toContain('2 identical photos');
   });
 
@@ -303,11 +303,11 @@ describe('FilesModule', () => {
     act(() => container.querySelector<HTMLInputElement>('input[aria-label="Select photo-a.jpg for removal"]')?.click());
     act(() => [...container.querySelectorAll('button')].find((button) => button.textContent === 'Review removal')?.click());
     await act(async () => {
-      [...container.querySelectorAll('button')].find((button) => button.textContent === 'Continue to Android confirmation')?.click();
+      [...container.querySelectorAll('button')].find((button) => button.textContent === 'Delete photos')?.click();
     });
 
     expect(removeItem).toHaveBeenCalledWith('photo-a.jpg');
-    expect(container.textContent).toContain('Removed 1 selected photo after Android confirmation.');
+    expect(container.textContent).toContain('Deleted 1 photo.');
   });
 
   it('shows a live preview in the details panel for videos, not just photos', () => {

@@ -541,7 +541,7 @@ export function FilesModule({
       if (media.length > 0) {
         const result = await deviceScanner.requestMediaDelete({ uris: media.map((item) => item.sourcePath!) });
         if (!result.deleted) {
-          setRemovalMessage('Android canceled the request. Nothing was removed.');
+          setRemovalMessage('Deletion canceled.');
           return;
         }
       }
@@ -606,7 +606,7 @@ export function FilesModule({
     if (isMediaStorePath(item)) {
       const result = await deviceScanner.requestMediaDelete({ uris: [uri] });
       if (!result.deleted) {
-        setRemovalMessage('Android canceled the request. Nothing was removed.');
+        setRemovalMessage('Deletion canceled.');
         return false;
       }
     } else {
@@ -618,7 +618,7 @@ export function FilesModule({
     }
     await useLibraryStore.getState().removeItem(item.id);
     setSelectedId((current) => (current === item.id ? null : current));
-    setRemovalMessage(isMediaStorePath(item) ? 'Deleted after Android confirmation.' : 'Deleted from the device.');
+    setRemovalMessage('Deleted.');
     return true;
   };
 
@@ -679,10 +679,10 @@ export function FilesModule({
         uris: selectedRemovalItems.map((item) => item.sourcePath!),
       });
       if (!result.deleted) {
-        setRemovalMessage('Android canceled the request. No photos were removed.');
+        setRemovalMessage('Deletion canceled.');
       } else {
         await Promise.all(result.ids.map((id) => useLibraryStore.getState().removeItem(id)));
-        setRemovalMessage(`Removed ${result.ids.length} selected photo${result.ids.length === 1 ? '' : 's'} after Android confirmation.`);
+        setRemovalMessage(`Deleted ${result.ids.length} photo${result.ids.length === 1 ? '' : 's'}.`);
         setSelectedRemovalIds(new Set());
       }
     } catch (error) {
@@ -716,7 +716,7 @@ export function FilesModule({
       if (media.length > 0) {
         const result = await deviceScanner.requestMediaDelete({ uris: media.map((item) => item.sourcePath!) });
         if (!result.deleted) {
-          setRemovalMessage('Android canceled the request. Nothing was removed.');
+          setRemovalMessage('Deletion canceled.');
           return;
         }
       }
@@ -1209,7 +1209,7 @@ export function FilesModule({
           {/* One horizontal row on purpose: wrapping pushed the list halfway
               down the screen on phones. Keep it scrollable — see AGENTS.md. */}
           <div className={clsx('overflow-hidden transition-all duration-200', chipsHidden ? 'max-h-0 opacity-0' : 'max-h-16 opacity-100')}>
-            <div className="-mx-1 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <div className="chip-scroller -mx-1 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               <div role="group" aria-label="Filter files" className="flex w-max gap-2">
                 {FILTERS.map(({ id, label }) => (
                   <button
@@ -1379,7 +1379,7 @@ export function FilesModule({
           {filter === 'trash' && visibleFiles.length > 0 && (
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--danger)]/40 bg-[var(--danger-soft)] px-3 py-2">
               <p className="min-w-0 flex-1 text-xs text-[var(--danger)]">
-                {visibleFiles.length} in OG Trash. Media files are deleted from this device only after Android asks you to confirm.
+                {visibleFiles.length} in OG Trash. Media files need Android’s approval before they leave the device.
               </p>
               <button
                 type="button"
@@ -1990,13 +1990,13 @@ export function FilesModule({
             <h2 id="delete-photo-title" className="text-lg font-semibold">Delete this file?</h2>
             <p className="mt-2 text-sm text-[var(--muted)]">
               {isMediaStorePath(confirmSinglePhotoDelete)
-                ? "Android will ask for confirmation. The file leaves OG only after Android approves, and lands in Android's own trash — OG Trash keeps reversible copies only."
-                : 'This removes the file from shared storage immediately. It does not go to OG Trash. Only delete files you no longer need.'}
+                ? 'Delete this file from the device? Android will ask you to confirm.'
+                : 'This removes the file from the device. It does not go to OG Trash.'}
             </p>
             <div className="mt-5 flex justify-end gap-2">
               <button type="button" onClick={() => setConfirmSinglePhotoDelete(null)} className="min-h-11 rounded-lg border border-[var(--border)] px-4 text-sm">Cancel</button>
               <button type="button" disabled={scanning} onClick={() => void removeSinglePhoto(confirmSinglePhotoDelete)} className="min-h-11 rounded-lg bg-[var(--danger)] px-4 text-sm font-semibold text-white disabled:opacity-50">
-                {isMediaStorePath(confirmSinglePhotoDelete) ? 'Continue to Android confirmation' : 'Delete from device'}
+                Delete from device
               </button>
             </div>
           </section>
@@ -2013,7 +2013,7 @@ export function FilesModule({
           >
             <h2 id="remove-duplicates-title" className="text-lg font-semibold">Review selected photos</h2>
             <p className="mt-2 text-sm text-[var(--muted)]">
-              {selectedRemovalItems.length} photo{selectedRemovalItems.length === 1 ? '' : 's'} will be sent to Android for confirmation. Nothing is removed unless you approve the system prompt.
+              Delete {selectedRemovalItems.length} selected photo{selectedRemovalItems.length === 1 ? '' : 's'} from the device?
             </p>
             <div className="mt-5 flex justify-end gap-2">
               <button type="button" onClick={() => setConfirmRemoval(false)} className="min-h-11 rounded-lg border border-[var(--border)] px-4 text-sm">Cancel</button>
@@ -2023,7 +2023,7 @@ export function FilesModule({
                 onClick={() => void removeSelectedDuplicates()}
                 className="min-h-11 rounded-lg bg-[var(--accent-files)] px-4 text-sm font-semibold text-white disabled:opacity-50"
               >
-                Continue to Android confirmation
+                Delete photos
               </button>
             </div>
           </section>
@@ -2062,7 +2062,7 @@ export function FilesModule({
                 const media = confirmPermanentDelete.filter((item) => item.sourcePath?.startsWith('content://media/')).length;
                 if (media === 0) return 'These files stay on your device. They are only removed from the OG library.';
                 const rest = confirmPermanentDelete.length - media;
-                return `${media} media ${media === 1 ? 'file goes' : 'files go'} to Android for a final deletion prompt; nothing leaves the device without your approval.${rest > 0 ? ` ${rest} other ${rest === 1 ? 'file is' : 'files are'} removed from the OG library only.` : ''}`;
+                return `${media} media ${media === 1 ? 'file' : 'files'} ${media === 1 ? 'is' : 'are'} deleted from the device.${rest > 0 ? ` ${rest} other ${rest === 1 ? 'file is' : 'files are'} removed from the OG library only.` : ''}`;
               })()}
             </p>
             <div className="mt-5 flex justify-end gap-2">

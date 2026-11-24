@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { clsx } from 'clsx';
 import { LoaderCircle } from 'lucide-react';
 import { extractReadingText, renderPage, type LoadedPdf } from '../../services/pdfDocument';
@@ -211,28 +211,68 @@ const CONTINUOUS_PAGE_LIMIT = 120;
  * so a very large PDF cannot trigger thousands of worker text requests at
  * once; page view remains the honest fallback for the full document.
  */
-export function ReaderContinuousView({
-  pdf,
-  theme,
-  preferences,
-  startPage,
-  onPageChange,
-}: {
+export interface ReaderContinuousHandle {
+  goToPage: (page: number, direction?: 1 | -1) => void;
+}
+
+interface ContinuousRoll {
+  from: number;
+  to: number;
+  direction: 1 | -1;
+}
+
+export const ReaderContinuousView = forwardRef<ReaderContinuousHandle, {
   pdf: LoadedPdf;
   theme: ReaderTheme;
   preferences: ReaderPreferences;
   startPage: number;
   onPageChange: (page: number) => void;
-}) {
+}>(function ReaderContinuousView({
+  pdf,
+  theme,
+  preferences,
+  startPage,
+  onPageChange,
+}, ref) {
   const [texts, setTexts] = useState<Record<number, string>>({});
   const [readyPages, setReadyPages] = useState(0);
+  const [roll, setRoll] = useState<ContinuousRoll | null>(null);
+  const rollRef = useRef<ContinuousRoll | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const onPageChangeRef = useRef(onPageChange);
+  const pageRef = useRef(startPage);
+  const rollTimer = useRef<number | null>(null);
   const limit = Math.min(pdf.numPages, CONTINUOUS_PAGE_LIMIT);
+  rollRef.current = roll;
 
   useEffect(() => {
     onPageChangeRef.current = onPageChange;
   }, [onPageChange]);
+
+  useEffect(() => () => {
+    if (rollTimer.current !== null) window.clearTimeout(rollTimer.current);
+  }, []);
+
+  useImperativeHandle(ref, () => ({
+    goToPage(target, direction) {
+      const root = scrollRef.current;
+      if (!root) return;
+      const to = Math.min(limit, Math.max(1, Math.round(target)));
+      const from = pageRef.current;
+      if (to === from) return;
+      const travel = direction ?? (to > from ? 1 : -1);
+      pageRef.current = to;
+      setRoll({ from, to, direction: travel });
+      const node = root.querySelector<HTMLElement>(`[data-reader-page="${to}"]`);
+      node?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (rollTimer.current !== null) window.clearTimeout(rollTimer.current);
+      rollTimer.current = window.setTimeout(() => {
+        setRoll(null);
+        rollTimer.current = null;
+      }, 520);
+    },
+  }), [limit]);
+
 
   useEffect(() => {
     let cancelled = false;
@@ -261,6 +301,7 @@ export function ReaderContinuousView({
   useEffect(() => {
     const target = Math.min(startPage, limit);
     if (readyPages < target) return;
+    pageRef.current = target;
     const node = scrollRef.current?.querySelector(`[data-reader-page="${target}"]`);
     node?.scrollIntoView({ block: 'start' });
   }, [readyPages, startPage, limit]);
@@ -280,7 +321,11 @@ export function ReaderContinuousView({
             bestRatio = entry.intersectionRatio;
           }
         }
-        if (bestPage > 0) onPageChangeRef.current(bestPage);
+        if (bestPage > 0) {
+          if (rollRef.current && rollRef.current.to !== bestPage) return;
+          pageRef.current = bestPage;
+          onPageChangeRef.current(bestPage);
+        }
       },
       { root, threshold: [0.1, 0.3, 0.6] },
     );
@@ -295,7 +340,18 @@ export function ReaderContinuousView({
       style={{ background: theme.backdrop, color: theme.text }}
     >
       {Array.from({ length: limit }, (_, index) => index + 1).map((number) => (
-        <section key={number} data-reader-page={number} className="mx-auto mb-4 max-w-[720px]">
+        <section
+          key={number}
+          data-reader-page={number}
+          className={clsx('mx-auto mb-4 max-w-[720px]', roll && (roll.from === number || roll.to === number) && 'will-change-transform')}
+          style={
+            roll && roll.from === number
+              ? { animation: `${roll.direction === 1 ? 'og-roll-up' : 'og-roll-down'} 460ms cubic-bezier(0.2, 0.8, 0.2, 1) both` }
+              : roll && roll.to === number
+                ? { animation: `${roll.direction === 1 ? 'og-roll-in-up' : 'og-roll-in-down'} 460ms cubic-bezier(0.2, 0.8, 0.2, 1) both` }
+                : undefined
+          }
+        >
           <p className="mb-1 px-1 text-[11px] uppercase tracking-wide opacity-60">Page {number}</p>
           <ReaderTextPage
             pdf={pdf}
@@ -316,4 +372,4 @@ export function ReaderContinuousView({
       ) : null}
     </div>
   );
-}
+});

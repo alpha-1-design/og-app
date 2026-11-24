@@ -134,7 +134,7 @@ describe('Shell', () => {
     expect(host.querySelectorAll('nav')).toHaveLength(1);
     const restore = host.querySelector<HTMLButtonElement>('button[aria-label="Show navigation"]');
     expect(restore).not.toBeNull();
-    expect(restore?.className).toContain('z-[60]');
+    expect(restore?.className).toContain('z-[90]');
     expect(restore?.style.bottom).toContain('safe-area-bottom');
 
     // Tapping the button restores the nav even while the overlay stays open.

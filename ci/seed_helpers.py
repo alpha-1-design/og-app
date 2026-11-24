@@ -32,7 +32,7 @@ SEED_JS = """async () => {
   });
   const items = [
     mk('e2e-track-1','audio','Midnight Loop','midnight-loop.wav','audio/wav',{
-      day:1, metadata:{artist:'OG Studio', album:'Test Album', genres:['Ambient'], duration:32, year:2014},
+      day:1, metadata:{artist:'OG Studio', album:'Test Album', genres:['Ambient'], duration:32, year:2014, playCount:3, lastPlayedAt:now},
     }),
     mk('e2e-track-2','audio','Green Hour','green-hour.wav','audio/wav',{
       day:2, metadata:{artist:'OG Studio', album:'Test Album', genres:['Ambient'], duration:24, year:2022},
@@ -58,5 +58,21 @@ SEED_JS = """async () => {
 
 
 def seed_test_library(pg):
-    """Insert fixture media directly into the local library for one browser context."""
+    """Insert fixture media directly into the local library for one browser context.
+
+    Setup derives a PBKDF2 verifier before IndexedDB creates the library store.
+    Wait for the store itself instead of assuming a fixed delay finished.
+    """
+    pg.wait_for_function(
+        """() => new Promise((resolve) => {
+          const request = indexedDB.open('og');
+          request.onsuccess = () => {
+            const db = request.result;
+            resolve(db.objectStoreNames.contains('library-items'));
+            db.close();
+          };
+          request.onerror = () => resolve(false);
+        })""",
+        timeout=20000,
+    )
     return pg.evaluate(SEED_JS)

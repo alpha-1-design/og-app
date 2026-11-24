@@ -44,7 +44,7 @@ def upcoming_titles(pg):
     if not section.count():
         return []
     return [
-        (node.get_attribute("aria-label") or "").split(". Drag to reorder.")[0]
+        (node.get_attribute("aria-label") or "").split(". Drag")[0]
         for node in section.locator("ul > li").all()
     ]
 
@@ -87,18 +87,26 @@ with sync_playwright() as p:
     check("Private on this device" in body, "Files shows calm mobile copy")
     chips = pg.locator("[aria-label='Filter files']")
     chip_class = chips.get_attribute("class") or "" if chips.count() else ""
-    check("flex-wrap" in chip_class, "filter chips wrap so none are hidden off-screen")
+    scroller = chips.locator("xpath=..")
+    scroll_class = scroller.get_attribute("class") or "" if scroller.count() else ""
+    check("w-max" in chip_class and "overflow-x-auto" in scroll_class,
+          "filter chips stay in one horizontal scroll row")
     chip_buttons = chips.locator("button").all()
-    chips_box = chips.bounding_box()
-    all_inside = bool(chips_box) and len(chip_buttons) == 10
-    if all_inside:
-        for chip in chip_buttons:
-            box = chip.bounding_box()
-            if (not box or box["x"] < chips_box["x"] - 1
-                    or box["x"] + box["width"] > chips_box["x"] + chips_box["width"] + 1):
-                all_inside = False
-                break
-    check(all_inside, "all ten filter chips are visible without clipping")
+    check(len(chip_buttons) == 10, "all ten filter chips exist")
+    scrollable = scroller.evaluate(
+        "el => el.scrollWidth > el.clientWidth + 4"
+    ) if scroller.count() else False
+    check(scrollable, "filter row scrolls so every chip is reachable")
+    if scroller.count():
+        scroller.evaluate("el => { el.scrollLeft = el.scrollWidth; }")
+        pg.wait_for_timeout(200)
+        last_box = chip_buttons[-1].bounding_box()
+        row_box = scroller.bounding_box()
+        reachable = bool(last_box and row_box
+                         and last_box["x"] >= row_box["x"] - 1
+                         and last_box["x"] + last_box["width"] <= row_box["x"] + row_box["width"] + 2)
+        check(reachable, "last filter chip scrolls fully into view")
+        scroller.evaluate("el => { el.scrollLeft = 0; }")
     grid = pg.locator("ul.grid").first
     if grid.count():
         columns = grid.evaluate("el => getComputedStyle(el).gridTemplateColumns").split()
@@ -115,6 +123,8 @@ with sync_playwright() as p:
     tone = pg.locator("header[data-artwork-tone='true']")
     check(tone.count() > 0 and "--music-tone" in (tone.first.get_attribute("style") or ""),
           "Music header carries a restrained artwork tone instead of a flat wash")
+    check(pg.locator(".og-artwork-ambient").count() >= 2,
+          "music surfaces use layered ambient colour instead of one flat tint")
 
     chip_2010 = pg.get_by_role("button", name="2010s", exact=True)
     chip_2020 = pg.get_by_role("button", name="2020s", exact=True)
@@ -124,6 +134,16 @@ with sync_playwright() as p:
         desc = chip_2020.first.get_attribute("title") or ""
         check("release year" in desc and "2029" in desc,
               "2020s playlist explains that it uses release metadata")
+    one_strip = pg.evaluate("""() => {
+        const group = document.querySelector('[aria-label="Music filters"]');
+        if (!group) return false;
+        const labels = ['Top charts', 'Liked', 'Ambient', 'All media'];
+        const buttons = [...group.querySelectorAll('button')].map(b => b.textContent || '');
+        const scroller = group.closest('.chip-scroller');
+        return labels.every(label => buttons.some(text => text.includes(label)))
+          && Boolean(scroller && getComputedStyle(scroller).overflowX === 'auto');
+    }""")
+    check(one_strip, "smart, genre and organization chips share one horizontal strip")
 
     options = pg.get_by_role("button", name="Options for Midnight Loop")
     check(options.count() > 0, "per-track overflow button exists")
@@ -189,12 +209,19 @@ with sync_playwright() as p:
         before = upcoming_titles(pg)
         check(len(before) >= 2, f"Up next has multiple rows to reorder (found {len(before)})")
         if len(before) >= 2:
-            draggable_rows = pg.locator("section[aria-label='Up next'] li[aria-label*='Drag to reorder']").count()
+            draggable_rows = pg.locator("section[aria-label='Up next'] li button[aria-label^='Drag ']").count()
             check(draggable_rows >= 2, f"queue rows advertise drag reordering ({draggable_rows} rows)")
             source = pg.locator("li[aria-label^='Green Hour']").first
             target = pg.locator("li[aria-label^='Quiet Signal']").first
             if source.count() and target.count():
-                source.drag_to(target)
+                handle = source.locator("button[aria-label^='Drag ']").first
+                origin = handle.bounding_box()
+                destination = target.bounding_box()
+                if origin and destination:
+                    pg.mouse.move(origin["x"] + origin["width"] / 2, origin["y"] + origin["height"] / 2)
+                    pg.mouse.down()
+                    pg.mouse.move(destination["x"] + destination["width"] / 2, destination["y"] + destination["height"] / 2, steps=14)
+                    pg.mouse.up()
                 pg.wait_for_timeout(400)
             after = upcoming_titles(pg)
             check(after != before, f"dragging changes Up next order ({before} -> {after})")
@@ -208,6 +235,8 @@ with sync_playwright() as p:
             style = surface.first.get_attribute("style") or ""
             check("--player-primary: #" in style or "--player-primary: rgb" in style,
                   "dominant artwork colour fills the playing screen")
+            check("--ambient-a" in style and "--ambient-b" in style,
+                  "playing screen layers multiple artwork colours")
         waveform = pg.evaluate("""() => {
             const timeline = document.querySelector('[data-waveform="timeline"]');
             if (!timeline) return null;
@@ -260,6 +289,22 @@ with sync_playwright() as p:
         check(pg.get_by_role("button", name="Toggle fullscreen").count() > 0,
               "fullscreen action is present")
 
+        # Media-player convention: a gesture produces a visible HUD immediately.
+        player_area = pg.locator("div.touch-none").first
+        area_box = player_area.bounding_box()
+        if area_box:
+            x = area_box["x"] + area_box["width"] / 2
+            y = area_box["y"] + area_box["height"] / 2
+            pg.mouse.move(x, y)
+            pg.mouse.down()
+            pg.mouse.move(x - 120, y, steps=10)
+            check(pg.get_by_role("status").filter(has_text="Forward").count() > 0
+                  or pg.get_by_role("status").filter(has_text="Back").count() > 0
+                  or pg.get_by_role("status").filter(has_text="Brightness").count() > 0
+                  or pg.get_by_role("status").filter(has_text="Volume").count() > 0,
+                  "video gestures show an on-screen HUD")
+            pg.mouse.up()
+
         pg.set_viewport_size({"width": 860, "height": 420})
         pg.wait_for_timeout(350)
         video_box = pg.locator("video").first.bounding_box()
@@ -269,6 +314,62 @@ with sync_playwright() as p:
         pg.wait_for_timeout(300)
         check(pg.get_by_role("dialog", name="Now playing video: OG Motion Sample").count() == 0,
               "closing the video returns to the shelf")
+
+    print("\n== mobile chrome and media polish ==")
+    pg.set_viewport_size({"width": 420, "height": 860})
+    pg.wait_for_timeout(300)
+    vnav(pg).get_by_role("button", name="Notes", exact=True).first.click()
+    pg.wait_for_timeout(400)
+    new_note = pg.get_by_role("button", name="New note")
+    if new_note.count():
+        new_note.first.click()
+        pg.wait_for_timeout(400)
+        nav_visible = any(n.is_visible() for n in pg.locator("nav[aria-label='Primary navigation']").all())
+        check(not nav_visible, "bottom nav steps aside while a note is open")
+        back = pg.get_by_role("button", name="Back to notes")
+        if back.count():
+            back.first.click()
+            pg.wait_for_timeout(300)
+
+    vnav(pg).get_by_role("button", name="Music", exact=True).first.click()
+    pg.wait_for_timeout(500)
+    charts = pg.get_by_role("button", name="Top charts")
+    check(charts.count() > 0, "Top charts has its own entry point")
+    if charts.count():
+        charts.first.click()
+        pg.wait_for_timeout(300)
+        chart = pg.get_by_role("dialog", name="Top charts")
+        check(chart.count() > 0, "Top charts opens as a sheet")
+        if chart.count():
+            check("play" in chart.first.inner_text().lower(), "Top charts shows play counts")
+            pg.get_by_role("button", name="Close top charts").first.click()
+            pg.wait_for_timeout(250)
+
+    vnav(pg).get_by_role("button", name="Home", exact=True).first.click()
+    pg.wait_for_timeout(500)
+    recent = pg.get_by_role("button", name="Open Midnight Loop")
+    if recent.count():
+        recent.first.click()
+        pg.wait_for_timeout(400)
+        check(pg.get_by_role("dialog").count() > 0, "Recently played opens the exact item")
+        close_details = pg.get_by_role("button", name="Close details")
+        if close_details.count():
+            close_details.first.click()
+            pg.wait_for_timeout(250)
+
+    pg.locator("button[aria-label='Open profile']").first.click()
+    pg.wait_for_timeout(300)
+    grabber = pg.locator("[data-sheet-grabber]").last
+    grab_box = grabber.bounding_box()
+    if grab_box:
+        gx = grab_box["x"] + grab_box["width"] / 2
+        gy = grab_box["y"] + grab_box["height"] / 2
+        pg.mouse.move(gx, gy)
+        pg.mouse.down()
+        pg.mouse.move(gx, gy + 220, steps=12)
+        pg.mouse.up()
+        pg.wait_for_timeout(350)
+        check(pg.get_by_role("dialog").count() == 0, "sheets dismiss by dragging the handle down")
 
     print("\n== errors ==")
     check(not errors, "no page errors" + (": " + errors[0] if errors else ""))

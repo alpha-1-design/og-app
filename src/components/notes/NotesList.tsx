@@ -222,7 +222,7 @@ export function NotesList({
             type="button"
             onClick={() => onFilterChange('all')}
             className={clsx(
-              'rounded-[var(--r-full)] border px-2.5 py-1 text-xs transition-colors',
+              'min-h-10 rounded-[var(--r-full)] border px-3 py-2 text-xs transition-colors',
               filter === 'all' && !tagFilter
                 ? 'border-[var(--og-accent)] bg-[var(--og-accent-soft)] text-[var(--og-accent-ink)]'
                 : 'border-[var(--og-border)] text-[var(--og-muted)] hover:text-[var(--og-text)]',
@@ -234,7 +234,7 @@ export function NotesList({
             type="button"
             onClick={() => onFilterChange('trash')}
             className={clsx(
-              'rounded-[var(--r-full)] border px-2.5 py-1 text-xs transition-colors',
+              'min-h-10 rounded-[var(--r-full)] border px-3 py-2 text-xs transition-colors',
               filter === 'trash'
                 ? 'border-[var(--og-accent)] bg-[var(--og-accent-soft)] text-[var(--og-accent-ink)]'
                 : 'border-[var(--og-border)] text-[var(--og-muted)] hover:text-[var(--og-text)]',

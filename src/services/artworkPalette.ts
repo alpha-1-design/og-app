@@ -4,6 +4,11 @@ export interface ArtworkPalette {
   glow: string;
   soft: string;
   ink: string;
+  /** Layered ambient colours. Kept as rgba so surfaces can overlap without going muddy. */
+  aura: string;
+  haze: string;
+  veil: string;
+  depth: string;
 }
 
 const cache = new Map<string, ArtworkPalette>();
@@ -32,6 +37,13 @@ function rgba(hex: string, alpha: number): string {
   return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
 }
 
+function darken(hex: string, amount: number): string {
+  const red = Number.parseInt(hex.slice(1, 3), 16);
+  const green = Number.parseInt(hex.slice(3, 5), 16);
+  const blue = Number.parseInt(hex.slice(5, 7), 16);
+  return asHex(red * (1 - amount), green * (1 - amount), blue * (1 - amount));
+}
+
 function readableInk(hex: string): string {
   const red = Number.parseInt(hex.slice(1, 3), 16);
   const green = Number.parseInt(hex.slice(3, 5), 16);
@@ -46,6 +58,10 @@ function buildPalette(primary: string, secondary: string): ArtworkPalette {
     glow: rgba(primary, 0.5),
     soft: rgba(secondary, 0.28),
     ink: readableInk(primary),
+    aura: rgba(primary, 0.52),
+    haze: rgba(secondary, 0.4),
+    veil: rgba(primary, 0.16),
+    depth: rgba(darken(secondary, 0.45), 0.34),
   };
 }
 
@@ -61,7 +77,7 @@ export function fallbackPalette(seed: string): ArtworkPalette {
       : h < 240 ? [0, x, chroma] : h < 300 ? [x, 0, chroma] : [chroma, 0, x];
     return asHex((r + m) * 255, (g + m) * 255, (b + m) * 255);
   };
-  return buildPalette(hslToHex(hue, 0.55, 0.38), hslToHex(second, 0.6, 0.58));
+  return buildPalette(hslToHex(hue, 0.68, 0.42), hslToHex(second, 0.72, 0.58));
 }
 
 /**

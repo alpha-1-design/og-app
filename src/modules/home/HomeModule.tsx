@@ -119,7 +119,7 @@ export function HomeModule({ items, onNavigate, onOpenStickyNotes, onPlay, onOpe
 
   return (
     <div
-      className="mx-auto flex h-full w-full max-w-3xl flex-col gap-6 overflow-y-auto px-4 pb-8 pt-5 text-[var(--text)] sm:px-6"
+      className="mx-auto flex h-full w-full max-w-5xl flex-col gap-6 overflow-y-auto px-4 pb-8 pt-5 text-[var(--text)] sm:px-6"
       aria-labelledby="home-title"
     >
       <header className="flex items-center justify-end gap-3 md:justify-between">
@@ -283,8 +283,10 @@ export function HomeModule({ items, onNavigate, onOpenStickyNotes, onPlay, onOpe
               <button
                 key={item.id}
                 type="button"
-                onClick={() => onNavigate(ITEM_MODULE[item.kind])}
-                aria-label={`Open ${item.title || 'untitled'} in ${ITEM_MODULE[item.kind]}`}
+                onClick={() => onOpenItem
+                  ? onOpenItem(ITEM_MODULE[item.kind], item.id)
+                  : onNavigate(ITEM_MODULE[item.kind])}
+                aria-label={`Open ${item.title || 'untitled'}`}
                 className="w-32 shrink-0 text-left"
               >
                 <span className="block aspect-square overflow-hidden rounded-xl border border-[var(--border)]">

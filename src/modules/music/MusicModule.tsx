@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { ArrowUpDown, Disc3, Heart, Music2, Play, Search, Shuffle } from 'lucide-react';
+import { ArrowUpDown, Disc3, Heart, Music2, Play, Search, Shuffle, X } from 'lucide-react';
 import { clsx } from 'clsx';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { ScrollRail } from '../../components/ScrollRail';
@@ -25,6 +25,7 @@ import { deviceScanner } from '../../platform/capacitor/deviceScanner';
 import { getPlatform } from '../../platform/runtime';
 import { MediaActionsSheet } from '../media/MediaActionsSheet';
 import { RenameDialog } from '../../components/ui/RenameDialog';
+import { Sheet } from '../../components/ui/Sheet';
 
 type MusicSort = 'recent' | 'title' | 'artist' | 'album' | 'duration';
 
@@ -73,6 +74,7 @@ export function MusicModule({
 }: MusicModuleProps) {
   const [query, setQuery] = useState('');
   const [voiceNoteView, setVoiceNoteView] = useState(false);
+  const [chartsOpen, setChartsOpen] = useState(false);
   const [genre, setGenre] = useState('');
   const [smart, setSmart] = useState<SmartPlaylistId | ''>('');
   const [organizationId, setOrganizationId] = useState('');
@@ -111,6 +113,13 @@ export function MusicModule({
   const voiceNotes = useMemo(() => allAudio.filter(isVoiceNote), [allAudio]);
   const songs = useMemo(() => allAudio.filter((item) => !isVoiceNote(item)), [allAudio]);
   const audio = voiceNoteView ? voiceNotes : songs;
+  const topTracks = useMemo(
+    () => [...songs]
+      .filter((item) => Number(item.metadata.playCount ?? 0) > 0)
+      .sort((a, b) => Number(b.metadata.playCount ?? 0) - Number(a.metadata.playCount ?? 0) || a.title.localeCompare(b.title))
+      .slice(0, 50),
+    [songs],
+  );
   const playingEntry = usePlayerStore((state) => state.current);
   const isPlaying = usePlayerStore((state) => state.isPlaying);
   const shuffle = usePlayerStore((state) => state.shuffle);
@@ -218,7 +227,7 @@ export function MusicModule({
   };
 
   return (
-    <section ref={scrollRef} aria-labelledby="music-title" aria-busy={loading || scanning} className="flex h-full min-h-0 flex-col overflow-y-auto bg-[var(--bg)] text-[var(--text)]">
+    <section ref={scrollRef} aria-labelledby="music-title" aria-busy={loading || scanning} className="og-immersive-scroll flex h-full min-h-0 flex-col overflow-y-auto bg-[var(--bg)] text-[var(--text)]">
       <ScrollRail targetRef={scrollRef} label="Music" refreshKey={`${audio.length}:${voiceNoteView}`} />
       <header
         data-artwork-tone="true"
@@ -227,16 +236,18 @@ export function MusicModule({
           '--music-tone': musicPalette.primary,
           '--music-glow': musicPalette.glow,
           '--music-soft': musicPalette.soft,
+          '--ambient-a': musicPalette.aura,
+          '--ambient-b': musicPalette.haze,
+          '--ambient-c': musicPalette.depth,
+          '--ambient-base': 'var(--bg)',
         } as CSSProperties}
       >
+        <div aria-hidden="true" className="og-artwork-ambient" />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 -z-10"
-          style={{
-            background: `radial-gradient(circle at 12% -20%, ${musicPalette.glow}, transparent 62%), linear-gradient(180deg, ${musicPalette.soft}, transparent 72%)`,
-          }}
+          className="pointer-events-none absolute inset-0"
+          style={{ zIndex: -9, background: 'color-mix(in srgb, var(--bg) 12%, transparent)' }}
         />
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-[var(--bg)]/45" />
         <div className="mx-auto w-full max-w-6xl">
           <div className={clsx('mb-3 flex items-center gap-3', audio.length === 0 && 'hidden')}>
             {feature ? (
@@ -285,7 +296,7 @@ export function MusicModule({
               </div>
             )}
           </div>
-          <div className="mb-3 flex items-center gap-2">
+          <div className="mb-3 flex flex-col items-stretch gap-2 min-[380px]:flex-row min-[380px]:items-center">
             <label className="flex min-h-12 min-w-0 flex-1 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3">
               <Search aria-hidden="true" size={17} className="shrink-0 text-[var(--muted)]" />
               <span className="sr-only">Search music</span>
@@ -308,8 +319,8 @@ export function MusicModule({
               </select>
             </label>
           </div>
-          <div className="-mx-1 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            <div role="group" aria-label="Smart playlists" className="flex w-max gap-2">
+          <div className="chip-scroller -mx-1 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <div role="group" aria-label="Music filters" className="flex w-max gap-2">
               {voiceNotes.length > 0 && (
                 <button
                   type="button"
@@ -326,42 +337,68 @@ export function MusicModule({
                   Voice notes {voiceNotes.length}
                 </button>
               )}
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                title="See the most-played tracks with their play counts"
+                onClick={() => setChartsOpen(true)}
+                className="min-h-11 shrink-0 rounded-full border border-[var(--border)] px-3 text-sm text-[var(--muted)] hover:bg-[var(--hover)]"
+              >
+                Top charts
+              </button>
               {visibleSmartPlaylists.map((playlist) => (
                 <button
                   key={playlist.id}
                   type="button"
                   title={playlist.description}
                   aria-pressed={smart === playlist.id}
-                  onClick={() => setSmart(smart === playlist.id ? '' : playlist.id)}
+                  onClick={() => {
+                    setVoiceNoteView(false);
+                    setSmart(smart === playlist.id ? '' : playlist.id);
+                  }}
                   className={`min-h-11 shrink-0 rounded-full border px-3 text-sm ${smart === playlist.id ? 'border-[var(--accent-music)] bg-[var(--accent-music-soft)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)]'}`}
                 >
                   {playlist.label}
                 </button>
               ))}
-            </div>
-          </div>
-          {genres.length > 0 && (
-            <div role="group" aria-label="Filter music by genre" className="flex flex-wrap gap-2 pb-1">
-              {[['', 'All genres'], ...genres.map((value) => [value, value])].map(([value, label]) => (
+              <button
+                type="button"
+                aria-pressed={genre === ''}
+                onClick={() => {
+                  setVoiceNoteView(false);
+                  setGenre('');
+                }}
+                className={`min-h-11 shrink-0 rounded-full border px-3 text-sm ${genre === '' ? 'border-[var(--accent-music)] bg-[var(--accent-music-soft)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)]'}`}
+              >
+                All genres
+              </button>
+              {genres.map((value) => (
                 <button
-                  key={value || 'all'}
+                  key={value}
                   type="button"
                   aria-pressed={genre === value}
-                  onClick={() => setGenre(value)}
+                  onClick={() => {
+                    setVoiceNoteView(false);
+                    setGenre(genre === value ? '' : value);
+                  }}
                   className={`min-h-11 shrink-0 rounded-full border px-3 text-sm ${genre === value ? 'border-[var(--accent-music)] bg-[var(--accent-music-soft)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)]'}`}
                 >
-                  {label}
+                  {value}
                 </button>
               ))}
+              <MediaOrganizationBar
+                embedded
+                organizations={organizations}
+                activeId={voiceNoteView ? 'voice-notes' : organizationId}
+                onSelect={(id) => {
+                  setVoiceNoteView(false);
+                  setOrganizationId(id);
+                }}
+                onCreate={createOrganization}
+                onRemove={deleteOrganization}
+              />
             </div>
-          )}
-          <MediaOrganizationBar
-            organizations={organizations}
-            activeId={organizationId}
-            onSelect={setOrganizationId}
-            onCreate={createOrganization}
-            onRemove={deleteOrganization}
-          />
+          </div>
           {organizationError && <p role="status" className="mt-2 text-xs text-[var(--danger)]">{organizationError}</p>}
         </div>
       </header>
@@ -424,11 +461,25 @@ export function MusicModule({
         ) : (
           <div className="space-y-7">
             {groups.length > 0 && (
-              <section aria-label="Featured album" className="relative isolate overflow-hidden rounded-2xl bg-[var(--surface-2)] p-4 sm:p-6">
-                <div aria-hidden="true" className="absolute inset-0 -z-10 opacity-20">
+              <section
+                aria-label="Featured album"
+                className="relative isolate overflow-hidden rounded-2xl bg-[var(--surface-2)] p-4 sm:p-6"
+                style={{
+                  '--ambient-a': musicPalette.aura,
+                  '--ambient-b': musicPalette.haze,
+                  '--ambient-c': musicPalette.depth,
+                  '--ambient-base': 'var(--surface-2)',
+                } as CSSProperties}
+              >
+                <div aria-hidden="true" className="og-artwork-ambient" />
+                <div aria-hidden="true" className="pointer-events-none absolute inset-0 opacity-25" style={{ zIndex: -9 }}>
                   <MediaArtwork item={groups[0].tracks[0]} />
                 </div>
-                <div className="absolute inset-0 -z-10 bg-gradient-to-r from-[var(--bg)] via-[var(--bg)]/85 to-[var(--bg)]/35" />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0"
+                  style={{ zIndex: -8, background: 'linear-gradient(90deg, color-mix(in srgb, var(--bg) 64%, transparent), color-mix(in srgb, var(--bg) 8%, transparent))' }}
+                />
                 <div className="flex items-center gap-4">
                   <div className="h-24 w-24 shrink-0 overflow-hidden rounded-xl shadow-lg sm:h-32 sm:w-32">
                     <MediaArtwork item={groups[0].tracks[0]} />
@@ -437,17 +488,17 @@ export function MusicModule({
                     <p className="text-xs font-semibold uppercase tracking-wide text-[var(--accent-music)]">In your library</p>
                     <h2 className="mt-1 truncate text-xl font-semibold sm:text-2xl">{groups[0].album || 'Songs'}</h2>
                     <p className="truncate text-sm text-[var(--muted)]">{groups[0].artist ? `${groups[0].artist} · ` : ''}{groups[0].tracks.length} {groups[0].tracks.length === 1 ? 'track' : 'tracks'}</p>
-                    <div className="mt-3 flex items-center gap-2">
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
                       {onPlay && (
                         <button
                           type="button"
                           onClick={() => onPlay(groups[0].tracks[0], groups[0].tracks)}
-                          className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-[var(--accent-music)] px-4 text-sm font-semibold text-white"
+                          className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-[var(--accent-music)] px-3 text-sm font-semibold text-white sm:px-4"
                         >
                           <Play aria-hidden="true" size={14} fill="currentColor" /> Play album
                         </button>
                       )}
-                      <button type="button" onClick={() => selectItem(groups[0].tracks[0])} className="min-h-11 rounded-lg border border-[var(--border-2)] px-4 text-sm font-medium hover:bg-[var(--hover)]">
+                      <button type="button" onClick={() => selectItem(groups[0].tracks[0])} className="min-h-11 rounded-lg border border-[var(--border-2)] px-3 text-sm font-medium hover:bg-[var(--hover)] sm:px-4">
                         Explore album
                       </button>
                     </div>
@@ -563,6 +614,59 @@ export function MusicModule({
         )}
       </div>
 
+      {chartsOpen && (
+        <Sheet labelledBy="top-charts-title" onClose={() => setChartsOpen(false)} size="full">
+          <div className="flex items-start justify-between gap-3 px-5 pb-3 pt-4 sm:px-6">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Your listening</p>
+              <h2 id="top-charts-title" className="mt-0.5 text-xl font-semibold">Top charts</h2>
+              <p className="mt-1 text-sm text-[var(--muted)]">Most played tracks on this device.</p>
+            </div>
+            <button type="button" aria-label="Close top charts" onClick={() => setChartsOpen(false)} className="grid size-11 shrink-0 place-items-center rounded-xl text-[var(--muted)] hover:bg-[var(--hover)]">
+              <X size={18} />
+            </button>
+          </div>
+          <div className="px-3 pb-4 sm:px-5">
+            {topTracks.length === 0 ? (
+              <p className="px-3 py-10 text-center text-sm text-[var(--muted)]">Play a track to start the chart.</p>
+            ) : (
+              <ol className="space-y-1">
+                {topTracks.map((item, index) => {
+                  const plays = Number(item.metadata.playCount ?? 0);
+                  return (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setChartsOpen(false);
+                          if (onPlay) onPlay(item, songs);
+                          else selectItem(item);
+                        }}
+                        aria-label={`Play ${item.title}, ${plays} plays`}
+                        className="flex min-h-16 w-full items-center gap-3 rounded-xl px-2 py-2 text-left hover:bg-[var(--hover)]"
+                      >
+                        <span className="w-6 shrink-0 text-center font-mono text-sm font-semibold tabular-nums text-[var(--muted)]">{index + 1}</span>
+                        <span className="size-11 shrink-0 overflow-hidden rounded-lg">
+                          <MediaArtwork item={item} />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-medium">{item.title}</span>
+                          <span className="block truncate text-xs text-[var(--muted)]">
+                            {metadataText(item, 'artist', 'artists') ?? 'Unknown artist'}
+                          </span>
+                        </span>
+                        <span className="shrink-0 rounded-full bg-[var(--accent-music-soft)] px-2.5 py-1 text-xs font-semibold tabular-nums text-[var(--accent-ink)]">
+                          {plays} {plays === 1 ? 'play' : 'plays'}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+          </div>
+        </Sheet>
+      )}
       {actionNotice && (
         <p role="status" className="fixed inset-x-4 bottom-[calc(var(--safe-area-bottom)+96px)] z-[70] mx-auto max-w-md rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-center text-xs text-[var(--muted)] shadow-lg">
           {actionNotice}
@@ -630,7 +734,7 @@ export function MusicModule({
           >
             <h2 id="delete-track-title" className="text-lg font-semibold">Delete this track?</h2>
             <p className="mt-2 text-sm text-[var(--muted)]">
-              Android will ask for confirmation, and the track leaves OG only after it approves. This removes the audio file from the device.
+              Delete this track from the device? Android will ask you to confirm.
             </p>
             <div className="mt-5 flex justify-end gap-2">
               <button type="button" onClick={() => setDeleteTarget(null)} className="min-h-11 rounded-lg border border-[var(--border)] px-4 text-sm">
@@ -647,12 +751,12 @@ export function MusicModule({
                     .requestMediaDelete({ uris: [target.sourcePath] })
                     .then(async (result) => {
                       if (!result.deleted) {
-                        setActionNotice('Android canceled the request. The track is still here.');
+                        setActionNotice('Deletion canceled.');
                         return;
                       }
                       await useLibraryStore.getState().removeItem(target.id);
                       setSelected((current) => (current?.id === target.id ? null : current));
-                      setActionNotice('Track deleted after Android confirmation.');
+                      setActionNotice('Track deleted.');
                     })
                     .catch((cause: unknown) =>
                       setActionNotice(cause instanceof Error ? cause.message : 'The track could not be deleted.'),

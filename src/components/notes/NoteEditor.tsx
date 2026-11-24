@@ -725,19 +725,19 @@ return (
       <div className="flex min-h-0 min-w-0 w-full flex-1 flex-col">
       {focusMode ? (
         <div className="flex flex-none items-center justify-between gap-3 px-4 py-3">
-          <span className="truncate font-mono text-[11px] text-[var(--og-muted-2)]">
+          <span className="truncate font-mono text-[11px] text-[var(--muted-2)]">
             Focus · {item.title}
           </span>
           <button
             type="button"
             onClick={onToggleFocus}
-            className="flex flex-none items-center gap-1.5 rounded-full border border-[var(--og-border)] bg-[var(--og-surface)] px-3 py-1.5 text-xs font-medium text-[var(--og-text-2)] shadow-[var(--og-shadow)]"
+            className="flex flex-none items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--og-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-2)] shadow-[var(--shadow)]"
           >
             <X size={13} /> Exit
           </button>
         </div>
       ) : (
-        <header className="flex flex-none flex-col gap-2 border-b border-[var(--og-border)] px-4 py-3">
+        <header className="flex flex-none flex-col gap-2 border-b border-[var(--border)] px-4 py-3">
           <div className="flex items-center gap-1.5">
             {compact && <IconButton label="Back to notes" icon={<ArrowLeft size={17} />} onClick={onBack} />}
             <input
@@ -748,7 +748,7 @@ return (
               }}
               placeholder="Untitled note"
               aria-label="Note title"
-              className="min-w-0 flex-1 bg-transparent font-ui text-lg font-semibold tracking-[-0.02em] text-[var(--og-text)] outline-none focus-visible:outline-none placeholder:text-[var(--og-muted-2)]"
+              className="min-w-0 flex-1 bg-transparent font-ui text-lg font-semibold tracking-[-0.02em] text-[var(--text)] outline-none focus-visible:outline-none placeholder:text-[var(--muted-2)]"
             />
             <IconButton
               label={item.flags.pinned ? 'Unpin note' : 'Pin note'}
@@ -759,7 +759,7 @@ return (
             />
           </div>
           <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
-            <div className="flex flex-none rounded-[var(--r-md)] border border-[var(--og-border)] bg-[var(--og-surface-2)] p-0.5 text-xs font-medium">
+            <div className="flex flex-none rounded-[var(--r-md)] border border-[var(--border)] bg-[var(--surface-2)] p-0.5 text-xs font-medium">
               <button
                 type="button"
                 onClick={() => setMode('write')}
@@ -767,8 +767,8 @@ return (
                 className={clsx(
                   'rounded-[var(--r-sm)] px-2.5 py-1.5 transition-colors',
                   mode === 'write'
-                    ? 'bg-[var(--og-surface)] text-[var(--og-text)] shadow-sm'
-                    : 'text-[var(--og-muted)] hover:text-[var(--og-text)]',
+                    ? 'bg-[var(--og-surface)] text-[var(--text)] shadow-sm'
+                    : 'text-[var(--muted)] hover:text-[var(--text)]',
                 )}
               >
                 Write
@@ -780,8 +780,8 @@ return (
                 className={clsx(
                   'rounded-[var(--r-sm)] px-2.5 py-1.5 transition-colors',
                   mode === 'preview'
-                    ? 'bg-[var(--og-surface)] text-[var(--og-text)] shadow-sm'
-                    : 'text-[var(--og-muted)] hover:text-[var(--og-text)]',
+                    ? 'bg-[var(--og-surface)] text-[var(--text)] shadow-sm'
+                    : 'text-[var(--muted)] hover:text-[var(--text)]',
                 )}
               >
                 Preview
@@ -815,7 +815,7 @@ return (
               anchor={paletteRef}
               open={themeOpen}
               onClose={() => setThemeOpen(false)}
-              className="og-pop w-44 overflow-hidden rounded-[var(--r-md)] border border-[var(--og-border)] bg-[var(--og-surface)] py-1 shadow-[var(--og-shadow)]"
+              className="og-pop w-44 overflow-hidden rounded-[var(--r-md)] border border-[var(--border)] bg-[var(--surface)] py-1 text-[var(--text)] shadow-[var(--shadow)]"
             >
                     {NOTE_THEMES.map((option) => (
                       <button
@@ -829,7 +829,7 @@ return (
                         }}
                       >
                         <span
-                          className="h-4 w-4 flex-none rounded-full border border-[var(--og-border)]"
+                          className="h-4 w-4 flex-none rounded-full border border-[var(--border)]"
                           style={{ background: option.swatch }}
                         />
                         {option.label}
@@ -849,7 +849,7 @@ return (
               anchor={menuRef}
               open={menuOpen}
               onClose={() => setMenuOpen(false)}
-              className="og-pop w-48 overflow-hidden rounded-[var(--r-md)] border border-[var(--og-border)] bg-[var(--og-surface)] py-1 shadow-[var(--og-shadow)]"
+              className="og-pop w-48 overflow-hidden rounded-[var(--r-md)] border border-[var(--border)] bg-[var(--surface)] py-1 text-[var(--text)] shadow-[var(--shadow)]"
             >
                     {compact && (
                       <>
@@ -905,23 +905,23 @@ return (
               open={reminderOpen}
               onClose={() => setReminderOpen(false)}
               role="dialog"
-              className="og-pop w-72 rounded-[var(--r-md)] border border-[var(--og-border)] bg-[var(--og-surface)] p-2 shadow-[var(--og-shadow)]"
+              className="og-pop w-72 rounded-[var(--r-md)] border border-[var(--border)] bg-[var(--surface)] p-2 text-[var(--text)] shadow-[var(--shadow)]"
             >
-                    <label className="mb-2 flex flex-col gap-1 font-mono text-[10px] uppercase tracking-wide text-[var(--og-muted-2)]">
+                    <label className="mb-2 flex flex-col gap-1 font-mono text-[10px] uppercase tracking-wide text-[var(--muted-2)]">
                       Reminder time
                       <input
                         type="datetime-local"
                         value={reminderInput}
                         onChange={(event) => setReminderInput(event.target.value)}
-                        className="w-full rounded-[var(--r-sm)] border border-[var(--og-border)] bg-[var(--og-surface-2)] px-2 py-1.5 text-xs font-sans normal-case tracking-normal text-[var(--og-text)] outline-none"
+                        className="w-full rounded-[var(--r-sm)] border border-[var(--border)] bg-[var(--surface-2)] px-2 py-1.5 text-xs font-sans normal-case tracking-normal text-[var(--text)] outline-none"
                       />
                     </label>
-                    <label className="mb-2 flex flex-col gap-1 font-mono text-[10px] uppercase tracking-wide text-[var(--og-muted-2)]">
+                    <label className="mb-2 flex flex-col gap-1 font-mono text-[10px] uppercase tracking-wide text-[var(--muted-2)]">
                       Sound
                       <select
                         value={alarmSound ?? ''}
                         onChange={(event) => chooseAlarmSound(event.target.value)}
-                        className="w-full rounded-[var(--r-sm)] border border-[var(--og-border)] bg-[var(--og-surface-2)] px-2 py-1.5 text-xs font-sans normal-case tracking-normal text-[var(--og-text)] outline-none"
+                        className="w-full rounded-[var(--r-sm)] border border-[var(--border)] bg-[var(--surface-2)] px-2 py-1.5 text-xs font-sans normal-case tracking-normal text-[var(--text)] outline-none"
                       >
                         <option value="">Default alarm tone</option>
                         <option value={ALARM_SOUND_NONE}>None</option>
@@ -934,8 +934,8 @@ return (
                       </select>
                     </label>
                     {alarmSound && alarmSound !== ALARM_SOUND_NONE && alarmDuration > 0 && (
-                      <div className="mb-2 flex flex-col gap-1.5 rounded-[var(--r-sm)] border border-[var(--og-border)] bg-[var(--og-surface-2)] p-2">
-                        <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wide text-[var(--og-muted-2)]">
+                      <div className="mb-2 flex flex-col gap-1.5 rounded-[var(--r-sm)] border border-[var(--border)] bg-[var(--surface-2)] p-2">
+                        <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wide text-[var(--muted-2)]">
                           <span>
                             {formatSeconds(alarmPortion.start)}–{formatSeconds(alarmPortion.end)} of{' '}
                             {formatSeconds(alarmDuration)}
@@ -943,14 +943,14 @@ return (
                           <button
                             type="button"
                             onClick={toggleAlarmPreview}
-                            className="flex items-center gap-1 rounded-[var(--r-sm)] border border-[var(--og-border)] px-1.5 py-0.5 text-[10px] normal-case tracking-normal text-[var(--og-text)]"
+                            className="flex items-center gap-1 rounded-[var(--r-sm)] border border-[var(--border)] px-1.5 py-0.5 text-[10px] normal-case tracking-normal text-[var(--text)]"
                           >
                             {alarmPreviewing ? <Square size={11} /> : <Play size={11} />}
                             {alarmPreviewing ? 'Stop' : 'Preview'}
                           </button>
                         </div>
                         <label className="flex flex-col gap-0.5">
-                          <span className="font-mono text-[10px] uppercase tracking-wide text-[var(--og-muted-2)]">
+                          <span className="font-mono text-[10px] uppercase tracking-wide text-[var(--muted-2)]">
                             From
                           </span>
                           <input
@@ -964,7 +964,7 @@ return (
                           />
                         </label>
                         <label className="flex flex-col gap-0.5">
-                          <span className="font-mono text-[10px] uppercase tracking-wide text-[var(--og-muted-2)]">
+                          <span className="font-mono text-[10px] uppercase tracking-wide text-[var(--muted-2)]">
                             To
                           </span>
                           <input
@@ -981,14 +981,14 @@ return (
                           <button
                             type="button"
                             onClick={() => moveAlarmPortion(0, alarmDuration)}
-                            className="self-start text-[10px] normal-case text-[var(--og-muted-2)] underline underline-offset-2"
+                            className="self-start text-[10px] normal-case text-[var(--muted-2)] underline underline-offset-2"
                           >
                             Use whole track
                           </button>
                         )}
                       </div>
                     )}
-                    <p className="mb-1.5 text-[10px] text-[var(--og-muted-2)]">
+                    <p className="mb-1.5 text-[10px] text-[var(--muted-2)]">
                       {alarmPreparing
                         ? 'Preparing your alarm sound…'
                         : alarmPrepareError
@@ -1031,7 +1031,7 @@ return (
               list="og-note-tags"
               placeholder="+ tag"
               aria-label="Add tag"
-              className="w-16 rounded-[var(--r-full)] border border-dashed border-[var(--og-border)] bg-transparent px-2 py-0.5 font-mono text-[11px] text-[var(--og-text-2)] outline-none placeholder:text-[var(--og-muted-2)] focus:border-[var(--og-accent)]"
+              className="w-16 rounded-[var(--r-full)] border border-dashed border-[var(--border)] bg-transparent px-2 py-0.5 font-mono text-[11px] text-[var(--text-2)] outline-none placeholder:text-[var(--muted-2)] focus:border-[var(--og-accent)]"
             />
             <datalist id="og-note-tags">
               {allTags.map((tag) => (
@@ -1043,8 +1043,8 @@ return (
       )}
 
       {findOpen && (
-        <div className="flex flex-none items-center gap-1.5 border-b border-[var(--og-border)] bg-[var(--og-surface)] px-4 py-1.5">
-          <Search size={14} className="flex-none text-[var(--og-muted-2)]" />
+        <div className="flex flex-none items-center gap-1.5 border-b border-[var(--border)] bg-[var(--og-surface)] px-4 py-1.5">
+          <Search size={14} className="flex-none text-[var(--muted-2)]" />
           <input
             ref={findRef}
             value={findQuery}
@@ -1062,9 +1062,9 @@ return (
             }}
             placeholder="Find in note"
             aria-label="Find in note"
-            className="min-w-0 flex-1 bg-transparent text-sm text-[var(--og-text)] outline-none placeholder:text-[var(--og-muted-2)]"
+            className="min-w-0 flex-1 bg-transparent text-sm text-[var(--text)] outline-none placeholder:text-[var(--muted-2)]"
           />
-          <span className="flex-none font-mono text-[11px] tabular-nums text-[var(--og-muted-2)]">
+          <span className="flex-none font-mono text-[11px] tabular-nums text-[var(--muted-2)]">
             {findQuery ? `${findActive}/${positionsRef.current.length}` : ''}
           </span>
           <IconButton label="Previous match" icon={<ChevronDown size={15} className="rotate-90" />} size="sm" onClick={() => stepFind(-1)} />
@@ -1114,8 +1114,8 @@ return (
             />
           )}
           {mode === 'preview' && backlinks.length > 0 && (
-            <section aria-label="Linked mentions" className="mt-8 border-t border-[var(--og-border)] pt-4">
-              <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--og-muted-2)]">
+            <section aria-label="Linked mentions" className="mt-8 border-t border-[var(--border)] pt-4">
+              <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--muted-2)]">
                 Linked mentions · {backlinks.length}
               </p>
               <ul className="mt-2 space-y-1.5">
@@ -1124,11 +1124,11 @@ return (
                     <button
                       type="button"
                       onClick={() => onOpenBacklink?.(link.id)}
-                      className="w-full rounded-[var(--r-sm)] border border-[var(--og-border)] bg-[var(--og-surface-2)] px-3 py-2 text-left transition-colors hover:border-[var(--og-border-2)]"
+                      className="w-full rounded-[var(--r-sm)] border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2 text-left transition-colors hover:border-[var(--og-border-2)]"
                     >
                       <span className="block truncate text-sm font-medium">{link.title}</span>
                       {link.excerpt && (
-                        <span className="mt-0.5 line-clamp-2 block text-xs text-[var(--og-muted)]">{link.excerpt}</span>
+                        <span className="mt-0.5 line-clamp-2 block text-xs text-[var(--muted)]">{link.excerpt}</span>
                       )}
                     </button>
                   </li>
@@ -1166,7 +1166,7 @@ return (
         <div
           role="toolbar"
           aria-label="Formatting"
-          className="flex flex-none gap-0.5 overflow-x-auto border-t border-[var(--og-border)] px-4 py-1.5"
+          className="flex flex-none gap-0.5 overflow-x-auto border-t border-[var(--border)] px-4 py-1.5"
         >
           {toolbarButton('Bold (⌘B)', <Bold size={16} />, () => applyEdit(wrapSelection(currentState(), '**')))}
           {toolbarButton('Italic (⌘I)', <Italic size={16} />, () => applyEdit(wrapSelection(currentState(), '_')))}
@@ -1179,7 +1179,7 @@ return (
           {toolbarButton('Code', <Code size={16} />, () => applyEdit(applyBlockType(currentState(), 'code')))}
           {toolbarButton('Link (⌘K)', <Link2 size={16} />, () => applyEdit(applyBlockType(currentState(), 'link')))}
           {toolbarButton('Divider', <Minus size={16} />, () => applyEdit(applyBlockType(currentState(), 'divider')))}
-          <div className="mx-1 w-px flex-none bg-[var(--og-border)]" />
+          <div className="mx-1 w-px flex-none bg-[var(--border)]" />
           {toolbarButton('Undo', <Undo2 size={16} />, () => execCommand('undo'))}
           {toolbarButton('Redo', <Redo2 size={16} />, () => execCommand('redo'))}
         </div>
@@ -1187,7 +1187,7 @@ return (
 
       {focusMode && (
         <div className="pointer-events-none absolute bottom-4 left-1/2 z-10 -translate-x-1/2">
-          <div className="pointer-events-auto flex rounded-full border border-[var(--og-border)] bg-[var(--og-surface)] p-1 shadow-[var(--og-shadow)]">
+          <div className="pointer-events-auto flex rounded-full border border-[var(--border)] bg-[var(--og-surface)] p-1 shadow-[var(--shadow)]">
             {SCOPES.map((scope) => (
               <button
                 key={scope}
@@ -1198,7 +1198,7 @@ return (
                   'rounded-full px-3 py-1.5 text-xs font-medium capitalize transition-colors',
                   focusScope === scope
                     ? 'bg-[var(--og-accent-soft)] text-[var(--og-accent-ink)]'
-                    : 'text-[var(--og-muted)] hover:text-[var(--og-text)]',
+                    : 'text-[var(--muted)] hover:text-[var(--text)]',
                 )}
               >
                 {scope}
@@ -1209,7 +1209,7 @@ return (
       )}
 
       {!focusMode && (
-        <footer className="flex flex-none items-center gap-3 border-t border-[var(--og-border)] px-4 py-2 font-mono text-[11px] text-[var(--og-muted-2)]">
+        <footer className="flex flex-none items-center gap-3 border-t border-[var(--border)] px-4 py-2 font-mono text-[11px] text-[var(--muted-2)]">
           <span>
             {saving ? 'Saving…' : savedAt ? `Saved locally · ${formatTime(savedAt)}` : 'Saved locally'}
           </span>

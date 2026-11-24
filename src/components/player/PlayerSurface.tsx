@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import {
   ChevronDown,
   ChevronUp,
@@ -377,23 +377,33 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
 
       {expanded && (
         <div className="fixed inset-0 z-50 flex flex-col overflow-hidden pl-[var(--safe-area-left)] pr-[var(--safe-area-right)] bg-[var(--bg)]"
-          style={{ '--player-primary': palette.primary, '--player-glow': palette.glow, '--player-soft': palette.soft } as CSSProperties}>
-          <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
-            {artworkUrl && (
-              <img
-                src={artworkUrl}
-                alt=""
-                aria-hidden="true"
-                className="absolute object-cover"
-                style={{ inset: '-25%', width: '150%', height: '150%', opacity: 0.22, filter: 'blur(64px) saturate(1.15)' }}
-              />
-            )}
-            <div
-              className="absolute inset-x-0 top-0 h-[78%] transition-[background] duration-700"
-              style={{ background: `radial-gradient(circle at 50% 6%, ${palette.glow}, transparent 68%), linear-gradient(155deg, ${palette.soft}, transparent 72%)` }}
+          style={{
+            '--player-primary': palette.primary,
+            '--player-glow': palette.glow,
+            '--player-soft': palette.soft,
+            '--ambient-a': palette.aura,
+            '--ambient-b': palette.haze,
+            '--ambient-c': palette.depth,
+            '--ambient-base': 'var(--bg)',
+          } as CSSProperties}>
+          <div aria-hidden="true" className="og-artwork-ambient" />
+          {artworkUrl && (
+            <img
+              src={artworkUrl}
+              alt=""
+              aria-hidden="true"
+              className="pointer-events-none absolute object-cover"
+              style={{ zIndex: -9, inset: '-25%', width: '150%', height: '150%', opacity: 0.38, filter: 'blur(58px) saturate(1.3)' }}
             />
-            <div className="absolute inset-0 bg-gradient-to-b from-[var(--bg)]/35 via-[var(--bg)]/65 to-[var(--bg)]" />
-          </div>
+          )}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0"
+            style={{
+              zIndex: -8,
+              background: 'linear-gradient(180deg, color-mix(in srgb, var(--bg) 6%, transparent) 0%, color-mix(in srgb, var(--bg) 34%, transparent) 46%, var(--bg) 100%)',
+            }}
+          />
 
           <header className="flex flex-none items-center gap-2 px-3 pb-1 pt-[calc(var(--safe-area-top)+10px)]">
             <button
@@ -444,6 +454,7 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
                   transform: `translate3d(${drag.x * 0.35}px, ${Math.max(0, drag.y) * 0.5}px, 0) scale(${drag.active ? 0.985 : 1})`,
                   transition: drag.active ? 'none' : 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1)',
                   touchAction: 'none',
+                  boxShadow: `0 36px 70px -32px rgba(0, 0, 0, 0.6), 0 18px 60px -28px ${palette.glow}`,
                 }}
                 className="relative aspect-square w-[min(84vw,340px)] cursor-grab overflow-hidden rounded-[26px] shadow-[0_36px_70px_-32px_rgba(0,0,0,0.6)] ring-1 ring-black/5 active:cursor-grabbing"
               >
@@ -885,6 +896,7 @@ function QueueSheet({ onClose }: { onClose: () => void }) {
   const moveToQueuePosition = usePlayerStore((state) => state.moveToQueuePosition);
   const [dragId, setDragId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const dragState = useRef<{ id: string; pointerId: number; originY: number; active: boolean } | null>(null);
   const shuffle = usePlayerStore((state) => state.shuffle);
   const repeat = usePlayerStore((state) => state.repeat);
   const toggleShuffle = usePlayerStore((state) => state.toggleShuffle);
@@ -893,42 +905,69 @@ function QueueSheet({ onClose }: { onClose: () => void }) {
   const currentEntry = current ? queue.find((entry) => entry.id === current.id) : undefined;
   const upcoming = queue.filter((entry) => entry.id !== current?.id);
 
+  const finishQueueDrag = (pointerId?: number) => {
+    if (pointerId !== undefined && dragState.current?.pointerId !== pointerId) return;
+    dragState.current = null;
+    setDragId(null);
+    setDragOverId(null);
+  };
+
+  const startQueueDrag = (event: ReactPointerEvent<HTMLButtonElement>, entryId: string) => {
+    if (entryId === current?.id) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    dragState.current = { id: entryId, pointerId: event.pointerId, originY: event.clientY, active: false };
+    setDragId(entryId);
+  };
+
+  const moveQueueDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const drag = dragState.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (!drag.active && Math.abs(event.clientY - drag.originY) < 4) return;
+    drag.active = true;
+    const target = document.elementFromPoint(event.clientX, event.clientY);
+    const row = target instanceof Element ? target.closest<HTMLElement>('[data-queue-row]') : null;
+    const targetId = row?.dataset.queueRow;
+    if (!targetId || targetId === drag.id || targetId === current?.id) return;
+    const state = usePlayerStore.getState();
+    const from = state.queue.findIndex((entry) => entry.id === drag.id);
+    const to = state.queue.findIndex((entry) => entry.id === targetId);
+    if (from < 0 || to < 0 || from === to) return;
+    moveToQueuePosition(drag.id, targetId);
+    setDragOverId(targetId);
+  };
+
   const renderRow = (entry: (typeof queue)[number], index: number) => {
     const item = items.find((candidate) => candidate.id === entry.id);
     const active = entry.id === current?.id;
+    const dragging = dragId === entry.id;
     return (
       <li
         key={`${entry.id}-${index}`}
-        draggable
-        onDragStart={(event) => {
-          event.dataTransfer.effectAllowed = 'move';
-          event.dataTransfer.setData('text/plain', entry.id);
-          setDragId(entry.id);
-        }}
-        onDragOver={(event) => {
-          event.preventDefault();
-          event.dataTransfer.dropEffect = 'move';
-          setDragOverId(entry.id);
-        }}
-        onDrop={(event) => {
-          event.preventDefault();
-          if (dragId) moveToQueuePosition(dragId, entry.id);
-          setDragId(null);
-          setDragOverId(null);
-        }}
-        onDragEnd={() => {
-          setDragId(null);
-          setDragOverId(null);
-        }}
-        aria-label={`${entry.title}${active ? ', now playing' : ''}. Drag to reorder.`}
+        data-queue-row={entry.id}
+        aria-label={`${entry.title}${active ? ', now playing' : ''}${active ? '' : '. Drag the handle to reorder.'}`}
         className={clsx(
-          'flex items-center gap-2 rounded-xl px-2 py-2 transition-opacity',
+          'flex items-center gap-2 rounded-xl px-2 py-2 transition-[transform,box-shadow,opacity] duration-150',
           active && 'bg-[var(--accent-soft)]',
-          dragId === entry.id && 'opacity-50',
-          dragOverId === entry.id && dragId !== entry.id && 'ring-2 ring-[var(--accent-ink)]',
+          dragging && 'z-10 scale-[1.02] opacity-90 shadow-lg ring-2 ring-[var(--accent-ink)]',
+          dragOverId === entry.id && dragId !== entry.id && 'bg-[var(--accent-soft)]',
         )}
       >
-        <GripVertical aria-hidden="true" size={16} className="shrink-0 cursor-grab text-[var(--muted)]" />
+        <button
+          type="button"
+          aria-label={`Drag ${entry.title} to reorder`}
+          disabled={active}
+          onPointerDown={(event) => startQueueDrag(event, entry.id)}
+          onPointerMove={moveQueueDrag}
+          onPointerUp={(event) => finishQueueDrag(event.pointerId)}
+          onPointerCancel={(event) => finishQueueDrag(event.pointerId)}
+          className={clsx(
+            'grid size-11 shrink-0 touch-none place-items-center rounded-lg text-[var(--muted)]',
+            active ? 'opacity-30' : 'cursor-grab active:cursor-grabbing hover:bg-[var(--hover)]',
+          )}
+        >
+          <GripVertical aria-hidden="true" size={16} />
+        </button>
         <button type="button" onClick={() => play(entry)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
           <span className="size-12 shrink-0 overflow-hidden rounded-lg">
             {item ? (

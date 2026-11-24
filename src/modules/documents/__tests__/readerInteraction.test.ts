@@ -58,7 +58,7 @@ describe('pageTurnStyle', () => {
   it('mirrors the hinge for a backward turn', () => {
     const style = pageTurnStyle({ direction: -1, dx: 100, dragging: false, target: 1 }, 400);
     expect(style.transformOrigin).toBe('right center');
-    expect(style.transition).toContain('380ms');
+    expect(style.transition).toContain('460ms');
     expect(style.fold).toContain('linear-gradient(270deg');
   });
 });

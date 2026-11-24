@@ -85,7 +85,7 @@ with sync_playwright() as p:
             opts.first.click(); pg.wait_for_timeout(300)
             check(pg.get_by_role("menuitem", name="Remove from Liked").count() > 0,
                   "Liked state toggles after adding")
-            pg.get_by_role("button", name="Close track options").first.click()
+            pg.keyboard.press("Escape")
             pg.wait_for_timeout(200)
 
     print("\n== share layer ==")

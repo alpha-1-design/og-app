@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { useBackClose } from '../../services/backNavigation';
-import { BookOpen, Bookmark, ChevronLeft, ChevronRight, Copy, ListTree, Minus, Palette, Plus, Quote, Search, Volume2, VolumeX, X } from 'lucide-react';
+import { BookOpen, Bookmark, ChevronLeft, ChevronRight, Copy, Info, ListTree, Minus, Palette, Plus, Quote, Search, Volume2, VolumeX, X } from 'lucide-react';
 import type { OgItem } from '../../types/OgItem';
 import { extractPageText, findInPdf, loadPdf, loadPdfOutline, type LoadedPdf, type PdfOutlineEntry } from '../../services/pdfDocument';
-import { ReaderCanvasPage, ReaderContinuousView, ReaderTextPage } from './ReaderPage';
+import { ReaderCanvasPage, ReaderContinuousView, ReaderTextPage, type ReaderContinuousHandle } from './ReaderPage';
 import {
   canPanHorizontally,
   clampPage,
@@ -120,12 +120,14 @@ export function DocumentReader({
   const [citeStyle, setCiteStyle] = useState<CitationStyle>('abnt');
   const [speaking, setSpeaking] = useState(false);
   const [themeOpen, setThemeOpen] = useState(false);
+  const [readerHelpOpen, setReaderHelpOpen] = useState(false);
   const [chromeVisible, setChromeVisible] = useState(true);
   const [turn, setTurn] = useState<ReaderTurn | null>(null);
   const [continuousStart, setContinuousStart] = useState(initialPage);
   const [paceSeconds, setPaceSeconds] = useState(45);
   const [turnCount, setTurnCount] = useState(0);
   const dragRef = useRef<ReaderDrag | null>(null);
+  const continuousRef = useRef<ReaderContinuousHandle>(null);
   const turnTimer = useRef<number | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const pageRef = useRef(initialPage);
@@ -192,23 +194,30 @@ export function DocumentReader({
       setPage(target);
       setTurn(null);
       turnTimer.current = null;
-    }, 390);
+    }, 470);
   };
 
   const goToPage = (target: number, direction?: 1 | -1) => {
-    if (!pdf || dragRef.current?.mode === 'turn' || preferences.viewMode === 'continuous') return;
+    if (!pdf || dragRef.current?.mode === 'turn') return;
     const clamped = clampPage(target, pdf.numPages);
     if (clamped === pageRef.current) return;
     setSelection(null);
+    if (preferences.viewMode === 'continuous') {
+      continuousRef.current?.goToPage(clamped, direction ?? (clamped > pageRef.current ? 1 : -1));
+      setPage(clamped);
+      return;
+    }
     settleTurn(clamped, direction ?? (clamped > pageRef.current ? 1 : -1));
   };
 
   const jumpToPage = (target: number) => {
     if (!pdf) return;
+    const clamped = clampPage(target, pdf.numPages);
     clearTurnTimer();
     setTurn(null);
     setSelection(null);
-    setPage(clampPage(target, pdf.numPages));
+    if (preferences.viewMode === 'continuous') continuousRef.current?.goToPage(clamped);
+    setPage(clamped);
   };
 
   const close = () => onClose(
@@ -641,7 +650,7 @@ export function DocumentReader({
       style={{ background: theme.backdrop, color: theme.ink }}
     >
       <header
-        className={`flex-none items-center gap-1.5 border-b px-2 ${chromeVisible ? 'flex h-14' : 'hidden'}`}
+        className={`flex-none items-center gap-1.5 border-b px-2 ${chromeVisible ? 'flex min-h-14 flex-wrap py-1' : 'hidden'} sm:h-14 sm:flex-nowrap sm:py-0`}
         style={{ background: theme.backdrop, borderColor: 'rgba(127, 112, 84, 0.28)' }}
       >
         <h1 className="hidden min-w-0 flex-1 truncate text-sm font-semibold sm:block">{item.title || 'Document'}</h1>
@@ -650,7 +659,7 @@ export function DocumentReader({
           onClick={() => setSearchOpen((open) => !open)}
           aria-label="Find in document"
           aria-pressed={searchOpen}
-          className="flex h-11 w-11 flex-none items-center justify-center rounded-lg border border-[var(--border)] hover:bg-[var(--hover)] sm:hidden"
+          className="flex h-10 w-10 flex-none items-center justify-center rounded-lg border border-[var(--border)] hover:bg-[var(--hover)] sm:h-11 sm:w-11 sm:hidden"
         >
           <Search size={15} />
         </button>
@@ -672,7 +681,7 @@ export function DocumentReader({
             }}
             placeholder="Find in document"
             aria-label="Find in document"
-            className="w-28 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-2 py-1.5 text-xs outline-none focus:border-[var(--accent)] sm:w-40"
+            className="w-24 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-2 py-1.5 text-xs outline-none focus:border-[var(--accent)] sm:w-40"
           />
         </label>
         <button
@@ -681,7 +690,7 @@ export function DocumentReader({
           title="Previous match"
           disabled={!query.trim() || !pdf}
           onClick={() => void search(-1)}
-          className="flex h-11 w-9 flex-none items-center justify-center rounded-lg border border-[var(--border)] hover:bg-[var(--hover)] disabled:opacity-40"
+          className="flex h-11 w-10 flex-none items-center justify-center rounded-lg border border-[var(--border)] hover:bg-[var(--hover)] disabled:opacity-40"
         >
           <ChevronLeft size={15} />
         </button>
@@ -691,7 +700,7 @@ export function DocumentReader({
           title="Next match"
           disabled={!query.trim() || !pdf}
           onClick={() => void search(1)}
-          className="flex h-11 w-9 flex-none items-center justify-center rounded-lg border border-[var(--border)] hover:bg-[var(--hover)] disabled:opacity-40"
+          className="flex h-11 w-10 flex-none items-center justify-center rounded-lg border border-[var(--border)] hover:bg-[var(--hover)] disabled:opacity-40"
         >
           <ChevronRight size={15} />
         </button>
@@ -701,7 +710,7 @@ export function DocumentReader({
           aria-pressed={navOpen && navTab === 'notes'}
           aria-label={`Marks (${marks.length})`}
           title={`Marks and highlights (${marks.length + highlights.length})`}
-          className={`flex h-11 w-11 flex-none items-center justify-center rounded-lg border sm:w-auto sm:gap-1 sm:px-3 sm:text-xs ${navOpen && navTab === 'notes' ? 'border-[var(--accent)] text-[var(--accent-ink)]' : 'border-[var(--border)] hover:bg-[var(--hover)]'}`}
+          className={`flex h-10 w-10 sm:h-11 flex-none items-center justify-center rounded-lg border sm:w-auto sm:gap-1 sm:px-3 sm:text-xs ${navOpen && navTab === 'notes' ? 'border-[var(--accent)] text-[var(--accent-ink)]' : 'border-[var(--border)] hover:bg-[var(--hover)]'}`}
         >
           <Bookmark size={15} aria-hidden="true" />
           <span className="hidden sm:inline">Marks ({marks.length + highlights.length})</span>
@@ -710,6 +719,7 @@ export function DocumentReader({
           type="button"
           onClick={toggleSpeech}
           aria-label={speaking ? 'Stop read-aloud' : 'Read page aloud'}
+          title={speaking ? 'Stop read-aloud' : 'Read this page aloud'}
           className={`flex h-11 w-11 items-center justify-center rounded-lg border ${
             speaking ? 'border-[var(--accent)] text-[var(--accent-ink)]' : 'border-[var(--border)] hover:bg-[var(--hover)]'
           }`}
@@ -722,7 +732,7 @@ export function DocumentReader({
           aria-pressed={citeOpen}
           aria-label="Cite"
           title="Cite this page"
-          className={`flex h-11 w-11 flex-none items-center justify-center rounded-lg border sm:w-auto sm:gap-1 sm:px-3 sm:text-xs ${citeOpen ? 'border-[var(--accent)] text-[var(--accent-ink)]' : 'border-[var(--border)] hover:bg-[var(--hover)]'}`}
+          className={`flex h-10 w-10 sm:h-11 flex-none items-center justify-center rounded-lg border sm:w-auto sm:gap-1 sm:px-3 sm:text-xs ${citeOpen ? 'border-[var(--accent)] text-[var(--accent-ink)]' : 'border-[var(--border)] hover:bg-[var(--hover)]'}`}
         >
           <Quote size={15} aria-hidden="true" />
           <span className="hidden sm:inline">Cite</span>
@@ -732,7 +742,7 @@ export function DocumentReader({
           onClick={() => void copyQuote()}
           aria-label="Copy quote"
           title="Copy quote"
-          className="flex h-11 w-11 flex-none items-center justify-center rounded-lg border border-[var(--border)] hover:bg-[var(--hover)] sm:w-auto sm:gap-1 sm:px-3 sm:text-xs"
+          className="flex h-10 w-10 sm:h-11 flex-none items-center justify-center rounded-lg border border-[var(--border)] hover:bg-[var(--hover)] sm:w-auto sm:gap-1 sm:px-3 sm:text-xs"
         >
           <Copy size={15} aria-hidden="true" />
           <span className="hidden sm:inline">Copy quote</span>
@@ -742,7 +752,7 @@ export function DocumentReader({
           onClick={() => setThemeOpen(true)}
           aria-label="Page style"
           aria-haspopup="dialog"
-          className="flex h-11 w-11 flex-none items-center justify-center rounded-lg border border-[var(--border)] hover:bg-[var(--hover)]"
+          className="flex h-10 w-10 sm:h-11 flex-none items-center justify-center rounded-lg border border-[var(--border)] hover:bg-[var(--hover)]"
         >
           <Palette size={16} />
         </button>
@@ -961,6 +971,7 @@ export function DocumentReader({
           {status === 'error' && <p className="mx-auto mt-24 max-w-sm text-center text-sm text-[var(--danger)]">{error}</p>}
           {status === 'ready' && pdf && preferences.viewMode === 'continuous' ? (
             <ReaderContinuousView
+              ref={continuousRef}
               pdf={pdf}
               theme={theme}
               preferences={preferences}
@@ -983,6 +994,7 @@ export function DocumentReader({
                   transformOrigin: turnStyle?.transformOrigin,
                   transition: turnStyle?.transition,
                   filter: turnStyle ? `brightness(${turnStyle.brightness.toFixed(3)})` : undefined,
+                  boxShadow: turnStyle?.shadow,
                   willChange: turn?.dragging ? 'transform' : undefined,
                 }}
               >
@@ -1007,10 +1019,10 @@ export function DocumentReader({
         style={{ accentColor: theme.ink }}
       />
       <footer
-        className={`flex-none items-center justify-between border-t px-2 ${chromeVisible ? 'flex h-14' : 'hidden'}`}
+        className={`flex-none items-center justify-center gap-x-1 gap-y-0.5 border-t px-2 py-1 ${chromeVisible ? 'flex flex-wrap' : 'hidden'} sm:h-14 sm:flex-nowrap sm:justify-between sm:py-0`}
         style={{ background: theme.backdrop, borderColor: 'rgba(127, 112, 84, 0.28)' }}
       >
-        <div className="flex items-center gap-0 sm:gap-0.5">
+        <div className="flex items-center justify-center gap-0 sm:gap-0.5">
           <button
             type="button"
             aria-label="Navigate book"
@@ -1043,7 +1055,7 @@ export function DocumentReader({
             <ChevronRight size={18} />
           </button>
         </div>
-        <div className="flex items-center gap-0 sm:gap-0.5">
+        <div className="flex items-center justify-center gap-0 sm:gap-0.5">
           <button
             type="button"
             aria-label={isBookmarked ? 'Remove bookmark on this page' : 'Bookmark this page'}
@@ -1144,7 +1156,7 @@ export function DocumentReader({
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <div className="flex rounded-xl border border-[var(--border)] p-1">
                 {([
                   ['page', 'Original'],
@@ -1156,7 +1168,7 @@ export function DocumentReader({
                     type="button"
                     aria-pressed={preferences.viewMode === mode}
                     onClick={() => changeViewMode(mode)}
-                    className={`flex-1 rounded-lg px-1 py-1.5 text-[11px] font-medium ${preferences.viewMode === mode ? 'bg-[var(--accent-soft)] text-[var(--accent-ink)]' : 'text-[var(--muted)]'}`}
+                    className={`min-h-9 flex-1 rounded-lg px-1 py-2 text-xs font-medium ${preferences.viewMode === mode ? 'bg-[var(--accent-soft)] text-[var(--accent-ink)]' : 'text-[var(--muted)]'}`}
                   >
                     {label}
                   </button>
@@ -1170,7 +1182,7 @@ export function DocumentReader({
                     aria-pressed={preferences.typeface === face}
                     title={READER_TYPEFACES[face].label}
                     onClick={() => updatePreferences({ typeface: face })}
-                    className={`flex-1 rounded-lg px-1 py-1.5 text-[11px] font-medium capitalize ${preferences.typeface === face ? 'bg-[var(--accent-soft)] text-[var(--accent-ink)]' : 'text-[var(--muted)]'}`}
+                    className={`min-h-9 flex-1 rounded-lg px-1 py-2 text-xs font-medium capitalize ${preferences.typeface === face ? 'bg-[var(--accent-soft)] text-[var(--accent-ink)]' : 'text-[var(--muted)]'}`}
                   >
                     {face}
                   </button>
@@ -1237,10 +1249,22 @@ export function DocumentReader({
               })}
             </div>
 
-            <p className="mt-3 text-xs leading-relaxed text-[var(--muted)]">
-              Swipe or tap the page edges to turn, even after zooming. A zoomed page pans until its edge, then turns.
-              Reading reflows one page; Stream reads continuously. Select text in either mode to highlight it in four colours.
-            </p>
+            <div className="mt-3">
+              <button
+                type="button"
+                onClick={() => setReaderHelpOpen((open) => !open)}
+                aria-expanded={readerHelpOpen}
+                aria-controls="reader-help-text"
+                className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[var(--border)] px-3 text-xs font-medium text-[var(--muted)] hover:bg-[var(--hover)]"
+              >
+                <Info size={14} aria-hidden="true" /> How reading works
+              </button>
+              {readerHelpOpen && (
+                <p id="reader-help-text" className="mt-2 rounded-lg bg-[var(--surface-2)] p-3 text-xs leading-relaxed text-[var(--muted)]">
+                  Swipe or tap page edges to turn, even after zooming. Reading reflows one page; Stream scrolls continuously. Select text to highlight it in four colours.
+                </p>
+              )}
+            </div>
           </section>
         </div>
       )}

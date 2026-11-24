@@ -73,10 +73,17 @@ with sync_playwright() as p:
         browser.close()
         raise SystemExit(1)
     fixture.first.click()
-    pg.wait_for_timeout(1200)
+    try:
+        pg.get_by_role("button", name="Close reader").first.wait_for(state="attached", timeout=15000)
+    except Exception:
+        pass
     check(pg.get_by_role("button", name="Close reader").count() > 0, "PDF opens in the in-app reader")
 
     canvas = pg.locator("canvas[aria-label='Page 1']")
+    try:
+        canvas.first.wait_for(state="attached", timeout=15000)
+    except Exception:
+        pass
     check(canvas.count() > 0, "first page is rendered")
     if canvas.count() == 0:
         browser.close()
@@ -86,6 +93,13 @@ with sync_playwright() as p:
     check(bool(bounds) and bounds["height"] <= 700, "whole page height fits the phone viewport")
     check(pg.get_by_role("button", name="Currently page fit. Switch fit mode.").count() > 0,
           "full-page fit is the default")
+
+    viewport_width = pg.evaluate("() => window.innerWidth")
+    viewport_height = pg.evaluate("() => window.innerHeight")
+    for control in ["Close reader", "Page style", "Zoom in", "Currently page fit. Switch fit mode."]:
+        box = pg.get_by_role("button", name=control).first.bounding_box()
+        check(bool(box) and box["x"] >= -1 and box["x"] + box["width"] <= viewport_width + 1,
+              f"{control} stays inside the viewport")
 
     fit_button = pg.get_by_role("button", name="Currently page fit. Switch fit mode.")
     if fit_button.count():
@@ -104,12 +118,15 @@ with sync_playwright() as p:
     pg.wait_for_timeout(500)
     check("%" in pg.locator("footer").inner_text(), "zoom level is shown after scaling")
 
-    box = canvas.first.bounding_box() or {"x": 0, "y": 0, "width": 420, "height": 700}
-    y = max(180, min(740, box["y"] + box["height"] / 2))
-    pg.mouse.move(405, y)
+    box = canvas.first.bounding_box() or {"x": 0, "y": 0, "width": viewport_width, "height": 700}
+    y = max(140, min(viewport_height - 60, box["y"] + box["height"] / 2))
+    start_x = viewport_width - 12
+    mid_x = max(viewport_width / 2, start_x - 85)
+    end_x = max(12, start_x - 255)
+    pg.mouse.move(start_x, y)
     pg.mouse.down()
-    pg.mouse.move(320, y, steps=3)
-    pg.mouse.move(150, y, steps=8)
+    pg.mouse.move(mid_x, y, steps=3)
+    pg.mouse.move(end_x, y, steps=8)
     drag_style = ""
     if pg.locator("[data-reader-turn='true']").count():
         drag_style = pg.locator("[data-reader-turn='true']").first.get_attribute("style") or ""
@@ -157,6 +174,9 @@ with sync_playwright() as p:
     dialog = pg.get_by_role("dialog", name="Page style")
     check(dialog.count() > 0, "page style panel opens")
     if dialog.count():
+        mono_box = dialog.locator("button").filter(has_text="Mono").first.bounding_box()
+        check(bool(mono_box) and mono_box["x"] + mono_box["width"] <= viewport_width + 1,
+              "Mono typeface stays inside the page-style sheet")
         dialog.get_by_role("button", name="Reading", exact=True).click()
         dialog.locator("button[title='Papyrus and old ink']").click()
         pg.wait_for_timeout(300)

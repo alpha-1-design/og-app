@@ -750,7 +750,7 @@ public class DeviceScannerPlugin extends Plugin {
                 requested.add(Uri.parse(sourceUris.getString(index)));
             }
         } catch (JSONException exception) {
-            call.reject("The selected photo locations are invalid.", exception);
+            call.reject("The selected files could not be found.", exception);
             return;
         }
 
@@ -1486,12 +1486,12 @@ public class DeviceScannerPlugin extends Plugin {
     @PluginMethod
     public void requestMediaDelete(PluginCall call) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            call.reject("Android system-confirmed photo removal requires Android 11 or later.");
+            call.reject("This device cannot confirm photo deletion.");
             return;
         }
         JSArray sourceUris = call.getArray("uris");
         if (sourceUris == null || sourceUris.length() == 0) {
-            call.reject("Select at least one duplicate photo to remove.");
+            call.reject("Select at least one photo to delete.");
             return;
         }
 
@@ -1504,26 +1504,26 @@ public class DeviceScannerPlugin extends Plugin {
                 boolean supportedMedia = segments.contains("images") || segments.contains("video") || segments.contains("audio");
                 if (!"content".equals(uri.getScheme()) || !"media".equals(uri.getAuthority())
                     || !segments.contains("media") || !supportedMedia) {
-                    call.reject("Only Android MediaStore photos, videos and audio can be sent for system-confirmed removal.");
+                    call.reject("This item cannot be deleted from the device here.");
                     return;
                 }
                 uris.add(uri);
                 ids.add(stableId(uri));
             }
         } catch (JSONException | IllegalArgumentException exception) {
-            call.reject("The selected photo locations are invalid.", exception);
+            call.reject("The selected files could not be found.", exception);
             return;
         }
 
         if (pendingDeleteCallbackId != null) {
-            call.reject("Another photo removal confirmation is already open.");
+            call.reject("Another deletion is already open. Try again.");
             return;
         }
 
         try {
             PendingIntent request = MediaStore.createDeleteRequest(getContext().getContentResolver(), uris);
             if (deleteRequestLauncher == null) {
-                call.reject("Android could not open the system photo-removal confirmation.");
+                call.reject("Couldn't open Android's confirmation. Nothing was deleted.");
                 return;
             }
             pendingDeleteCallbackId = call.getCallbackId();
@@ -1534,7 +1534,7 @@ public class DeviceScannerPlugin extends Plugin {
             getBridge().releaseCall(call);
             pendingDeleteCallbackId = null;
             pendingDeleteIds = Collections.emptyList();
-            call.reject("Android could not open the system photo-removal confirmation.", exception);
+            call.reject("Couldn't open Android's confirmation. Nothing was deleted.", exception);
         }
     }
 

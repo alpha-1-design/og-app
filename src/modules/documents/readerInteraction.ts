@@ -64,6 +64,7 @@ export interface PageTurnStyle {
   transition: string;
   fold: string;
   brightness: number;
+  shadow: string;
 }
 
 /**
@@ -72,23 +73,26 @@ export interface PageTurnStyle {
  * that. The transition is removed while dragging, so motion is 1:1 with touch.
  */
 export function pageTurnStyle(turn: ReaderTurn, pageWidth: number): PageTurnStyle {
-  const progress = clamp(Math.abs(turn.dx) / Math.max(1, pageWidth * 0.78), 0, 1);
-  const eased = progress * progress * (3 - 2 * progress);
-  const travel = turn.dx * (turn.dragging ? 0.82 : 0.94);
-  const rotate = -turn.direction * eased * 68;
+  const progress = clamp(Math.abs(turn.dx) / Math.max(1, pageWidth * 0.9), 0, 1);
+  // Smootherstep keeps the sheet slow at the hinge and unhurried as it lands,
+  // closer to a real page settling than the old linear-feeling turn.
+  const eased = progress * progress * progress * (progress * (progress * 6 - 15) + 10);
+  const travel = turn.dx * (turn.dragging ? 0.9 : 1);
+  const rotate = -turn.direction * eased * 54;
   const fadeStart = Math.round((1 - eased) * 100);
-  const foldAlpha = (eased * 0.26).toFixed(3);
+  const foldAlpha = (eased * 0.2).toFixed(3);
 
   return {
-    transform: `translate3d(${travel.toFixed(1)}px, 0, ${(eased * 18).toFixed(1)}px) rotateY(${rotate.toFixed(1)}deg) scaleX(${(1 - eased * 0.04).toFixed(3)})`,
+    transform: `translate3d(${travel.toFixed(1)}px, 0, ${(eased * 22).toFixed(1)}px) rotateY(${rotate.toFixed(1)}deg)`,
     transformOrigin: turn.direction === 1 ? 'left center' : 'right center',
     transition: turn.dragging
       ? 'none'
-      : 'transform 380ms cubic-bezier(0.22, 0.61, 0.36, 1)',
+      : 'transform 460ms cubic-bezier(0.2, 0.8, 0.2, 1)',
     fold:
       turn.direction === 1
         ? `linear-gradient(90deg, transparent ${fadeStart}%, rgba(20, 13, 4, ${foldAlpha}) 100%)`
         : `linear-gradient(270deg, transparent ${fadeStart}%, rgba(20, 13, 4, ${foldAlpha}) 100%)`,
-    brightness: 1 - eased * 0.12,
+    brightness: 1 - eased * 0.08,
+    shadow: `${turn.direction === 1 ? '-' : ''}${(eased * 18).toFixed(1)}px ${(10 + eased * 18).toFixed(1)}px ${(28 + eased * 30).toFixed(1)}px rgba(20, 13, 4, ${(0.18 + eased * 0.16).toFixed(3)})`,
   };
 }

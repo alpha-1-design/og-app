@@ -168,6 +168,49 @@
   }
 }
 
+/* Stream reading: the outgoing page rolls away as the next one slides in. */
+@keyframes og-roll-up {
+  from { opacity: 1; transform: translateY(0); }
+  to { opacity: 0; transform: translateY(-48px); }
+}
+
+@keyframes og-roll-down {
+  from { opacity: 1; transform: translateY(0); }
+  to { opacity: 0; transform: translateY(48px); }
+}
+
+@keyframes og-roll-in-up {
+  from { opacity: 0; transform: translateY(64px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes og-roll-in-down {
+  from { opacity: 0; transform: translateY(-64px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Layered artwork atmosphere: overlapping colour pools, a light sweep and deep falloff.
+   Consumers set --ambient-a/b/c/base from the extracted artwork palette. */
+.og-artwork-ambient {
+  position: absolute;
+  inset: 0;
+  z-index: -10;
+  pointer-events: none;
+  background:
+    radial-gradient(78% 108% at 2% -18%, var(--ambient-a, transparent), transparent 58%),
+    radial-gradient(72% 98% at 98% 2%, var(--ambient-b, transparent), transparent 56%),
+    radial-gradient(105% 92% at 68% 112%, var(--ambient-c, transparent), transparent 68%),
+    linear-gradient(158deg, var(--ambient-base, transparent), transparent 74%);
+  filter: saturate(1.25);
+}
+.og-artwork-ambient::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(112deg, transparent 34%, rgba(255, 255, 255, 0.1) 48%, transparent 64%);
+  opacity: 0.7;
+}
+
 @keyframes og-eq {
   0%, 100% {
     height: 42%;
@@ -364,5 +407,22 @@
     --glass-border: var(--border-2);
     --glass-blur: 0px;
     --glass-saturate: 1;
+  }
+}
+
+/* Horizontal chip rows are intentional; fade the trailing edge on phones so
+   the scroll gesture is discoverable without wrapping the row. */
+@media (max-width: 640px) {
+  .chip-scroller {
+    -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 28px), transparent 100%);
+    mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 28px), transparent 100%);
+  }
+}
+
+/* Immersive modules keep the floating restore bubble; reserve room at the end
+   of their scroll area so the last rows are not trapped underneath it. */
+@media (max-width: 767px) {
+  body[data-nav-collapsed='true'] .og-immersive-scroll {
+    padding-bottom: calc(5.5rem + var(--safe-area-bottom));
   }
 }

@@ -66,6 +66,10 @@ describe('player visuals', () => {
     expect(palette.primary).toMatch(/^#[0-9a-f]{6}$/i);
     expect(palette.secondary).toMatch(/^#[0-9a-f]{6}$/i);
     expect(palette.glow).toContain('rgba(');
+    expect(palette.aura).toContain('rgba(');
+    expect(palette.haze).toContain('rgba(');
+    expect(palette.veil).toContain('rgba(');
+    expect(palette.depth).toContain('rgba(');
     expect(fallbackPalette('same-seed')).toEqual(palette);
   });
 });
