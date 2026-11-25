@@ -7,6 +7,7 @@ import sys
 from playwright.sync_api import sync_playwright
 
 URL = os.environ.get("OG_E2E_URL", "http://127.0.0.1:4173/")
+EXTRA_ARGS = ["--allow-file-access-from-files"] if URL.startswith("file:") else []
 CHROME = "C:/Program Files/Google/Chrome/Application/chrome.exe"
 APP_PASS = "correct horse battery staple"
 VAULT_PASS = "my private vault pass"
@@ -25,7 +26,7 @@ def raw_items(pg):
     return pg.evaluate("""async () => new Promise(r=>{const q=indexedDB.open('og');q.onsuccess=()=>{const d=q.result;const t=d.transaction('library-items','readonly');const a=t.objectStore('library-items').getAll();a.onsuccess=()=>r(a.result);};q.onerror=()=>r([]);})""")
 
 with sync_playwright() as p:
-    b = p.chromium.launch(headless=True, executable_path=CHROME, args=["--no-sandbox"])
+    b = p.chromium.launch(headless=True, executable_path=CHROME, args=["--no-sandbox"] + EXTRA_ARGS)
     pg = b.new_page(viewport={"width": 420, "height": 860})
     errs = []; pg.on("pageerror", lambda e: errs.append(str(e)))
     pg.goto(URL, wait_until="load"); pg.wait_for_timeout(900)

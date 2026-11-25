@@ -8,6 +8,8 @@ import sys
 from playwright.sync_api import sync_playwright
 
 URL = os.environ.get("OG_E2E_URL", "http://127.0.0.1:4173/")
+# A local file:// build loads its dynamic chunks only with file access allowed.
+EXTRA_ARGS = ["--allow-file-access-from-files"] if URL.startswith("file:") else []
 CHROME = "C:/Program Files/Google/Chrome/Application/chrome.exe"
 PASS = "correct horse battery staple"
 
@@ -48,7 +50,7 @@ def seed(pg):
     }""")
 
 with sync_playwright() as p:
-    b = p.chromium.launch(headless=True, executable_path=CHROME, args=["--no-sandbox"])
+    b = p.chromium.launch(headless=True, executable_path=CHROME, args=["--no-sandbox"] + EXTRA_ARGS)
     pg = b.new_page(viewport={"width": 420, "height": 860})
     errs = []; pg.on("pageerror", lambda e: errs.append(str(e)))
     pg.goto(URL, wait_until="load"); pg.wait_for_timeout(900)
@@ -71,7 +73,7 @@ with sync_playwright() as p:
     vnav(pg).get_by_role("button", name="Music", exact=True).first.click(); pg.wait_for_timeout(600)
     body = pg.locator("body").inner_text()
     check("Test Song One" in body, "seeded audio appears in Music")
-    detail = pg.get_by_role("button", name="View details for Test Song One")
+    detail = pg.get_by_role("button", name="Details for Test Song One")
     check(detail.count() > 0, "track detail button present")
     # The Liked action lives in the per-track overflow menu in the list.
     opts = pg.get_by_role("button", name="Options for Test Song One")
@@ -114,8 +116,10 @@ with sync_playwright() as p:
     vnav(pg).get_by_role("button", name="Movies", exact=True).first.click(); pg.wait_for_timeout(600)
     body = pg.locator("body").inner_text()
     check("Test Movie One" in body, "seeded video appears in Movies")
-    vd = pg.get_by_role("button", name="View details for Test Movie One")
-    check(vd.count() > 0, "movie detail button present")
+    check(pg.get_by_role("button", name="Play Test Movie One").count() > 0,
+          "tapping the movie card plays; it no longer opens details")
+    vd = pg.get_by_role("button", name="Details for Test Movie One")
+    check(vd.count() > 0, "movie detail button still one tap away")
     if vd.count():
         vd.first.click(); pg.wait_for_timeout(400)
         watched = pg.get_by_role("button", name="Mark as watched")
@@ -134,13 +138,17 @@ with sync_playwright() as p:
     print("\n== fullscreen floating nav ==")
     # Open a full-screen sheet from movies detail and confirm nav collapses.
     vnav(pg).get_by_role("button", name="Movies", exact=True).first.click(); pg.wait_for_timeout(400)
-    pg.get_by_role("button", name="View details for Test Movie One").first.click(); pg.wait_for_timeout(500)
+    pg.get_by_role("button", name="Details for Test Movie One").first.click(); pg.wait_for_timeout(500)
     show_nav = pg.get_by_role("button", name="Show navigation")
-    check(show_nav.count() > 0, "nav collapses to a floating restore button in fullscreen")
+    check(show_nav.count() == 0, "modal sheet keeps the floating restore button out of its way")
+    check(pg.get_by_role("dialog", name="Test Movie One").count() > 0,
+          "full-screen detail sheet opens")
+    pg.keyboard.press("Escape"); pg.wait_for_timeout(350)
+    show_nav = pg.get_by_role("button", name="Show navigation")
+    check(show_nav.count() > 0, "immersive Movies collapses nav to a floating restore button after the sheet closes")
     if show_nav.count():
         show_nav.first.click(); pg.wait_for_timeout(400)
         check(vnav(pg).is_visible(), "tapping floating button restores the nav")
-    pg.keyboard.press("Escape"); pg.wait_for_timeout(300)
 
     print("\n== errors ==")
     check(not errs, "no page errors" + (": " + errs[0] if errs else ""))

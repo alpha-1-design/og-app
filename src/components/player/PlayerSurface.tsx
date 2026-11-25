@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import {
   ChevronDown,
   ChevronUp,
+  FastForward,
   Gauge,
   GripVertical,
   ListEnd,
@@ -13,6 +14,7 @@ import {
   Play,
   Repeat,
   Repeat1,
+  Rewind,
   Shuffle,
   SkipBack,
   SkipForward,
@@ -46,6 +48,44 @@ import { fallbackWaveform, loadWaveformResult } from '../../services/waveform';
 
 const SLEEP_OPTIONS = [15, 30, 45, 60];
 
+/** One press-and-hold on next/previous: nothing happens until the hold is committed, then it scrubs. */
+interface ScrubSession {
+  direction: 1 | -1;
+  delta: number;
+  active: boolean;
+  startTimer: number;
+  tickTimer: number;
+}
+
+/** How long next/previous must be held before it turns into seeking. */
+const SCRUB_DELAY_MS = 420;
+const SCRUB_TICK_MS = 220;
+
+/** One finger on the expanded player's header, artwork or title. */
+interface SheetGesture {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  x: number;
+  y: number;
+  lastY: number;
+  lastTime: number;
+  velocity: number;
+  axis: 'x' | 'y' | null;
+}
+
+/** Movement needed before a touch turns into a drag; until then taps still reach buttons. */
+const SHEET_LOCK_PX = 6;
+/** Dragging this far down always closes; a shorter drag closes if it was thrown. */
+const SHEET_DISMISS_PX = 120;
+const SHEET_FLING_PX = 28;
+const SHEET_FLING_VELOCITY = 0.55;
+const SHEET_DISMISS_MS = 340;
+
+function prefersReducedMotion(): boolean {
+  return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
 function formatClock(ms: number): string {
   const totalSeconds = Math.max(0, Math.floor(ms / 1000));
   return `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, '0')}`;
@@ -63,7 +103,6 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
   const repeat = usePlayerStore((state) => state.repeat);
   const sleepAt = usePlayerStore((state) => state.sleepAt);
   const expanded = usePlayerStore((state) => state.expanded);
-  useBackClose(() => usePlayerStore.getState().setExpanded(false), expanded);
 
   const toggle = usePlayerStore((state) => state.toggle);
   const next = usePlayerStore((state) => state.next);
@@ -125,8 +164,60 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
   const [selectedVideoTrackKey, setSelectedVideoTrackKey] = useState<string | null>(null);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
-  const [drag, setDrag] = useState<{ x: number; y: number; active: boolean }>({ x: 0, y: 0, active: false });
-  const dragStart = useState(() => ({ x: 0, y: 0 }))[0];
+  // The whole expanded sheet follows the finger down. The artwork keeps its
+  // own horizontal swipe for changing track; everything else moves as one.
+  const [sheetDrag, setSheetDrag] = useState<{ x: number; y: number; active: boolean }>({ x: 0, y: 0, active: false });
+  const [dismissing, setDismissing] = useState(false);
+  // The rise-in runs once per open; it is switched off afterwards so a drag
+  // never re-triggers it.
+  const [entering, setEntering] = useState(true);
+  const sheetGesture = useRef<SheetGesture | null>(null);
+  const dismissTimer = useRef(0);
+
+  const [scrub, setScrub] = useState<{ direction: 1 | -1; delta: number } | null>(null);
+  const scrubSession = useRef<ScrubSession | null>(null);
+  const scrubFired = useRef(false);
+
+  const endScrub = () => {
+    const session = scrubSession.current;
+    if (session) {
+      window.clearTimeout(session.startTimer);
+      window.clearInterval(session.tickTimer);
+      scrubFired.current = scrubFired.current || session.active;
+    }
+    scrubSession.current = null;
+    setScrub(null);
+  };
+
+  const beginScrub = (direction: 1 | -1) => {
+    endScrub();
+    scrubFired.current = false;
+    const session: ScrubSession = { direction, delta: 0, active: false, startTimer: 0, tickTimer: 0 };
+    scrubSession.current = session;
+    session.startTimer = window.setTimeout(() => {
+      if (scrubSession.current !== session) return;
+      session.active = true;
+      const tick = () => {
+        const state = usePlayerStore.getState();
+        if (!state.current || state.durationMs <= 0) return;
+        // The longer it is held, the further each step reaches.
+        const step = session.delta < 15_000 ? 5_000 : session.delta < 45_000 ? 10_000 : 15_000;
+        const limit = Math.max(0, state.durationMs - 500);
+        state.seekTo(Math.min(limit, Math.max(0, state.positionMs + direction * step)));
+        session.delta += step;
+        setScrub({ direction, delta: session.delta });
+      };
+      tick();
+      session.tickTimer = window.setInterval(tick, SCRUB_TICK_MS);
+    }, SCRUB_DELAY_MS);
+  };
+
+  useEffect(() => () => {
+    const session = scrubSession.current;
+    if (!session) return;
+    window.clearTimeout(session.startTimer);
+    window.clearInterval(session.tickTimer);
+  }, []);
 
   useEffect(() => {
     if (!sleepAt) return;
@@ -295,6 +386,30 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
     setTracksOpen(true);
   };
 
+  useEffect(() => () => window.clearTimeout(dismissTimer.current), []);
+  useEffect(() => {
+    if (expanded) setEntering(true);
+  }, [expanded]);
+
+  /** Slides the sheet off the bottom; it continues from wherever a drag let go. */
+  const dismissExpanded = () => {
+    sheetGesture.current = null;
+    setEntering(false);
+    setSheetDrag({ x: 0, y: 0, active: false });
+    window.clearTimeout(dismissTimer.current);
+    if (prefersReducedMotion()) {
+      setExpanded(false);
+      return;
+    }
+    setDismissing(true);
+    dismissTimer.current = window.setTimeout(() => {
+      setExpanded(false);
+      setDismissing(false);
+    }, SHEET_DISMISS_MS);
+  };
+  // Registered before the inline panels below so Back closes those first.
+  useBackClose(dismissExpanded, expanded);
+
   // These inline panels sit above the expanded player. Back closes the panel
   // first; the player itself is registered earlier in this component.
   useBackClose(() => setLyricsOpen(false), lyricsOpen);
@@ -307,16 +422,96 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
 
   const canSwipe = repeat !== 'one';
 
-  const endDrag = () => {
-    const { x, y } = drag;
-    setDrag({ x: 0, y: 0, active: false });
-    if (y > 90 && Math.abs(x) < 80) {
-      setExpanded(false);
+  const beginSheetDrag = (event: ReactPointerEvent<HTMLElement>) => {
+    if (sheetGesture.current || dismissing) return;
+    setEntering(false);
+    sheetGesture.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      x: 0,
+      y: 0,
+      lastY: event.clientY,
+      lastTime: event.timeStamp,
+      velocity: 0,
+      axis: null,
+    };
+  };
+
+  const moveSheetDrag = (event: ReactPointerEvent<HTMLElement>) => {
+    const gesture = sheetGesture.current;
+    if (!gesture || gesture.pointerId !== event.pointerId) return;
+    const dx = event.clientX - gesture.startX;
+    const dy = event.clientY - gesture.startY;
+    if (!gesture.axis) {
+      if (Math.abs(dx) < SHEET_LOCK_PX && Math.abs(dy) < SHEET_LOCK_PX) return;
+      gesture.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }
+    const elapsed = event.timeStamp - gesture.lastTime;
+    if (elapsed > 0) {
+      gesture.velocity = gesture.velocity * 0.6 + ((event.clientY - gesture.lastY) / elapsed) * 0.4;
+    }
+    gesture.lastY = event.clientY;
+    gesture.lastTime = event.timeStamp;
+    if (gesture.axis === 'y') {
+      // Down is 1:1; up resists so the sheet never leaves a gap above it.
+      gesture.y = dy > 0 ? dy : dy * 0.22;
+      setSheetDrag({ x: 0, y: gesture.y, active: true });
+    } else {
+      gesture.x = dx;
+      setSheetDrag({ x: dx, y: 0, active: true });
+    }
+  };
+
+  const endSheetDrag = (event: ReactPointerEvent<HTMLElement>, cancelled: boolean) => {
+    const gesture = sheetGesture.current;
+    if (!gesture || gesture.pointerId !== event.pointerId) return;
+    sheetGesture.current = null;
+    const { x, y, axis, velocity } = gesture;
+    setSheetDrag({ x: 0, y: 0, active: false });
+    if (cancelled) return;
+    if (axis === 'y') {
+      if (y > SHEET_DISMISS_PX || (y > SHEET_FLING_PX && velocity > SHEET_FLING_VELOCITY)) dismissExpanded();
       return;
     }
-    if (!canSwipe) return;
+    if (axis !== 'x' || !canSwipe) return;
     if (x < -70) next();
     else if (x > 70) previous();
+  };
+
+  const sheetHandlers = {
+    onPointerDown: beginSheetDrag,
+    onPointerMove: moveSheetDrag,
+    onPointerUp: (event: ReactPointerEvent<HTMLElement>) => endSheetDrag(event, false),
+    onPointerCancel: (event: ReactPointerEvent<HTMLElement>) => endSheetDrag(event, true),
+    // Browsers start an HTML drag from an <img>, which cancels the pointer
+    // stream half way through a downward swipe.
+    onDragStart: (event: ReactDragEvent<HTMLElement>) => event.preventDefault(),
+  };
+
+  // Rounded corners and a top shadow appear only once the sheet has left home,
+  // so the resting player still reads as a full-screen page. These curves do
+  // not overshoot: a bounce would lift the sheet off the top edge.
+  const sheetLifted = sheetDrag.active || dismissing;
+  const sheetStyle: CSSProperties = {
+    '--player-primary': palette.primary,
+    '--player-glow': palette.glow,
+    '--player-soft': palette.soft,
+    '--ambient-a': palette.aura,
+    '--ambient-b': palette.haze,
+    '--ambient-c': palette.depth,
+    '--ambient-base': 'var(--bg)',
+    transform: `translate3d(0, ${dismissing ? '105%' : `${sheetDrag.y}px`}, 0)`,
+    borderRadius: sheetLifted ? `${Math.min(28, Math.max(0, sheetDrag.y) * 0.22)}px` : undefined,
+    boxShadow: sheetLifted ? '0 -18px 50px -12px rgba(0, 0, 0, 0.45)' : undefined,
+    transition: sheetDrag.active
+      ? 'none'
+      : `transform ${dismissing ? SHEET_DISMISS_MS : 420}ms var(--ease-${dismissing ? 'fast' : 'slow'}-effects), border-radius 420ms var(--ease-slow-effects), box-shadow 420ms var(--ease-slow-effects)`,
+  } as CSSProperties;
+  const swipeStyle: CSSProperties = {
+    transform: `translate3d(${sheetDrag.x * 0.35}px, 0, 0) scale(${sheetDrag.active && sheetGesture.current?.axis === 'x' ? 0.985 : 1})`,
+    transition: sheetDrag.active ? 'none' : 'transform 420ms var(--ease-slow-spatial)',
   };
 
   if (!current) return null;
@@ -360,7 +555,7 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
             type="button"
             aria-label={isPlaying ? 'Pause' : 'Play'}
             onClick={toggle}
-            className="grid size-11 shrink-0 place-items-center rounded-full bg-[var(--accent-ink)] text-[var(--bg)] transition-transform active:scale-95"
+            className="grid size-11 shrink-0 place-items-center rounded-full og-glass-btn text-[var(--bg)] transition-transform active:scale-95"
           >
             {isPlaying ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" />}
           </button>
@@ -376,17 +571,32 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
       </div>
 
       {expanded && (
-        <div className="fixed inset-0 z-50 flex flex-col overflow-hidden pl-[var(--safe-area-left)] pr-[var(--safe-area-right)] bg-[var(--bg)]"
-          style={{
-            '--player-primary': palette.primary,
-            '--player-glow': palette.glow,
-            '--player-soft': palette.soft,
-            '--ambient-a': palette.aura,
-            '--ambient-b': palette.haze,
-            '--ambient-c': palette.depth,
-            '--ambient-base': 'var(--bg)',
-          } as CSSProperties}>
+        <div
+          data-modal-sheet="true"
+          data-player-sheet={dismissing ? 'dismissing' : sheetDrag.active ? 'dragging' : 'resting'}
+          className={clsx(
+            'fixed inset-0 z-50 flex flex-col overflow-hidden bg-[var(--bg)] pl-[var(--safe-area-left)] pr-[var(--safe-area-right)]',
+            !sheetDrag.active && !dismissing && entering && 'og-player-enter',
+          )}
+          onAnimationEnd={(event) => {
+            if (event.animationName === 'og-player-enter') setEntering(false);
+          }}
+          style={sheetStyle}
+        >
           <div aria-hidden="true" className="og-artwork-ambient" />
+          {scrub && (
+            <div
+              role="status"
+              aria-live="polite"
+              data-scrub-hud="true"
+              className="pointer-events-none absolute inset-x-0 top-[38%] z-20 flex justify-center px-6"
+            >
+              <div className="flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)]/90 px-4 py-2 text-sm font-semibold tabular-nums text-[var(--text)] shadow-xl backdrop-blur motion-safe:animate-[og-rise-in_200ms_ease-out]">
+                {scrub.direction > 0 ? <FastForward size={16} aria-hidden="true" /> : <Rewind size={16} aria-hidden="true" />}
+                <span>{scrub.direction > 0 ? 'Forward' : 'Rewind'} {Math.round(scrub.delta / 1000)}s</span>
+              </div>
+            </div>
+          )}
           {artworkUrl && (
             <img
               src={artworkUrl}
@@ -405,11 +615,13 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
             }}
           />
 
-          <header className="flex flex-none items-center gap-2 px-3 pb-1 pt-[calc(var(--safe-area-top)+10px)]">
+          <div className="flex-none px-3 pt-[calc(var(--safe-area-top)+6px)]" {...sheetHandlers} style={{ touchAction: 'none' }}>
+            <span aria-hidden="true" className="mx-auto mb-1 h-1 w-9 rounded-full bg-[var(--text)] opacity-20" />
+            <header className="flex items-center gap-2 pb-1">
             <button
               type="button"
               aria-label="Collapse player"
-              onClick={() => setExpanded(false)}
+              onClick={dismissExpanded}
               className="grid size-11 place-items-center rounded-full text-[var(--text-2)] hover:bg-[var(--hover)]"
             >
               <ChevronDown size={22} />
@@ -428,7 +640,8 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
             >
               <MoreHorizontal size={22} />
             </button>
-          </header>
+            </header>
+          </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-[calc(var(--safe-area-bottom)+22px)]">
             <div className="mx-auto flex min-h-full w-full max-w-md flex-col items-center justify-between gap-4 py-2">
@@ -436,27 +649,15 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
               <div
                 role="group"
                 aria-label={canSwipe
-                  ? 'Album artwork. Swipe left or right to change track, swipe down to close.'
-                  : 'Album artwork. Swipe down to close.'}
-                onPointerDown={(event) => {
-                  dragStart.x = event.clientX;
-                  dragStart.y = event.clientY;
-                  event.currentTarget.setPointerCapture(event.pointerId);
-                  setDrag({ x: 0, y: 0, active: true });
-                }}
-                onPointerMove={(event) => {
-                  if (!drag.active) return;
-                  setDrag({ x: event.clientX - dragStart.x, y: event.clientY - dragStart.y, active: true });
-                }}
-                onPointerUp={endDrag}
-                onPointerCancel={endDrag}
+                  ? 'Album artwork. Swipe left or right to change track, drag down to close the player.'
+                  : 'Album artwork. Drag down to close the player.'}
+                {...sheetHandlers}
                 style={{
-                  transform: `translate3d(${drag.x * 0.35}px, ${Math.max(0, drag.y) * 0.5}px, 0) scale(${drag.active ? 0.985 : 1})`,
-                  transition: drag.active ? 'none' : 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1)',
+                  ...swipeStyle,
                   touchAction: 'none',
                   boxShadow: `0 36px 70px -32px rgba(0, 0, 0, 0.6), 0 18px 60px -28px ${palette.glow}`,
                 }}
-                className="relative aspect-square w-[min(84vw,340px)] cursor-grab overflow-hidden rounded-[26px] shadow-[0_36px_70px_-32px_rgba(0,0,0,0.6)] ring-1 ring-black/5 active:cursor-grabbing"
+                className="relative aspect-square w-[min(84vw,340px)] cursor-grab select-none overflow-hidden rounded-[26px] shadow-[0_36px_70px_-32px_rgba(0,0,0,0.6)] ring-1 ring-black/5 active:cursor-grabbing [&_img]:pointer-events-none [&_img]:select-none"
               >
                 {currentItem ? (
                   <MediaArtwork item={currentItem} />
@@ -467,7 +668,7 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
                 )}
               </div>
 
-              <div className="w-full text-center">
+              <div className="w-full cursor-grab select-none text-center active:cursor-grabbing" {...sheetHandlers} style={{ ...swipeStyle, touchAction: 'none' }}>
                 <h2 className="line-clamp-2 text-[26px] font-semibold leading-tight tracking-[-0.02em]">{current.title}</h2>
                 <p className="mt-1.5 flex min-w-0 items-center justify-center gap-2 text-sm text-[var(--muted)]">
                   <AudioBars playing={isPlaying} size="md" className="text-[var(--accent-music)]" />
@@ -509,8 +710,20 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
                 <button
                   type="button"
                   aria-label="Previous track"
-                  onClick={previous}
-                  className="grid size-14 place-items-center rounded-full text-[var(--text)] transition-transform active:scale-90"
+                  title="Tap for the previous track. Hold to rewind."
+                  onClick={() => {
+                    if (scrubFired.current) {
+                      scrubFired.current = false;
+                      return;
+                    }
+                    previous();
+                  }}
+                  onPointerDown={() => beginScrub(-1)}
+                  onPointerUp={endScrub}
+                  onPointerCancel={endScrub}
+                  onPointerLeave={endScrub}
+                  onContextMenu={(event) => event.preventDefault()}
+                  className="grid size-14 touch-none select-none place-items-center rounded-full text-[var(--text)] transition-transform active:scale-90 [-webkit-touch-callout:none]"
                 >
                   <SkipBack size={30} fill="currentColor" />
                 </button>
@@ -518,15 +731,27 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
                   type="button"
                   aria-label={isPlaying ? 'Pause' : 'Play'}
                   onClick={toggle}
-                  className="grid size-[74px] place-items-center rounded-full bg-[var(--accent-ink)] text-[var(--bg)] shadow-[0_14px_30px_-12px_rgba(0,0,0,0.5)] transition-transform active:scale-95"
+                  className="grid size-[74px] place-items-center rounded-full og-glass-btn text-[var(--bg)] shadow-[0_14px_30px_-12px_rgba(0,0,0,0.5)] transition-transform active:scale-95"
                 >
                   {isPlaying ? <Pause size={30} fill="currentColor" /> : <Play size={30} fill="currentColor" className="ml-1" />}
                 </button>
                 <button
                   type="button"
                   aria-label="Next track"
-                  onClick={next}
-                  className="grid size-14 place-items-center rounded-full text-[var(--text)] transition-transform active:scale-90"
+                  title="Tap for the next track. Hold to fast-forward."
+                  onClick={() => {
+                    if (scrubFired.current) {
+                      scrubFired.current = false;
+                      return;
+                    }
+                    next();
+                  }}
+                  onPointerDown={() => beginScrub(1)}
+                  onPointerUp={endScrub}
+                  onPointerCancel={endScrub}
+                  onPointerLeave={endScrub}
+                  onContextMenu={(event) => event.preventDefault()}
+                  className="grid size-14 touch-none select-none place-items-center rounded-full text-[var(--text)] transition-transform active:scale-90 [-webkit-touch-callout:none]"
                 >
                   <SkipForward size={30} fill="currentColor" />
                 </button>

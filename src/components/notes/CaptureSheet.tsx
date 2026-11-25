@@ -82,7 +82,7 @@ export function CaptureSheet({ open, destinations, onSave, onClose }: CaptureShe
         role="dialog"
         aria-modal="true"
         aria-label="Quick capture"
-        className="og-sheet relative flex h-[85%] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border border-[var(--og-border)] bg-[var(--og-surface)] shadow-[var(--og-shadow)] sm:h-[80%] sm:rounded-2xl"
+        className="og-sheet relative flex h-[85%] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border border-[var(--og-border)] bg-[var(--og-surface)] pb-[var(--safe-area-bottom)] shadow-[var(--og-shadow)] sm:h-[80%] sm:rounded-2xl"
       >
         <div className="flex flex-none items-center gap-2 border-b border-[var(--og-border)] px-4 py-3">
           <h2 className="flex-1 text-sm font-semibold text-[var(--og-text)]">Quick capture</h2>

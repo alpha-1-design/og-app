@@ -1,9 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { entryFrom, usePlayerStore, type PlayerEntry } from '../usePlayerStore';
 
-const { controls, nativeNext, libraryItems, upsertItem } = vi.hoisted(() => ({
+const { controls, nativeNext, nativeOpen, nativeSetQueue, libraryItems, upsertItem } = vi.hoisted(() => ({
   controls: { kind: 'web' as 'web' | 'capacitor' },
   nativeNext: vi.fn(async () => undefined),
+  nativeOpen: vi.fn(async () => undefined),
+  nativeSetQueue: vi.fn(async (entries: PlayerEntry[]) => {
+    void entries;
+    return undefined;
+  }),
   libraryItems: { current: [] as Array<{ id: string; metadata: Record<string, unknown> }> },
   upsertItem: vi.fn(async (item: { id: string; metadata: Record<string, unknown> }) => {
     void item;
@@ -17,8 +22,8 @@ vi.mock('../useLibraryStore', () => ({
 }));
 vi.mock('../../platform/capacitor/mediaPlayer', () => ({
   mediaPlayer: {
-    open: vi.fn(async () => undefined),
-    setQueue: vi.fn(async () => undefined),
+    open: nativeOpen,
+    setQueue: nativeSetQueue,
     setShuffle: vi.fn(async () => undefined),
     setRepeat: vi.fn(async () => undefined),
     skipTo: vi.fn(async () => undefined),
@@ -163,5 +168,43 @@ describe('entryFrom', () => {
     });
     expect(entry.artwork).toBe('data:image/jpeg;base64,QUJD');
     expect(entry.uri).toBe('content://media/audio/9');
+  });
+});
+
+describe('usePlayerStore queue edits', () => {
+  it('puts Play next directly after the current track and leaves playback alone', () => {
+    const store = usePlayerStore.getState();
+    store.seekTo(42_000);
+    store.enqueue(entries[2], 'next');
+
+    const next = usePlayerStore.getState();
+    expect(next.queue.map((entry) => entry.id)).toEqual(['a', 'c', 'b']);
+    expect(next.current?.id).toBe('a');
+    expect(next.isPlaying).toBe(true);
+    expect(next.positionMs).toBe(42_000);
+  });
+
+  it('appends Add to queue to the end and never duplicates a track', () => {
+    usePlayerStore.getState().enqueue(entries[2], 'later');
+    usePlayerStore.getState().enqueue(entries[2], 'later');
+    expect(usePlayerStore.getState().queue.map((entry) => entry.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('hands a native queue edit to the running session without reopening the track', async () => {
+    controls.kind = 'capacitor';
+    const native = entries.map((entry) => ({ ...entry, uri: `content://media/audio/${entry.id}` }));
+    usePlayerStore.setState({ current: native[0], queue: native, isPlaying: true, positionMs: 9_000 });
+    nativeOpen.mockClear();
+    nativeSetQueue.mockClear();
+    const callsBefore = nativeOpen.mock.calls.length;
+
+    usePlayerStore.getState().enqueue(native[2], 'next');
+    await Promise.resolve();
+
+    expect(nativeSetQueue).toHaveBeenCalledTimes(1);
+    expect(nativeSetQueue.mock.calls.map(([queue]) => queue.map((entry) => entry.id))).toEqual([['a', 'c', 'b']]);
+    expect(nativeOpen.mock.calls.length).toBe(callsBefore);
+    expect(usePlayerStore.getState().current?.id).toBe('a');
+    expect(usePlayerStore.getState().isPlaying).toBe(true);
   });
 });

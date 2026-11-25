@@ -211,7 +211,7 @@ export function HomeModule({ items, onNavigate, onOpenStickyNotes, onPlay, onOpe
             <button
               type="button"
               onClick={() => onNavigate('files')}
-              className="mt-4 min-h-11 rounded-xl bg-[var(--accent-ink)] px-4 text-sm font-semibold text-[var(--bg)]"
+              className="mt-4 min-h-11 rounded-xl og-glass-btn px-4 text-sm font-semibold text-[var(--bg)]"
             >
               Scan this device
             </button>

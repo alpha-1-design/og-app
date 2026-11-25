@@ -21,6 +21,13 @@ interface NoteRowProps {
   onToggleSelect: () => void;
 }
 
+/** Matches the crease + drop timing of `.og-fold` in globals.css. */
+const FOLD_MS = 650;
+
+function prefersReducedMotion(): boolean {
+  return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
 export function NoteRow({
   item,
   query,
@@ -37,8 +44,16 @@ export function NoteRow({
 }: NoteRowProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmDestroy, setConfirmDestroy] = useState(false);
+  const [fold, setFold] = useState<{ height: number; ms: number } | null>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const foldTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressed = useRef(false);
+
+  useEffect(() => () => {
+    if (foldTimer.current) clearTimeout(foldTimer.current);
+    if (pressTimer.current) clearTimeout(pressTimer.current);
+  }, []);
 
   const startPress = () => {
     longPressed.current = false;
@@ -63,15 +78,28 @@ export function NoteRow({
   // Back closes the destroy confirmation instead of navigating beneath it.
   useBackClose(() => setConfirmDestroy(false), confirmDestroy);
 
+  /** Deleting folds the note like a sheet of paper before it leaves for OG Trash. */
+  const deleteWithFold = () => {
+    setMenuOpen(false);
+    if (fold) return;
+    const ms = prefersReducedMotion() ? 0 : FOLD_MS;
+    setFold({ height: rowRef.current?.offsetHeight ?? 0, ms });
+    foldTimer.current = setTimeout(onDelete, ms);
+  };
+
   const tasks = openTaskCount(bodyOf(item));
   const snippetText = snippet(bodyOf(item));
   const highlighted = highlightParts(snippetText, query);
 
-  return (
+  const row = (
     <div
+      ref={rowRef}
+      inert={fold ? true : undefined}
+      aria-hidden={fold ? true : undefined}
       className={clsx(
         'group relative flex items-start gap-3 border-b border-[var(--og-border)] px-4 py-2.5 transition-colors',
         selected || bulkSelected ? 'bg-[var(--og-selected)]' : 'hover:bg-[var(--og-hover)]',
+        fold && 'pointer-events-none',
       )}
     >
       <button
@@ -165,7 +193,7 @@ export function NoteRow({
             size="sm"
             onClick={() => setMenuOpen((open) => !open)}
           />
-          {menuOpen && (
+          {menuOpen && !fold && (
             <>
               <button
                 type="button"
@@ -194,7 +222,7 @@ export function NoteRow({
                     <button type="button" className="menu-item" onClick={() => { setMenuOpen(false); onTogglePin(); }}>
                       <Pin size={13} /> {item.flags.pinned ? 'Unpin' : 'Pin'}
                     </button>
-                    <button type="button" className="menu-item text-[var(--og-danger)]" onClick={() => { setMenuOpen(false); onDelete(); }}>
+                    <button type="button" className="menu-item text-[var(--og-danger)]" onClick={deleteWithFold}>
                       <Trash2 size={13} /> Delete
                     </button>
                   </>
@@ -233,6 +261,28 @@ export function NoteRow({
           </section>
         </div>
       )}
+    </div>
+  );
+
+  if (!fold) return row;
+
+  return (
+    <div
+      data-note-fold="true"
+      aria-hidden="true"
+      className="og-fold"
+      style={{ height: fold.height, ['--fold-height' as string]: `${fold.height}px` }}
+    >
+      <div className="og-fold-stage">
+        <div className="og-fold-half og-fold-half--bottom">{row}</div>
+        <div className="og-fold-shade" />
+        <div className="og-fold-half og-fold-half--top">
+          <div className="og-fold-flap">
+            <div className="og-fold-face">{row}</div>
+            <div className="og-fold-back" />
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

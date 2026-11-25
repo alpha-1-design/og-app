@@ -380,6 +380,131 @@
   }
 }
 
+/*
+ * Paper fold: a deleted note creases in half, shows the blank back of the
+ * sheet, then drops into the trash while the row closes up. 60% crease, 40% drop,
+ * together exactly one --duration-slow-spatial.
+ */
+.og-fold {
+  height: var(--fold-height);
+  overflow: hidden;
+  background: var(--og-surface);
+  animation: og-fold-collapse calc(var(--duration-slow-spatial) * 0.4)
+    calc(var(--duration-slow-spatial) * 0.6) var(--ease-fast-effects) forwards;
+}
+
+.og-fold-stage {
+  position: relative;
+  height: var(--fold-height);
+  transform-origin: 50% 100%;
+  animation: og-fold-drop calc(var(--duration-slow-spatial) * 0.4)
+    calc(var(--duration-slow-spatial) * 0.6) var(--ease-default-effects) forwards;
+}
+
+.og-fold-half {
+  position: absolute;
+  inset: 0;
+}
+
+.og-fold-half--bottom {
+  clip-path: inset(50% 0 0 0);
+}
+
+/* The top half is the flap. Its own perspective sits on the parent so the
+   crease line (the middle of the row) is the hinge. */
+.og-fold-half--top {
+  perspective: 900px;
+}
+
+.og-fold-flap {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 50%;
+  transform-style: preserve-3d;
+  animation: og-fold-crease calc(var(--duration-slow-spatial) * 0.6) var(--ease-default-spatial) forwards;
+}
+
+.og-fold-face,
+.og-fold-back {
+  position: absolute;
+  inset: 0;
+  clip-path: inset(0 0 50% 0);
+  backface-visibility: hidden;
+}
+
+.og-fold-back {
+  transform: rotateX(180deg);
+  background:
+    linear-gradient(180deg, var(--og-surface-2), var(--og-surface-3)),
+    var(--og-surface-2);
+}
+
+/* The shadow the lifting flap throws on the half underneath. */
+.og-fold-shade {
+  position: absolute;
+  inset: 50% 0 0 0;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.2), transparent 65%);
+  opacity: 0;
+  pointer-events: none;
+  animation: og-fold-shade calc(var(--duration-slow-spatial) * 0.6) ease-out forwards,
+    og-fold-shade-out calc(var(--duration-slow-spatial) * 0.4) calc(var(--duration-slow-spatial) * 0.6) ease-out forwards;
+}
+
+@keyframes og-fold-crease {
+  from {
+    transform: rotateX(0deg);
+  }
+  to {
+    transform: rotateX(-179deg);
+  }
+}
+
+@keyframes og-fold-shade {
+  0% {
+    opacity: 0;
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.55;
+  }
+}
+
+@keyframes og-fold-shade-out {
+  from {
+    opacity: 0.55;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes og-fold-drop {
+  to {
+    transform: translate3d(0, 70%, 0) scale(0.82) rotateX(16deg);
+    opacity: 0;
+  }
+}
+
+@keyframes og-fold-collapse {
+  from {
+    height: var(--fold-height);
+  }
+  to {
+    height: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .og-fold,
+  .og-fold-stage,
+  .og-fold-flap,
+  .og-fold-shade {
+    animation-delay: 0ms !important;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root {
     --motion-fast-effects: 0.001ms linear;
@@ -407,6 +532,211 @@
     --glass-border: var(--border-2);
     --glass-blur: 0px;
     --glass-saturate: 1;
+    --glass-cta: var(--accent-ink);
+    --glass-soft: var(--surface);
+    --glass-soft-border: var(--border-2);
+  }
+}
+
+/* ---- Glass ----
+   Two different jobs. `.og-glass` is a real material (backdrop blur) and only
+   earns its GPU cost where detail scrolls beneath it: the nav bar and floating
+   bubbles. `.og-glass-sheen`, `.og-glass-btn` and `.og-glass-soft` carry no
+   blur at all. A lit top edge, a translucent fill and a soft shadow read as
+   glass over smooth colour, so they are safe on any number of controls.
+   The lit layers live on a ::before behind the content, so text stays crisp. */
+@layer utilities {
+  .og-glass {
+    background-color: var(--glass-bg-strong);
+    -webkit-backdrop-filter: var(--glass-filter);
+    backdrop-filter: var(--glass-filter);
+    border: 1px solid var(--glass-border);
+    box-shadow: inset 0 1px 0 var(--glass-edge), var(--glass-shadow);
+  }
+
+  .og-glass-sheen,
+  .og-glass-btn,
+  .og-glass-soft {
+    position: relative;
+    isolation: isolate;
+  }
+
+  .og-glass-sheen::before,
+  .og-glass-btn::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+    background: linear-gradient(
+      180deg,
+      var(--glass-edge) 0%,
+      rgba(255, 255, 255, 0.05) 44%,
+      rgba(255, 255, 255, 0) 54%
+    );
+  }
+
+  .og-glass-sheen::before {
+    box-shadow:
+      inset 0 1px 0 var(--glass-edge),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.1),
+      0 8px 20px -14px rgba(0, 0, 0, 0.55);
+  }
+
+  .og-glass-btn {
+    background-color: var(--glass-cta);
+  }
+
+  .og-glass-btn::before {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.3),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.12),
+      0 10px 24px -16px var(--glass-cta-glow);
+  }
+
+  .og-glass-soft {
+    background-color: var(--glass-soft);
+    border-color: var(--glass-soft-border);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.09),
+      0 8px 20px -18px rgba(0, 0, 0, 0.5);
+  }
+}
+
+/* ---- Welcome / lock backdrop ----
+   Three overlapping pools in the section accents, a lit centre and darker
+   edges. It blooms once on arrival and then stays perfectly still. */
+.og-gate-vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    120% 85% at 50% 28%,
+    transparent 52%,
+    color-mix(in srgb, var(--bg) 72%, transparent) 100%
+  );
+}
+
+@keyframes og-gate-bloom {
+  from {
+    opacity: 0;
+    transform: scale(1.06);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .og-gate-bloom {
+    animation: og-gate-bloom 900ms var(--ease-slow-effects) both;
+  }
+}
+
+/* ---- Navigation crossfade ----
+   Tab switches run as one browser view transition: the outgoing view sinks
+   back while the incoming one glides in from the direction of travel. Only the
+   module view and the title are named, so the header and nav stay put.
+   Browsers without the API fall back to `.og-view-in`. */
+/* Only name the elements while a transition is running. A permanent
+   view-transition-name makes each view a stacking context, which traps its
+   fixed dialogs underneath the navigation bar. */
+@layer utilities {
+  html[data-og-view^='vt'] .og-view-name {
+    view-transition-name: og-module;
+  }
+
+  html[data-og-view^='vt'] .og-title-name {
+    view-transition-name: og-title;
+  }
+
+  html[data-og-view^='vt'] .og-gate-name {
+    view-transition-name: og-gate;
+  }
+}
+
+html[data-og-view^='vt'] .og-view-in,
+html[data-og-view^='vt'] .og-gate-name {
+  animation: none;
+}
+
+html[data-og-view='fallback-back'] .og-view-in {
+  animation-name: og-view-back;
+}
+
+::view-transition-group(og-module) {
+  animation-duration: 340ms;
+  animation-timing-function: var(--ease-default-effects);
+}
+
+::view-transition-old(og-module) {
+  animation: og-vt-out 240ms var(--ease-default-effects) both;
+}
+
+::view-transition-new(og-module) {
+  animation: og-vt-in 340ms var(--ease-default-spatial) both;
+}
+
+html[data-og-view='vt-back'] ::view-transition-old(og-module) {
+  animation-name: og-vt-out-back;
+}
+
+html[data-og-view='vt-back'] ::view-transition-new(og-module) {
+  animation-name: og-vt-in-back;
+}
+
+::view-transition-group(og-title),
+::view-transition-group(og-gate) {
+  animation-duration: 240ms;
+  animation-timing-function: var(--ease-default-effects);
+}
+
+::view-transition-old(og-title),
+::view-transition-new(og-title) {
+  animation-duration: 200ms;
+}
+
+::view-transition-old(og-gate) {
+  animation: og-vt-out 200ms var(--ease-default-effects) both;
+}
+
+::view-transition-new(og-gate) {
+  animation: og-vt-rise 300ms var(--ease-default-spatial) both;
+}
+
+@keyframes og-vt-out {
+  to {
+    opacity: 0;
+    transform: translate3d(-2.5%, 0, 0) scale(0.988);
+  }
+}
+
+@keyframes og-vt-out-back {
+  to {
+    opacity: 0;
+    transform: translate3d(2.5%, 0, 0) scale(0.988);
+  }
+}
+
+@keyframes og-vt-in {
+  from {
+    opacity: 0;
+    transform: translate3d(6%, 0, 0) scale(0.99);
+  }
+}
+
+@keyframes og-vt-in-back {
+  from {
+    opacity: 0;
+    transform: translate3d(-6%, 0, 0) scale(0.99);
+  }
+}
+
+@keyframes og-vt-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.985);
   }
 }
 
@@ -425,4 +755,18 @@
   body[data-nav-collapsed='true'] .og-immersive-scroll {
     padding-bottom: calc(5.5rem + var(--safe-area-bottom));
   }
+}
+
+/* Expanded player: rises once when it opens. The exit is driven inline so it
+   can continue from wherever the finger let go. */
+@keyframes og-player-enter {
+  from { transform: translate3d(0, 100%, 0); }
+}
+
+.og-player-enter {
+  animation: og-player-enter 420ms var(--ease-default-spatial) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .og-player-enter { animation: none; }
 }

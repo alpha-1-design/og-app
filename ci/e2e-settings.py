@@ -6,6 +6,7 @@ import os, sys, json
 from playwright.sync_api import sync_playwright
 
 URL = os.environ.get("OG_E2E_URL", "http://127.0.0.1:4173/")
+EXTRA_ARGS = ["--allow-file-access-from-files"] if URL.startswith("file:") else []
 CHROME = "C:/Program Files/Google/Chrome/Application/chrome.exe"
 PASS = "correct horse battery staple"
 results = []
@@ -20,7 +21,7 @@ def open_settings(pg):
     pg.get_by_role("button", name="Settings", exact=True).first.click(); pg.wait_for_timeout(350)
 
 with sync_playwright() as p:
-    b = p.chromium.launch(headless=True, executable_path=CHROME, args=["--no-sandbox"])
+    b = p.chromium.launch(headless=True, executable_path=CHROME, args=["--no-sandbox"] + EXTRA_ARGS)
     pg = b.new_page(viewport={"width": 420, "height": 860})
     errs=[]; pg.on("pageerror", lambda e: errs.append(str(e)))
     # Keep the updater check deterministic and offline in CI.

@@ -83,7 +83,7 @@ export function VideoTrimSheet({ item, onClose, onSaved }: VideoTrimSheetProps) 
         aria-modal="true"
         aria-labelledby="trim-title"
         onClick={(event) => event.stopPropagation()}
-        className="absolute inset-x-3 bottom-3 mx-auto max-w-lg rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 pb-[calc(var(--safe-area-bottom)+20px)] shadow-xl"
+        className="absolute inset-x-3 bottom-[calc(var(--safe-area-bottom)+12px)] mx-auto max-w-lg rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xl"
       >
         <div className="mb-1 flex items-center justify-between gap-3">
           <h2 id="trim-title" className="flex items-center gap-2 text-base font-semibold">
@@ -155,7 +155,7 @@ export function VideoTrimSheet({ item, onClose, onSaved }: VideoTrimSheetProps) 
             type="button"
             disabled={!canSave}
             onClick={() => void save()}
-            className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[var(--accent-ink)] px-4 text-sm font-semibold text-[var(--bg)] disabled:opacity-50"
+            className="inline-flex min-h-11 items-center gap-2 rounded-lg og-glass-btn px-4 text-sm font-semibold text-[var(--bg)] disabled:opacity-50"
           >
             <Scissors aria-hidden size={15} /> {saving ? 'Trimming…' : 'Save clip'}
           </button>

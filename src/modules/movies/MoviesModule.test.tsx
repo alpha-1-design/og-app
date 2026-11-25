@@ -27,7 +27,7 @@ function videoItem(overrides: Partial<OgItem> = {}): OgItem {
 }
 
 describe('MoviesModule', () => {
-  it('shows resume details and sends selection and playback through callbacks', () => {
+  it('shows resume details, plays on tap and keeps details one button away', () => {
     const item = videoItem({ progress: { pos: 1395, updatedAt: 30 } });
     const onSelect = vi.fn();
     const onPlay = vi.fn();
@@ -35,12 +35,26 @@ describe('MoviesModule', () => {
 
     expect(findHeading(root, 'Continue watching')).not.toBeNull();
     expect([...root.querySelectorAll('*')].filter((element) => element.childElementCount === 0 && element.textContent?.trim() === 'Resume 23:15')).toHaveLength(2);
-    click(root.querySelector<HTMLButtonElement>('button[aria-label="View details for Arrival"]'));
+
+    // Like a song, tapping the poster plays it instead of opening a sheet.
+    click(findButton(root, 'Resume Arrival'));
+    expect(onPlay).toHaveBeenCalledWith(item);
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+
+    click(findButton(root, 'Details for Arrival'));
     expect(onSelect).toHaveBeenCalledWith(item);
     expect(document.querySelector('[role="dialog"]')?.getAttribute('aria-labelledby')).toBe('media-detail-title');
     expect(findText(root, '1080p')).not.toBeNull();
     click(findButton(root, 'Resume'));
-    expect(onPlay).toHaveBeenCalledWith(item);
+    expect(onPlay).toHaveBeenCalledTimes(2);
+  });
+
+  it('labels a card as details only when nothing can play it', () => {
+    const root = render(<MoviesModule items={[videoItem()]} onSelect={vi.fn()} />);
+    expect(findButton(root, 'View details for Arrival')).not.toBeNull();
+    expect(findButton(root, 'Details for Arrival')).toBeNull();
+    expect(findButton(root, 'Play Arrival')).toBeNull();
   });
 
   it('filters by watch status and genre and returns focus after closing details', async () => {
@@ -119,7 +133,8 @@ describe('MoviesModule', () => {
     const item = videoItem({ id: 'mystery', title: 'Untitled clip', mime: 'application/octet-stream' });
     const root = render(<MoviesModule items={[item]} />);
     expect(findButton(root, 'View details for Untitled clip')).not.toBeNull();
-    expect(findButton(root, 'Playback unavailable for Untitled clip')?.disabled).toBe(true);
+    click(findButton(root, 'View details for Untitled clip'));
+    expect(findButton(root, 'Playback unavailable')?.disabled).toBe(true);
   });
 
   it('exposes personal spaces and filters videos by assigned organization', () => {

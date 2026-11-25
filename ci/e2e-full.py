@@ -15,6 +15,7 @@ import os
 from playwright.sync_api import sync_playwright, Page
 
 URL = os.environ.get("OG_E2E_URL", "http://127.0.0.1:3100/")
+EXTRA_ARGS = ["--allow-file-access-from-files"] if URL.startswith("file:") else []
 CHROME = "C:/Program Files/Google/Chrome/Application/chrome.exe"
 PASS = "correct horse battery staple"
 
@@ -105,7 +106,7 @@ def unlock_if_locked(page):
 
 
 with sync_playwright() as p:
-    browser = p.chromium.launch(headless=True, executable_path=CHROME, args=["--no-sandbox"])
+    browser = p.chromium.launch(headless=True, executable_path=CHROME, args=["--no-sandbox"] + EXTRA_ARGS)
     ctx = browser.new_context(viewport={"width": 420, "height": 860})
     page = ctx.new_page()
     errors = []
@@ -247,7 +248,7 @@ with sync_playwright() as p:
           "short return stays quiet (no welcome-back card)")
 
     print("\n== navigation coverage ==")
-    for label in ["Home", "Notes", "Files", "Projects", "Music", "Movies"]:
+    for label in ["Home", "Notes", "Files", "Music", "Movies"]:
         nav(page, label)
         restore = page.get_by_role("button", name="Show navigation")
         shell_alive = (any(n.is_visible() for n in page.locator("nav[aria-label='Primary navigation']").all())

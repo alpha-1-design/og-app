@@ -8,7 +8,8 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "lint": "eslint .",
-    "test:run": "vitest run"
+    "test:run": "vitest run",
+    "ui-skills": "node node_modules/ui-skills/bin/ui-skills.js"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.2",
@@ -40,6 +41,7 @@
     "tailwindcss": "^4.1.6",
     "typescript": "^5.9.0",
     "typescript-eslint": "^8.24.1",
+    "ui-skills": "^0.2.4",
     "vite": "^8.0.12",
     "vitest": "^4.1.11"
   }

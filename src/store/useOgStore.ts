@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 
-export type Module = 'home' | 'notes' | 'files' | 'projects' | 'music' | 'movies' | 'search' | 'vault' | 'settings';
+export type Module = 'home' | 'notes' | 'files' | 'music' | 'movies' | 'search' | 'vault' | 'settings';
 
 interface OgState {
   currentModule: Module;

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Eye, EyeOff, Fingerprint, Lock } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
+import { GateBackdrop } from './onboarding/GateBackdrop';
 
 export function LockScreen() {
   const [password, setPassword] = useState('');
@@ -77,9 +78,10 @@ export function LockScreen() {
   };
 
   return (
-    <div className="flex h-full flex-col justify-center bg-[var(--bg)] px-6 pb-[calc(var(--safe-area-bottom)+16px)] pt-[calc(var(--safe-area-top)+16px)] text-[var(--text)]">
+    <div className="relative isolate flex h-full flex-col justify-center bg-[var(--bg)] px-6 pb-[calc(var(--safe-area-bottom)+16px)] pt-[calc(var(--safe-area-top)+16px)] text-[var(--text)]">
+      <GateBackdrop />
       <div className="mx-auto w-full max-w-xs motion-safe:animate-[og-rise-in_350ms_ease-out]">
-        <span className="mx-auto grid size-14 place-items-center rounded-[18px] bg-[var(--accent)] text-[18px] font-bold tracking-[-0.05em] text-[#f4f1e8] shadow-lg">
+        <span className="og-glass-sheen mx-auto grid size-14 place-items-center rounded-[18px] bg-[var(--accent)] text-[18px] font-bold tracking-[-0.05em] text-[#f4f1e8]">
           OG
         </span>
         <h1 className="mt-5 text-center text-xl font-semibold tracking-[-0.02em]">
@@ -104,7 +106,7 @@ export function LockScreen() {
               placeholder={hasCredentials ? 'Passphrase' : 'At least 8 characters'}
               autoComplete={hasCredentials ? 'current-password' : 'new-password'}
               disabled={throttled}
-              className="min-h-[52px] w-full rounded-2xl border border-[var(--border)] bg-[var(--surface)] pl-11 pr-12 text-base outline-none transition-colors focus:border-[var(--accent-ink)]"
+              className="og-glass-soft min-h-[52px] w-full rounded-2xl border pl-11 pr-12 text-base outline-none transition-colors focus:border-[var(--accent-ink)] focus:bg-[var(--surface)]"
             />
             <button
               type="button"
@@ -119,7 +121,7 @@ export function LockScreen() {
           <button
             type="submit"
             disabled={inactive || password.length === 0}
-            className={`min-h-[52px] w-full rounded-2xl bg-[var(--accent-ink)] text-[15px] font-semibold text-[var(--bg)] transition-transform active:scale-[0.99] ${
+            className={`og-glass-btn min-h-[52px] w-full rounded-2xl text-[15px] font-semibold text-[var(--bg)] transition-transform active:scale-[0.99] ${
               inactive ? 'cursor-not-allowed opacity-50' : ''
             }`}
           >
@@ -144,7 +146,7 @@ export function LockScreen() {
             type="button"
             onClick={() => void tryBiometrics()}
             disabled={busy}
-            className="mt-5 flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl border border-[var(--border)] text-sm font-medium text-[var(--text-2)] transition-colors hover:bg-[var(--hover)] disabled:opacity-60"
+            className="og-glass-soft mt-5 flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl border text-sm font-medium text-[var(--text-2)] transition-colors hover:bg-[var(--hover)] disabled:opacity-60"
           >
             <Fingerprint size={17} aria-hidden="true" />
             Unlock with biometrics

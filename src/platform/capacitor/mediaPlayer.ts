@@ -29,6 +29,22 @@ export interface MediaTrackInfo {
   trackIndex: number;
 }
 
+interface QueueEntry {
+  id: string;
+  uri: string;
+  title: string;
+  artist?: string;
+  mime?: string;
+  artwork?: string;
+}
+
+interface StagedQueue {
+  /** Small queues travel in the call itself. */
+  queue?: string;
+  /** Large ones are handed over in pieces first and referenced by this token. */
+  queueToken?: string;
+}
+
 interface NativeMediaPlayerPlugin {
   open(options: {
     uri: string;
@@ -37,12 +53,15 @@ interface NativeMediaPlayerPlugin {
     mime?: string;
     startPositionMs: number;
     queue?: string;
+    queueToken?: string;
     shuffle?: boolean;
     repeat?: 'off' | 'all' | 'one';
     speed?: number;
     /** Audio stays in the React player; video opens the native screen. */
     mode?: 'audio' | 'video';
   }): Promise<MediaPlaybackResult>;
+  /** Delivers one piece of a queue that is too large to send in a single call. */
+  stageQueueChunk(options: { token: string; index: number; count: number; chunk: string }): Promise<void>;
   toggle(): Promise<void>;
   play(): Promise<void>;
   pause(): Promise<void>;
@@ -53,7 +72,7 @@ interface NativeMediaPlayerPlugin {
   skipTo(options: { index: number }): Promise<void>;
   next(): Promise<void>;
   previous(): Promise<void>;
-  setQueue(options: { queue: string }): Promise<void>;
+  setQueue(options: { queue?: string; queueToken?: string }): Promise<void>;
   readEmbeddedLyrics(options: { uri: string }): Promise<{ text: string }>;
   listTracks(): Promise<{ tracks: MediaTrackInfo[] }>;
   selectTrack(options: { type: string; groupId: string; trackIndex: number }): Promise<void>;
@@ -76,15 +95,68 @@ function requireContentUri(uri: string): void {
   }
 }
 
+/**
+ * Capacitor keeps the options of the most recent plugin call in the activity's
+ * saved state, and Android kills the app instead of saving more than about
+ * 1 MB of it. Opening a video saves state right after "open" (the native screen
+ * covers this one), so a whole queue in that call crashed the app. Nothing is
+ * ever sent in one piece larger than this, however long the queue is.
+ */
+const MAX_QUEUE_CALL_CHARS = 200_000;
+
+function serializeEntry({ id, uri, title, artist, mime, artwork }: QueueEntry) {
+  return JSON.stringify({
+    id,
+    uri,
+    title,
+    ...(artist ? { artist } : {}),
+    ...(mime ? { mime } : {}),
+    ...(artwork ? { artwork } : {}),
+  });
+}
+
+function makeQueueToken(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
+/** Hands a queue to Android in pieces that each stay far below the saved-state limit. */
+async function stageQueue(entries: QueueEntry[]): Promise<StagedQueue> {
+  const parts = entries.map(serializeEntry);
+  const inline = `[${parts.join(',')}]`;
+  if (inline.length <= MAX_QUEUE_CALL_CHARS) return { queue: inline };
+
+  // Each piece is a run of whole entries; Android joins the pieces in order.
+  const pieces: string[] = [];
+  let current = '';
+  for (let index = 0; index < parts.length; index++) {
+    const first = index === 0;
+    const last = index === parts.length - 1;
+    const part = `${first ? '[' : ''}${parts[index]}${last ? ']' : ','}`;
+    if (current && current.length + part.length > MAX_QUEUE_CALL_CHARS) {
+      pieces.push(current);
+      current = '';
+    }
+    current += part;
+  }
+  if (current) pieces.push(current);
+
+  const token = makeQueueToken();
+  for (let index = 0; index < pieces.length; index++) {
+    await nativeMediaPlayer.stageQueueChunk({ token, index, count: pieces.length, chunk: pieces[index] });
+  }
+  return { queueToken: token };
+}
+
 export const mediaPlayer = {
-  open(
+  async open(
     uri: string,
     options: {
       title?: string;
       artist?: string;
       mime?: string;
       startPositionMs?: number;
-      queue?: Array<{ id: string; uri: string; title: string; artist?: string; mime?: string; artwork?: string }>;
+      queue?: QueueEntry[];
       shuffle?: boolean;
       repeat?: 'off' | 'all' | 'one';
       speed?: number;
@@ -98,6 +170,11 @@ export const mediaPlayer = {
 
     const artist = options.artist?.trim();
     const mime = options.mime?.trim();
+    const staged = await stageQueue(
+      options.queue?.length
+        ? options.queue
+        : [{ id: uri, uri, title: options.title?.trim() || 'Now playing', artist, mime }],
+    );
     return nativeMediaPlayer.open({
       uri,
       title: options.title?.trim() || 'Now playing',
@@ -105,18 +182,7 @@ export const mediaPlayer = {
       startPositionMs: Math.max(0, options.startPositionMs ?? 0),
       ...(artist ? { artist } : {}),
       ...(mime ? { mime } : {}),
-      queue: JSON.stringify(
-        (options.queue?.length ? options.queue : [{ id: uri, uri, title: options.title?.trim() || 'Now playing', artist, mime }]).map(
-          ({ id, uri: itemUri, title, artist: itemArtist, mime: itemMime, artwork: itemArtwork }) => ({
-            id,
-            uri: itemUri,
-            title,
-            ...(itemArtist ? { artist: itemArtist } : {}),
-            ...(itemMime ? { mime: itemMime } : {}),
-            ...(itemArtwork ? { artwork: itemArtwork } : {}),
-          }),
-        ),
-      ),
+      ...staged,
       shuffle: options.shuffle ?? false,
       repeat: options.repeat ?? 'off',
       speed: options.speed ?? 1,
@@ -165,9 +231,8 @@ export const mediaPlayer = {
     return nativeMediaPlayer.previous();
   },
 
-  setQueue(queue: Array<{ id: string; uri: string; title: string; artist?: string; mime?: string; artwork?: string }>): Promise<void> {
-    const serialized = JSON.stringify(queue.map(({ id, uri, title, artist, mime, artwork }) => ({ id, uri, title, ...(artist ? { artist } : {}), ...(mime ? { mime } : {}), ...(artwork ? { artwork } : {}) })));
-    return nativeMediaPlayer.setQueue({ queue: serialized });
+  async setQueue(queue: QueueEntry[]): Promise<void> {
+    return nativeMediaPlayer.setQueue(await stageQueue(queue));
   },
 
   /** Tag-embedded lyrics (ID3 USLT/SYLT, FLAC comments, MP4 ©lyr); null when none. */

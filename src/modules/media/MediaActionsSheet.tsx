@@ -29,7 +29,7 @@ export function MediaActionsSheet({ item, onClose, onPlay, onDetails, onRename, 
         aria-modal="true"
         aria-label={`Actions for ${item.title || 'item'}`}
         onClick={(event) => event.stopPropagation()}
-        className="absolute inset-x-3 bottom-3 mx-auto max-w-md overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-2 pb-[calc(var(--safe-area-bottom)+8px)] shadow-xl"
+        className="absolute inset-x-3 bottom-[calc(var(--safe-area-bottom)+12px)] mx-auto max-w-md overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-2 pb-2 shadow-xl"
       >
         <p className="truncate px-3 py-2 text-xs font-medium uppercase tracking-wide text-[var(--muted)]">
           {item.title || 'Untitled item'}

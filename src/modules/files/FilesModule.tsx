@@ -1753,7 +1753,7 @@ export function FilesModule({
             aria-modal="true"
             aria-label={`Actions for ${actionItem.title || 'file'}`}
             onClick={(event) => event.stopPropagation()}
-            className="absolute inset-x-3 bottom-3 mx-auto max-w-md overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-2 shadow-xl"
+            className="absolute inset-x-3 bottom-[calc(var(--safe-area-bottom)+12px)] mx-auto max-w-md overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-2 pb-[calc(var(--safe-area-bottom)+8px)] shadow-xl"
           >
             <p className="truncate px-3 py-2 text-xs font-medium uppercase tracking-wide text-[var(--muted)]">
               {actionItem.title || 'Untitled file'}
@@ -1986,7 +1986,7 @@ export function FilesModule({
       )}
       {confirmSinglePhotoDelete && (
         <div className="fixed inset-0 z-[60] bg-[var(--scrim)]" role="presentation" onClick={() => setConfirmSinglePhotoDelete(null)}>
-          <section role="dialog" aria-modal="true" aria-labelledby="delete-photo-title" className="absolute inset-x-4 bottom-4 mx-auto max-w-lg rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xl" onClick={(event) => event.stopPropagation()}>
+          <section role="dialog" aria-modal="true" aria-labelledby="delete-photo-title" className="absolute inset-x-4 bottom-[calc(var(--safe-area-bottom)+16px)] mx-auto max-w-lg rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xl" onClick={(event) => event.stopPropagation()}>
             <h2 id="delete-photo-title" className="text-lg font-semibold">Delete this file?</h2>
             <p className="mt-2 text-sm text-[var(--muted)]">
               {isMediaStorePath(confirmSinglePhotoDelete)
@@ -2008,7 +2008,7 @@ export function FilesModule({
             role="dialog"
             aria-modal="true"
             aria-labelledby="remove-duplicates-title"
-            className="absolute inset-x-4 bottom-4 mx-auto max-w-lg rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xl"
+            className="absolute inset-x-4 bottom-[calc(var(--safe-area-bottom)+16px)] mx-auto max-w-lg rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xl"
             onClick={(event) => event.stopPropagation()}
           >
             <h2 id="remove-duplicates-title" className="text-lg font-semibold">Review selected photos</h2>
@@ -2031,7 +2031,7 @@ export function FilesModule({
       )}
       {confirmTrash && (
         <div className="fixed inset-0 z-[60] bg-[var(--scrim)]" role="presentation" onClick={() => setConfirmTrash(null)}>
-          <section role="dialog" aria-modal="true" aria-labelledby="trash-file-title" className="absolute inset-x-4 bottom-4 mx-auto max-w-lg rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xl" onClick={(event) => event.stopPropagation()}>
+          <section role="dialog" aria-modal="true" aria-labelledby="trash-file-title" className="absolute inset-x-4 bottom-[calc(var(--safe-area-bottom)+16px)] mx-auto max-w-lg rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xl" onClick={(event) => event.stopPropagation()}>
             <h2 id="trash-file-title" className="text-lg font-semibold">Move to OG Trash?</h2>
             <p className="mt-2 text-sm text-[var(--muted)]">
               {confirmTrash.title || 'This file'} moves out of your library. It is still on your device and can be restored from OG Trash at any time.
@@ -2055,7 +2055,7 @@ export function FilesModule({
       )}
       {confirmPermanentDelete && (
         <div className="fixed inset-0 z-[60] bg-[var(--scrim)]" role="presentation" onClick={() => setConfirmPermanentDelete(null)}>
-          <section role="dialog" aria-modal="true" aria-labelledby="delete-permanently-title" className="absolute inset-x-4 bottom-4 mx-auto max-w-lg rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xl" onClick={(event) => event.stopPropagation()}>
+          <section role="dialog" aria-modal="true" aria-labelledby="delete-permanently-title" className="absolute inset-x-4 bottom-[calc(var(--safe-area-bottom)+16px)] mx-auto max-w-lg rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xl" onClick={(event) => event.stopPropagation()}>
             <h2 id="delete-permanently-title" className="text-lg font-semibold">Delete {confirmPermanentDelete.length === 1 ? 'this file' : `${confirmPermanentDelete.length} files`} permanently?</h2>
             <p className="mt-2 text-sm text-[var(--muted)]">
               {(() => {

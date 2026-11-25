@@ -84,6 +84,8 @@ public class PlaybackService extends Service {
 
     private static PlaybackService instance;
     private static final ConcurrentHashMap<String, String> stagedQueues = new ConcurrentHashMap<>();
+    /** Queues still arriving in pieces, keyed by the token the pieces name. */
+    private static final ConcurrentHashMap<String, StringBuilder> incomingQueues = new ConcurrentHashMap<>();
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final IBinder binder = new LocalBinder();
@@ -320,8 +322,9 @@ public class PlaybackService extends Service {
 
     private void applyQueue(String queueJson) {
         if (player == null || currentUri == null) return;
+        String normalized = queueJson == null ? "[]" : queueJson;
         try {
-            List<MediaItem> items = parseQueue(queueJson, currentUri);
+            List<MediaItem> items = parseQueue(normalized, currentUri);
             int index = -1;
             for (int itemIndex = 0; itemIndex < items.size(); itemIndex++) {
                 MediaItem item = items.get(itemIndex);
@@ -330,24 +333,97 @@ public class PlaybackService extends Service {
                     break;
                 }
             }
-            long position = Math.max(0, player.getCurrentPosition());
             if (index < 0) return;
-            currentQueueJson = queueJson == null ? "[]" : queueJson;
+            currentQueueJson = normalized;
+            if (patchQueueAroundCurrent(items)) return;
+            long position = Math.max(0, player.getCurrentPosition());
+            boolean resume = player.getPlayWhenReady();
             player.setMediaItems(items, index, position);
             player.setShuffleModeEnabled(pendingShuffle);
             player.setRepeatMode(pendingRepeat);
             player.setPlaybackSpeed(currentSpeed);
             player.prepare();
-            player.play();
+            // Never force playback on: a queue edit made while paused stays paused.
+            player.setPlayWhenReady(resume);
         } catch (RuntimeException exception) {
             Log.w("OGPlayback", "Could not update playback queue", exception);
         }
+    }
+
+    /**
+     * Adds, removes and reorders entries around the item that is playing. Replacing
+     * the whole playlist re-prepares the current track, which is heard as the song
+     * dropping out whenever "Play next" or "Add to queue" is tapped.
+     *
+     * @return true when the change was applied without touching the playing item.
+     */
+    private boolean patchQueueAroundCurrent(List<MediaItem> items) {
+        int oldCount = player.getMediaItemCount();
+        int prefix = 0;
+        while (prefix < oldCount && prefix < items.size()
+            && sameMediaItem(player.getMediaItemAt(prefix), items.get(prefix))) {
+            prefix++;
+        }
+        int suffix = 0;
+        while (suffix < oldCount - prefix && suffix < items.size() - prefix
+            && sameMediaItem(player.getMediaItemAt(oldCount - 1 - suffix), items.get(items.size() - 1 - suffix))) {
+            suffix++;
+        }
+        int playing = player.getCurrentMediaItemIndex();
+        // The playing item has to sit outside the range being replaced, or removing
+        // that range would take it off the playlist.
+        if (playing < prefix || playing >= oldCount - suffix) return false;
+        int removed = oldCount - prefix - suffix;
+        for (int offset = removed - 1; offset >= 0; offset--) {
+            player.removeMediaItem(prefix + offset);
+        }
+        int added = items.size() - prefix - suffix;
+        for (int offset = 0; offset < added; offset++) {
+            player.addMediaItem(prefix + offset, items.get(prefix + offset));
+        }
+        player.setShuffleModeEnabled(pendingShuffle);
+        player.setRepeatMode(pendingRepeat);
+        return true;
+    }
+
+    private static boolean sameMediaItem(MediaItem first, MediaItem second) {
+        String left = first.localConfiguration == null ? null : first.localConfiguration.uri.toString();
+        String right = second.localConfiguration == null ? null : second.localConfiguration.uri.toString();
+        return left != null && left.equals(right);
     }
 
     static String stageQueue(String queueJson) {
         String token = UUID.randomUUID().toString();
         stagedQueues.put(token, queueJson == null ? "[]" : queueJson);
         return token;
+    }
+
+    static void discardStagedQueue(String token) {
+        if (token != null) {
+            stagedQueues.remove(token);
+            incomingQueues.remove(token);
+        }
+    }
+
+    /**
+     * Appends one piece of a queue that is too large to send as a single bridge
+     * call. Capacitor keeps the last call's options in the activity's saved
+     * state, and Android kills the app rather than saving about a megabyte of
+     * it, so long queues arrive in pieces and are joined here. The last piece
+     * moves the finished queue next to the ones staged in one go.
+     */
+    static void appendQueueChunk(String token, String chunk, int index, int count) {
+        if (token == null || token.isEmpty() || chunk == null || count < 1 || index < 0 || index >= count) return;
+        StringBuilder buffer = incomingQueues.get(token);
+        if (buffer == null) {
+            buffer = new StringBuilder();
+            incomingQueues.put(token, buffer);
+        }
+        buffer.append(chunk);
+        if (index == count - 1) {
+            incomingQueues.remove(token);
+            stagedQueues.put(token, buffer.toString());
+        }
     }
 
     static void discardStagedQueue(String token) {
@@ -408,7 +484,7 @@ public class PlaybackService extends Service {
         return new File(path.substring("/root".length()));
     }
 
-    private static String takeStagedQueue(String token) {
+    static String takeStagedQueue(String token) {
         String queue = token == null ? null : stagedQueues.remove(token);
         return queue == null ? "[]" : queue;
     }

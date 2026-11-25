@@ -85,7 +85,7 @@ export function WelcomeBack() {
         <button
           type="button"
           onClick={() => setAwayMs(null)}
-          className="mt-5 min-h-11 w-full rounded-xl bg-[var(--accent)] px-4 text-sm font-semibold text-[var(--accent-ink)]"
+          className="og-glass-sheen mt-5 min-h-11 w-full rounded-xl bg-[var(--accent)] px-4 text-sm font-semibold text-[var(--accent-ink)]"
         >
           Continue
         </button>

@@ -5,11 +5,11 @@ import { useLibraryStore } from '../store/useLibraryStore';
 import { addDocumentFolder, onDiscoveredDownloads, scanDeviceLibrary } from '../services/deviceLibrary';
 import { getPlatform } from '../platform/runtime';
 import { attachPlaybackListeners, entryFrom, usePlayerStore } from '../store/usePlayerStore';
+import { navigateToItem, navigateToModule } from '../services/viewTransition';
 import type { OgItem } from '../types/OgItem';
 import { NotesModule } from './notes';
 import { createLibraryNotesDataSource } from './notes/libraryNotesDataSource';
 import { FilesModule } from './files/FilesModule';
-import { ProjectsModule } from './projects/ProjectsModule';
 import { HomeModule } from './home/HomeModule';
 import { MoviesModule } from './movies/MoviesModule';
 import { MusicModule } from './music/MusicModule';
@@ -36,7 +36,6 @@ export function ModuleView({
   const currentModule = useOgStore((s) => s.currentModule);
   const pendingItemId = useOgStore((s) => s.pendingItemId);
   const clearPendingItem = useOgStore((s) => s.clearPendingItem);
-  const setModule = useOgStore((s) => s.setModule);
   const items = useLibraryStore((s) => s.items);
   const loading = useLibraryStore((s) => s.loading);
   const error = useLibraryStore((s) => s.error);
@@ -108,7 +107,7 @@ export function ModuleView({
   }, [upsertItem]);
 
   useEffect(() => {
-    if (currentModule === 'home' || currentModule === 'files' || currentModule === 'projects' || currentModule === 'music' || currentModule === 'movies' || currentModule === 'search' || currentModule === 'vault') {
+    if (currentModule === 'home' || currentModule === 'files' || currentModule === 'music' || currentModule === 'movies' || currentModule === 'search' || currentModule === 'vault') {
       void initialize().catch(() => undefined);
     }
   }, [currentModule, initialize]);
@@ -124,11 +123,11 @@ export function ModuleView({
     return (
       <SettingsModule
         onOpenProfile={onOpenProfile}
-        onOpenVault={() => setModule('vault')}
-        onNavigate={setModule}
+        onOpenVault={() => navigateToModule('vault')}
+        onNavigate={navigateToModule}
       />
     );
-  if (currentModule === 'home' || currentModule === 'files' || currentModule === 'projects' || currentModule === 'music' || currentModule === 'movies' || currentModule === 'search' || currentModule === 'vault') {
+  if (currentModule === 'home' || currentModule === 'files' || currentModule === 'music' || currentModule === 'movies' || currentModule === 'search' || currentModule === 'vault') {
     if (error && !initialized) {
       return (
         <section role="alert" className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
@@ -152,9 +151,6 @@ export function ModuleView({
           onDismissDownloads={() => setDiscoveredDownloads([])}
         />
       );
-    }
-    if (currentModule === 'projects') {
-      return <ProjectsModule items={items} />;
     }
     if (currentModule === 'music') {
       return (
@@ -209,10 +205,10 @@ export function ModuleView({
           <HomeModule
             items={items}
             loading={loading}
-            onNavigate={setModule}
+            onNavigate={navigateToModule}
             onOpenStickyNotes={onOpenStickyNotes}
             onPlay={(item) => void playMedia(item)}
-            onOpenItem={(module, itemId) => useOgStore.getState().openItem(module, itemId)}
+            onOpenItem={navigateToItem}
           />
         )
       : (
@@ -220,7 +216,7 @@ export function ModuleView({
             items={items}
             loading={loading}
             onOpen={(item) =>
-              useOgStore.getState().openItem(
+              navigateToItem(
                 item.kind === 'note' ? 'notes' : item.kind === 'audio' ? 'music' : item.kind === 'video' ? 'movies' : 'files',
                 item.id,
               )

@@ -36,6 +36,7 @@ import {
   type ReaderPreferences,
   type ReaderViewMode,
 } from './readerThemes';
+import { ReaderVoiceNote } from './ReaderVoiceNote';
 
 interface DocumentReaderProps {
   item: OgItem;
@@ -119,6 +120,7 @@ export function DocumentReader({
   const [citeOpen, setCiteOpen] = useState(false);
   const [citeStyle, setCiteStyle] = useState<CitationStyle>('abnt');
   const [speaking, setSpeaking] = useState(false);
+  const [speechMessage, setSpeechMessage] = useState<string | null>(null);
   const [themeOpen, setThemeOpen] = useState(false);
   const [readerHelpOpen, setReaderHelpOpen] = useState(false);
   const [chromeVisible, setChromeVisible] = useState(true);
@@ -460,18 +462,30 @@ export function DocumentReader({
     if (speaking || !pdf) {
       window.speechSynthesis?.cancel();
       setSpeaking(false);
+      setSpeechMessage(null);
+      return;
+    }
+    if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
+      setSpeechMessage('Read-aloud is not available on this device. Use the mic to leave a voice note instead.');
       return;
     }
     void extractPageText(pdf, page)
       .then((text) => {
-        if (!text.trim()) return;
+        if (!text.trim()) {
+          setSpeechMessage('This page has no selectable text to read. Use the mic to leave a voice note instead.');
+          return;
+        }
+        setSpeechMessage(null);
         const utterance = new SpeechSynthesisUtterance(text.slice(0, 4000));
         utterance.onend = () => setSpeaking(false);
-        utterance.onerror = () => setSpeaking(false);
-        window.speechSynthesis?.speak(utterance);
+        utterance.onerror = () => {
+          setSpeaking(false);
+          setSpeechMessage('Read-aloud could not start here. Use the mic to leave a voice note instead.');
+        };
+        window.speechSynthesis.speak(utterance);
         setSpeaking(true);
       })
-      .catch(() => undefined);
+      .catch(() => setSpeechMessage('This page could not be read aloud. Use the mic to leave a voice note instead.'));
   };
 
   const isBookmarked = bookmarks.some((bookmark) => bookmark.page === page);
@@ -726,6 +740,7 @@ export function DocumentReader({
         >
           {speaking ? <VolumeX size={15} /> : <Volume2 size={15} />}
         </button>
+        <ReaderVoiceNote documentId={item.id} documentTitle={item.title} page={page} />
         <button
           type="button"
           onClick={() => setCiteOpen((open) => !open)}
@@ -766,6 +781,11 @@ export function DocumentReader({
         </button>
       </header>
 
+      {speechMessage && (
+        <p role="status" aria-live="polite" className="flex-none border-b px-4 py-2 text-xs opacity-80" style={{ borderColor: 'rgba(127, 112, 84, 0.28)' }}>
+          {speechMessage}
+        </p>
+      )}
       {searchMessage && (
         <p
           role="status"
@@ -1147,7 +1167,7 @@ export function DocumentReader({
             aria-modal="true"
             aria-label="Page style"
             onClick={(event) => event.stopPropagation()}
-            className="absolute inset-x-3 bottom-3 mx-auto max-w-lg rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 pb-[calc(var(--safe-area-bottom)+16px)] text-[var(--text)] shadow-xl"
+            className="absolute inset-x-3 bottom-[calc(var(--safe-area-bottom)+12px)] mx-auto max-w-lg rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 pb-4 text-[var(--text)] shadow-xl"
           >
             <div className="mb-3 flex items-center justify-between">
               <h2 className="text-base font-semibold">Page style</h2>

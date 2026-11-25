@@ -9,6 +9,7 @@ from playwright.sync_api import sync_playwright
 from seed_helpers import ensure_test_assets, seed_test_library
 
 URL = os.environ.get("OG_E2E_URL", "http://127.0.0.1:4173/")
+EXTRA_ARGS = ["--allow-file-access-from-files"] if URL.startswith("file:") else []
 CHROME = "C:/Program Files/Google/Chrome/Application/chrome.exe"
 PASS = "correct horse battery staple"
 
@@ -50,7 +51,7 @@ def upcoming_titles(pg):
 
 
 with sync_playwright() as p:
-    browser = p.chromium.launch(headless=True, executable_path=CHROME, args=["--no-sandbox"])
+    browser = p.chromium.launch(headless=True, executable_path=CHROME, args=["--no-sandbox"] + EXTRA_ARGS)
     pg = browser.new_page(viewport={"width": 420, "height": 860})
     errors = []
     pg.on("pageerror", lambda err: errors.append(str(err)))
@@ -114,6 +115,42 @@ with sync_playwright() as p:
     else:
         check(False, "Files grid is present")
 
+    print("\n== title bar follows scrolling ==")
+    find_scroller = """() => {
+      const nodes = [document.querySelector('main'), ...document.querySelectorAll('main *')];
+      return nodes.filter(e => e && e.scrollHeight > e.clientHeight + 40
+        && ['auto', 'scroll'].includes(getComputedStyle(e).overflowY))
+        .sort((a, b) => b.scrollHeight - a.scrollHeight)[0] || null;
+    }"""
+    scroller_box = pg.evaluate("""() => { const el = (""" + find_scroller + """)();
+      if (!el) return null; const r = el.getBoundingClientRect();
+      return {x: r.x + r.width / 2, y: r.y + r.height / 2}; }""")
+    check(scroller_box is not None, "a vertical scroller exists in the module")
+    if scroller_box:
+        pg.mouse.move(scroller_box["x"], scroller_box["y"])
+        pg.mouse.wheel(0, -1200)
+        pg.wait_for_timeout(400)
+        check(pg.locator("header[data-og-header]").get_attribute("data-og-header") == "visible",
+              "title bar is visible at the top")
+        pg.mouse.wheel(0, 320)
+        pg.wait_for_timeout(400)
+        check(pg.locator("header[data-og-header]").get_attribute("data-og-header") == "hidden",
+              "title bar moves away when scrolling down")
+        pg.mouse.wheel(0, -320)
+        pg.wait_for_timeout(400)
+        check(pg.locator("header[data-og-header]").get_attribute("data-og-header") == "visible",
+              "title bar comes back at the top")
+
+    print("\n== navigation: five focused tabs ==")
+    nav = vnav(pg)
+    labels = [text.strip() for text in nav.locator("button").all_inner_texts()]
+    check(labels == ["Home", "Notes", "Files", "Music", "Movies"], f"nav keeps five focused tabs ({labels})")
+    check(nav.get_by_role("button", name="Projects", exact=True).count() == 0,
+          "Projects is gone from the nav bar")
+    widths = nav.locator("button").evaluate_all("els => els.map(el => el.getBoundingClientRect().width)")
+    check(all(width >= 60 for width in widths),
+          f"every tab is a comfortable touch target (narrowest {min(widths):.0f}px)")
+
     print("\n== music menu and artwork ==")
     vnav(pg).get_by_role("button", name="Music", exact=True).first.click()
     pg.wait_for_timeout(1200)
@@ -137,13 +174,20 @@ with sync_playwright() as p:
     one_strip = pg.evaluate("""() => {
         const group = document.querySelector('[aria-label="Music filters"]');
         if (!group) return false;
-        const labels = ['Top charts', 'Liked', 'Ambient', 'All media'];
-        const buttons = [...group.querySelectorAll('button')].map(b => b.textContent || '');
+        const buttons = [...group.querySelectorAll('button')];
+        const labels = buttons.map(b => (b.textContent || '').trim());
         const scroller = group.closest('.chip-scroller');
-        return labels.every(label => buttons.some(text => text.includes(label)))
+        const voiceIndex = labels.findIndex(text => text.includes('Voice notes'));
+        const required = ['Top charts', 'Liked', 'Ambient', 'All media'];
+        const activeClasses = buttons.filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.className);
+        const consistent = activeClasses.every(c => c.includes('--accent-music'));
+        return required.every(label => labels.some(text => text.includes(label)))
+          && (labels[0] || '').includes('All media')
+          && (voiceIndex === -1 || voiceIndex === labels.length - 1)
+          && consistent
           && Boolean(scroller && getComputedStyle(scroller).overflowX === 'auto');
     }""")
-    check(one_strip, "smart, genre and organization chips share one horizontal strip")
+    check(one_strip, "All media first, Voice notes last, and one consistent active chip style in a single strip")
 
     options = pg.get_by_role("button", name="Options for Midnight Loop")
     check(options.count() > 0, "per-track overflow button exists")
@@ -175,14 +219,122 @@ with sync_playwright() as p:
             if close.count():
                 close.first.click()
 
-    print("\n== detail sheet play ==")
-    detail_button = pg.get_by_role("button", name="View details for Midnight Loop")
+    print("\n== modal sheets own the bottom edge ==")
+    restore = pg.get_by_role("button", name="Show navigation")
+    check(restore.count() > 0, "immersive Music collapses the nav to a restore bubble")
+    charts_chip = pg.get_by_role("button", name="Top charts")
+    if charts_chip.count():
+        charts_chip.first.click()
+        pg.wait_for_timeout(350)
+        check(pg.get_by_role("button", name="Show navigation").count() == 0,
+              "restore bubble is hidden while a slide-up sheet is open")
+        charts = pg.get_by_role("dialog", name="Top charts")
+        check(charts.count() > 0, "Top charts opens as a slide-up sheet")
+        panel = pg.locator('[data-modal-sheet="true"] [role="dialog"]').first
+        if panel.count():
+            box = panel.bounding_box()
+            check(box is not None and box["y"] + box["height"] >= 858,
+                  "sheet panel reaches the bottom edge instead of floating above it")
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(300)
+        check(pg.get_by_role("button", name="Show navigation").count() > 0,
+              "restore bubble returns when the sheet closes")
+
+    print("\n== row tap plays; details are explicit ==")
+    row_play = pg.get_by_role("button", name="Play Midnight Loop")
+    check(row_play.count() > 0, "tapping a track row is a Play action")
+    if row_play.count():
+        row_play.first.click()
+        pg.wait_for_timeout(800)
+        check(pg.get_by_role("button", name="Open now playing: Midnight Loop").count() > 0,
+              "row tap starts playback instead of opening details")
+        check(pg.get_by_role("dialog", name="Midnight Loop").count() == 0,
+              "row tap does not open the detail sheet")
+
+        print("\n== queue edits never interrupt playback ==")
+        other = pg.get_by_role("button", name="Options for Green Hour")
+        if other.count():
+            other.first.click()
+            pg.wait_for_timeout(250)
+            pg.get_by_role("menuitem", name="Play next").first.click()
+            pg.wait_for_timeout(700)
+            check(pg.get_by_role("button", name="Open now playing: Midnight Loop").count() > 0,
+                  "Play next keeps the current track")
+            pg.get_by_role("button", name="Open now playing: Midnight Loop").first.click()
+            pg.wait_for_timeout(500)
+            player = pg.locator("[data-modal-sheet='true']").first
+            check(player.get_by_role("button", name="Pause", exact=True).count() > 0,
+                  "the track is still playing after a queue edit")
+            pg.get_by_role("button", name="Open queue").first.click()
+            pg.wait_for_timeout(400)
+            # Up next is anchored to the bottom of its sheet, so the DOM order is
+            # the reverse of the order the eye reads.
+            upcoming = list(reversed(upcoming_titles(pg)))
+            check(bool(upcoming) and upcoming[0].startswith("Green Hour"),
+                  f"Play next inserts the song directly after the current one ({upcoming[:2]})")
+            pg.get_by_role("button", name="Close queue").first.click()
+            pg.wait_for_timeout(300)
+
+            print("\n== hold next / previous to seek ==")
+            player = pg.locator("[data-modal-sheet='true']").first
+            seek = player.locator("input[aria-label='Seek']").first
+            pause = player.get_by_role("button", name="Pause", exact=True)
+            if pause.count():
+                pause.first.click()
+                pg.wait_for_timeout(250)
+            before = int(float(seek.input_value() or 0))
+            next_box = player.get_by_role("button", name="Next track").first.bounding_box()
+            if next_box:
+                pg.mouse.move(next_box["x"] + next_box["width"] / 2, next_box["y"] + next_box["height"] / 2)
+                pg.mouse.down()
+                pg.wait_for_timeout(950)
+                hud = pg.locator("[data-scrub-hud='true']")
+                check(hud.count() > 0 and "Forward" in hud.first.inner_text(),
+                      "holding next shows a fast-forward HUD")
+                pg.mouse.up()
+                pg.wait_for_timeout(300)
+                after = int(float(seek.input_value() or 0))
+                check(after - before >= 10000, f"holding next fast-forwards ({before // 1000}s to {after // 1000}s)")
+                check(pg.locator("[data-scrub-hud='true']").count() == 0, "seek HUD clears on release")
+                check("Midnight Loop" in pg.locator("body").inner_text(),
+                      "a long hold seeks without skipping to another track")
+            player.get_by_role("button", name="Collapse player").first.click()
+            pg.wait_for_selector("[data-player-sheet]", state="detached", timeout=4000)
+
+        close_player = pg.get_by_role("button", name="Close player")
+        if close_player.count():
+            close_player.first.click()
+            pg.wait_for_timeout(250)
+
+    detail_button = pg.get_by_role("button", name="Details for Midnight Loop")
+    check(detail_button.count() > 0, "an explicit details button is reachable from the track row")
     if detail_button.count():
         detail_button.first.click()
         pg.wait_for_timeout(400)
         detail_dialog = pg.get_by_role("dialog", name="Midnight Loop")
         check(detail_dialog.count() > 0, "track detail opens")
         if detail_dialog.count():
+            detail_text = detail_dialog.first.inner_text().lower()
+            check("source" in detail_text and "fixture library" in detail_text,
+                  "detail sheet names where the audio came from")
+            check("added" in detail_text and "2026" in detail_text and ":" in detail_text,
+                  "detail sheet shows the added date with a time")
+            check(detail_dialog.first.get_by_role("button", name="Delete", exact=True).count() > 0,
+                  "detail sheet exposes a delete action")
+            rename = detail_dialog.first.get_by_role("button", name="Rename")
+            if rename.count():
+                rename.first.click()
+                pg.wait_for_timeout(300)
+                rename_dialog = pg.get_by_role("dialog", name="Rename track")
+                check(rename_dialog.count() > 0, "rename opens above the detail sheet")
+                check(pg.get_by_role("dialog", name="Midnight Loop").count() == 0,
+                      "detail sheet closes before rename opens")
+                if rename_dialog.count():
+                    rename_dialog.first.get_by_role("button", name="Cancel", exact=True).click()
+                    pg.wait_for_timeout(300)
+                check(pg.get_by_role("dialog", name="Midnight Loop").count() > 0,
+                      "cancelling rename returns to the detail sheet")
+            detail_dialog = pg.get_by_role("dialog", name="Midnight Loop")
             detail_play = detail_dialog.first.get_by_role("button", name="Play", exact=True)
             check(detail_play.count() > 0, "detail sheet has an active Play action")
             if detail_play.count():
@@ -255,7 +407,7 @@ with sync_playwright() as p:
             check(waveform["estimated"] == "false",
                   "bundled audio supplies real peaks instead of a decorative pattern")
         pg.get_by_role("button", name="Collapse player").first.click()
-        pg.wait_for_timeout(300)
+        pg.wait_for_selector("[data-player-sheet]", state="detached", timeout=4000)
         close_player = pg.get_by_role("button", name="Close player")
         check(close_player.count() > 0, "mini player has an explicit close action")
         if close_player.count():
@@ -326,10 +478,44 @@ with sync_playwright() as p:
         pg.wait_for_timeout(400)
         nav_visible = any(n.is_visible() for n in pg.locator("nav[aria-label='Primary navigation']").all())
         check(not nav_visible, "bottom nav steps aside while a note is open")
+        title = pg.locator("input[aria-label='Note title']")
+        if title.count():
+            title.first.fill("Fold me into trash")
+        pg.wait_for_timeout(500)
         back = pg.get_by_role("button", name="Back to notes")
         if back.count():
             back.first.click()
-            pg.wait_for_timeout(300)
+            pg.wait_for_timeout(400)
+
+        print("\n== note delete folds like paper ==")
+        row = pg.locator("div.group", has_text="Fold me into trash").first
+        check(row.count() > 0, "the note is back in the list after leaving the editor")
+        if row.count():
+            row.get_by_role("button", name="More actions").first.click()
+            pg.wait_for_timeout(250)
+            pg.get_by_role("button", name="Delete", exact=True).first.click()
+            fold = pg.locator("[data-note-fold='true']")
+            check(fold.count() > 0, "delete starts a paper fold instead of removing the row")
+            if fold.count():
+                flap = fold.locator(".og-fold-flap")
+                check(flap.evaluate("el => getComputedStyle(el).animationName") == "og-fold-crease",
+                      "the top half creases over the bottom half")
+                pg.wait_for_timeout(170)
+                matrix = flap.evaluate("el => getComputedStyle(el).transform")
+                check(matrix not in ("", "none"), f"the crease is a real 3D rotation ({matrix[:38]})")
+                check(fold.locator(".og-fold-face").count() == 1 and fold.locator(".og-fold-back").count() == 1,
+                      "the flap has a printed face and a blank paper back")
+                check(pg.get_by_text("Note moved to Trash").count() == 0,
+                      "the note waits for the fold to land before leaving")
+            pg.wait_for_timeout(950)
+            check(pg.locator("[data-note-fold='true']").count() == 0, "the folded note leaves the list")
+            check(pg.get_by_text("Note moved to Trash").count() > 0, "the trash toast confirms where it went")
+            undo = pg.get_by_role("button", name="Undo")
+            check(undo.count() > 0, "the fold is undoable")
+            if undo.count():
+                undo.first.click()
+                pg.wait_for_timeout(400)
+                check(pg.get_by_text("Fold me into trash").count() > 0, "Undo brings the note straight back")
 
     vnav(pg).get_by_role("button", name="Music", exact=True).first.click()
     pg.wait_for_timeout(500)
@@ -370,6 +556,47 @@ with sync_playwright() as p:
         pg.mouse.up()
         pg.wait_for_timeout(350)
         check(pg.get_by_role("dialog").count() == 0, "sheets dismiss by dragging the handle down")
+
+    print("\n== expanded player follows a downward drag ==")
+    vnav(pg).get_by_role("button", name="Music", exact=True).first.click()
+    pg.wait_for_timeout(500)
+    row = pg.locator("button[aria-label^='Play ']").first
+    check(row.count() > 0, "a playable track is available for the drag check")
+    if row.count():
+        row.click()
+        pg.wait_for_timeout(500)
+        mini = pg.locator("button[aria-label^='Open now playing: ']").first
+        check(mini.count() > 0, "tapping a row opens the mini player")
+        if mini.count():
+            mini.click()
+            pg.wait_for_timeout(600)
+            check(pg.locator("[data-player-sheet]").count() > 0,
+                  "mini player expands into a full screen sheet")
+            art = pg.locator("div[role='group'][aria-label^='Album artwork']").first
+            box = art.bounding_box()
+            if box:
+                x = box["x"] + box["width"] / 2
+                y = box["y"] + box["height"] / 2
+                pg.mouse.move(x, y)
+                pg.mouse.down()
+                for step in range(1, 7):
+                    pg.mouse.move(x, y + step * 26)
+                    pg.wait_for_timeout(20)
+                mid = pg.evaluate("""() => {
+                  const el = document.querySelector('[data-player-sheet]');
+                  if (!el) return null;
+                  return { state: el.dataset.playerSheet,
+                    y: new DOMMatrixReadOnly(getComputedStyle(el).transform).m42 };
+                }""")
+                check(bool(mid and mid["state"] == "dragging" and mid["y"] > 90),
+                      f"whole sheet follows the finger ({mid})")
+                pg.mouse.up()
+                try:
+                    pg.wait_for_selector("[data-player-sheet]", state="detached", timeout=4000)
+                    closed = True
+                except Exception:
+                    closed = False
+                check(closed, "dragging far enough closes the player")
 
     print("\n== errors ==")
     check(not errors, "no page errors" + (": " + errors[0] if errors else ""))

@@ -10,6 +10,8 @@ interface MediaOrganizationBarProps {
   onRemove: (id: string) => Promise<void>;
   /** Embedded chips join the single music filter strip instead of making their own row. */
   embedded?: boolean;
+  /** Active-state classes supplied by the owning surface. */
+  activeChipClass?: string;
 }
 
 const kindPlurals: Record<MediaOrganizationKind, string> = {
@@ -31,6 +33,7 @@ export function MediaOrganizationBar({
   onCreate,
   onRemove,
   embedded = false,
+  activeChipClass = 'border-[var(--accent-ink)] bg-[var(--surface-2)] text-[var(--text)]',
 }: MediaOrganizationBarProps) {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [name, setName] = useState('');
@@ -62,7 +65,7 @@ export function MediaOrganizationBar({
   };
 
   const chipClass = (active: boolean) =>
-    `min-h-11 shrink-0 rounded-full border px-3 text-sm ${active ? 'border-[var(--accent-ink)] bg-[var(--surface-2)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)]'}`;
+    `min-h-11 shrink-0 rounded-full border px-3 text-sm ${active ? activeChipClass : 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)]'}`;
 
   const chips = (
     <>
@@ -120,7 +123,7 @@ export function MediaOrganizationBar({
             <option value="collection">Collection</option>
             <option value="category">Category</option>
           </select>
-          <button type="submit" disabled={saving || !name.trim()} className="min-h-12 rounded-lg bg-[var(--accent-ink)] px-4 text-sm font-semibold text-[var(--bg)] disabled:opacity-50 sm:col-span-2">
+          <button type="submit" disabled={saving || !name.trim()} className="min-h-12 rounded-lg og-glass-btn px-4 text-sm font-semibold text-[var(--bg)] disabled:opacity-50 sm:col-span-2">
             {saving ? 'Saving…' : `Create ${kind}`}
           </button>
         </form>

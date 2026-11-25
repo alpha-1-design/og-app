@@ -1,7 +1,7 @@
 import { Check, CheckCheck, Pencil, Play, Scissors, Share2, Trash2, X } from 'lucide-react';
 import type { OgItem } from '../../types/OgItem';
 import { useShareStore } from '../../store/useShareStore';
-import { formatMediaTime, mediaDuration, mediaSize, mediaYear, metadataList, metadataText } from './metadata';
+import { formatMediaTime, formatMediaTimestamp, mediaDuration, mediaSize, mediaSource, mediaYear, metadataList, metadataNumber, metadataText } from './metadata';
 import { MediaArtwork } from './MediaArtwork';
 import type { MediaOrganization } from '../../types/MediaOrganization';
 import { Sheet } from '../../components/ui/Sheet';
@@ -75,7 +75,10 @@ export function MediaItemDetail({
     ['Size', mediaSize(item.size) || undefined],
     ['Codec', metadataText(item, 'codec', 'videoCodec', 'audioCodec')],
     ['Resolution', metadataText(item, 'resolution')],
-    ['Added', Number.isFinite(item.createdAt) ? new Date(item.createdAt).toLocaleDateString() : undefined],
+    ['Source', mediaSource(item)],
+    ['Added', formatMediaTimestamp(item.createdAt)],
+    ['Modified', formatMediaTimestamp(item.modifiedAt)],
+    ['Last played', formatMediaTimestamp(metadataNumber(item, 'lastPlayedAt'))],
   ].filter((entry): entry is [string, string] => Boolean(entry[1]));
   const description = metadataText(item, 'description', 'summary', 'plot');
   const artist = metadataText(item, 'artist', 'artists');
@@ -142,7 +145,7 @@ export function MediaItemDetail({
             onClick={() => onPlay?.(item)}
             disabled={!onPlay}
             aria-describedby={!onPlay ? 'media-playback-status' : undefined}
-            className="flex min-h-[52px] flex-1 items-center justify-center gap-2 rounded-2xl bg-[var(--accent-ink)] text-sm font-semibold text-[var(--bg)] disabled:cursor-not-allowed disabled:opacity-60"
+            className="flex min-h-[52px] flex-1 items-center justify-center gap-2 rounded-2xl og-glass-btn text-sm font-semibold text-[var(--bg)] disabled:cursor-not-allowed disabled:opacity-60"
           >
             <Play size={16} fill="currentColor" aria-hidden="true" />
             {onPlay ? (progress ? 'Resume' : 'Play') : 'Playback unavailable'}

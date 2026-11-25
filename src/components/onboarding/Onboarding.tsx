@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, Fingerprint, Lock, ShieldCheck, Sparkles, Library } from 'lucide-react';
 import { useAuthStore } from '../../store/useAuthStore';
 import { MIN_PASSPHRASE_LENGTH } from '../../services/auth/policy';
+import { changeView } from '../../services/viewTransition';
+import { GateBackdrop } from './GateBackdrop';
 
 type Step = 'welcome' | 'passphrase' | 'biometrics';
 
@@ -59,22 +61,25 @@ export function Onboarding() {
       return;
     }
     setError(null);
-    if (biometricAvailable) setStep('biometrics');
+    if (biometricAvailable) changeView(() => setStep('biometrics'));
     else void finish(false);
   };
 
+  const goBack = () => changeView(() => setStep('welcome'), 'back');
+
   return (
-    <div className="flex h-full flex-col overflow-y-auto bg-[var(--bg)] px-6 pb-[calc(var(--safe-area-bottom)+24px)] pt-[calc(var(--safe-area-top)+40px)] text-[var(--text)]">
+    <div className="relative isolate flex h-full flex-col overflow-y-auto bg-[var(--bg)] px-6 pb-[calc(var(--safe-area-bottom)+24px)] pt-[calc(var(--safe-area-top)+40px)] text-[var(--text)]">
+      <GateBackdrop />
       <div className="mx-auto flex w-full max-w-md flex-1 flex-col">
         <div className="flex items-center gap-3">
-          <span className="grid size-11 place-items-center rounded-[13px] bg-[var(--accent)] text-[15px] font-bold tracking-[-0.05em] text-[#f4f1e8] shadow-sm">
+          <span className="og-glass-sheen grid size-11 place-items-center rounded-[13px] bg-[var(--accent)] text-[15px] font-bold tracking-[-0.05em] text-[#f4f1e8]">
             OG
           </span>
           <span className="text-xs font-semibold uppercase tracking-[0.22em] text-[var(--muted)]">Private library</span>
         </div>
 
         {step === 'welcome' && (
-          <div className="flex flex-1 flex-col motion-safe:animate-[og-rise-in_400ms_ease-out]">
+          <div className="og-gate-name flex flex-1 flex-col motion-safe:animate-[og-rise-in_400ms_ease-out]">
             <h1 className="mt-10 text-[34px] font-semibold leading-[1.08] tracking-[-0.035em]">
               Your library.
               <br />
@@ -87,7 +92,7 @@ export function Onboarding() {
             <ul className="mt-8 space-y-4">
               {HIGHLIGHTS.map(({ icon: Icon, title, body }) => (
                 <li key={title} className="flex gap-3">
-                  <span className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-ink)]">
+                  <span className="og-glass-soft mt-0.5 grid size-9 shrink-0 place-items-center rounded-xl border text-[var(--accent-ink)]">
                     <Icon size={17} aria-hidden="true" />
                   </span>
                   <span className="min-w-0">
@@ -101,8 +106,8 @@ export function Onboarding() {
             <div className="mt-auto pt-10">
               <button
                 type="button"
-                onClick={() => setStep('passphrase')}
-                className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[var(--accent-ink)] text-[15px] font-semibold text-[var(--bg)] transition-transform active:scale-[0.99]"
+                onClick={() => changeView(() => setStep('passphrase'))}
+                className="og-glass-btn flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl text-[15px] font-semibold text-[var(--bg)] transition-transform active:scale-[0.99]"
               >
                 Get started <ArrowRight size={17} aria-hidden="true" />
               </button>
@@ -114,9 +119,9 @@ export function Onboarding() {
         {step === 'passphrase' && (
           <form
             onSubmit={submitPassphrase}
-            className="flex flex-1 flex-col motion-safe:animate-[og-rise-in_300ms_ease-out]"
+            className="og-gate-name flex flex-1 flex-col motion-safe:animate-[og-rise-in_300ms_ease-out]"
           >
-            <span className="mt-10 grid size-12 place-items-center rounded-2xl bg-[var(--accent-soft)] text-[var(--accent-ink)]">
+            <span className="og-glass-soft mt-10 grid size-12 place-items-center rounded-2xl border text-[var(--accent-ink)]">
               <Lock size={20} aria-hidden="true" />
             </span>
             <h1 className="mt-5 text-[26px] font-semibold leading-tight tracking-[-0.03em]">Create your passphrase</h1>
@@ -134,7 +139,7 @@ export function Onboarding() {
                   onChange={(event) => setPassphrase(event.target.value)}
                   autoComplete="new-password"
                   placeholder={`At least ${MIN_PASSPHRASE_LENGTH} characters`}
-                  className="min-h-[52px] w-full rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 text-base outline-none transition-colors focus:border-[var(--accent-ink)]"
+                  className="og-glass-soft min-h-[52px] w-full rounded-2xl border px-4 text-base outline-none transition-colors focus:border-[var(--accent-ink)] focus:bg-[var(--surface)]"
                 />
               </label>
               <label className="block">
@@ -145,7 +150,7 @@ export function Onboarding() {
                   onChange={(event) => setConfirmation(event.target.value)}
                   autoComplete="new-password"
                   placeholder="Type it again"
-                  className="min-h-[52px] w-full rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 text-base outline-none transition-colors focus:border-[var(--accent-ink)]"
+                  className="og-glass-soft min-h-[52px] w-full rounded-2xl border px-4 text-base outline-none transition-colors focus:border-[var(--accent-ink)] focus:bg-[var(--surface)]"
                 />
               </label>
             </div>
@@ -156,13 +161,13 @@ export function Onboarding() {
               <button
                 type="submit"
                 disabled={busy}
-                className="min-h-[52px] w-full rounded-2xl bg-[var(--accent-ink)] text-[15px] font-semibold text-[var(--bg)] disabled:opacity-60"
+                className="og-glass-btn min-h-[52px] w-full rounded-2xl text-[15px] font-semibold text-[var(--bg)] disabled:opacity-60"
               >
                 {busy ? 'Creating…' : 'Create library'}
               </button>
               <button
                 type="button"
-                onClick={() => setStep('welcome')}
+                onClick={goBack}
                 className="mt-2 min-h-11 w-full rounded-2xl text-sm font-medium text-[var(--muted)]"
               >
                 Back
@@ -172,8 +177,8 @@ export function Onboarding() {
         )}
 
         {step === 'biometrics' && (
-          <div className="flex flex-1 flex-col motion-safe:animate-[og-rise-in_300ms_ease-out]">
-            <span className="mt-10 grid size-12 place-items-center rounded-2xl bg-[var(--accent-soft)] text-[var(--accent-ink)]">
+          <div className="og-gate-name flex flex-1 flex-col motion-safe:animate-[og-rise-in_300ms_ease-out]">
+            <span className="og-glass-soft mt-10 grid size-12 place-items-center rounded-2xl border text-[var(--accent-ink)]">
               <Fingerprint size={22} aria-hidden="true" />
             </span>
             <h1 className="mt-5 text-[26px] font-semibold leading-tight tracking-[-0.03em]">Open OG with your fingerprint</h1>
@@ -189,14 +194,14 @@ export function Onboarding() {
                 type="button"
                 disabled={busy}
                 onClick={() => void finish(true)}
-                className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[var(--accent-ink)] text-[15px] font-semibold text-[var(--bg)] disabled:opacity-60"
-              >
-                <Fingerprint size={17} aria-hidden="true" /> {busy ? 'Setting up…' : 'Enable fingerprint unlock'}
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void finish(false)}
+            className="og-glass-btn flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl text-[15px] font-semibold text-[var(--bg)] disabled:opacity-60"
+          >
+            <Fingerprint size={17} aria-hidden="true" /> {busy ? 'Setting up…' : 'Enable fingerprint unlock'}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void finish(false)}
                 className="mt-2 min-h-11 w-full rounded-2xl text-sm font-medium text-[var(--muted)] disabled:opacity-60"
               >
                 Not now

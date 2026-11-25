@@ -72,10 +72,11 @@ describe('MusicModule', () => {
     const onPlay = vi.fn();
     const root = render(<MusicModule items={[item]} onSelect={onSelect} onPlay={onPlay} />);
 
-    click(findButton(root, 'View details for Blue in Green'));
+    click(findButton(root, 'Details for Blue in Green'));
     expect(onSelect).toHaveBeenCalledWith(item);
     expect(document.querySelector('[role="dialog"]')?.getAttribute('aria-labelledby')).toBe('media-detail-title');
-    click(findButton(root, 'Play'));
+    click(findButton(root, 'Close details'));
+    click(findButton(root, 'Play Blue in Green'));
     expect(onPlay).toHaveBeenCalledWith(item, [item]);
   });
 
@@ -130,7 +131,7 @@ describe('MusicModule', () => {
     const root = render(<MusicModule items={[item]} organizationStore={organizationStore} onUpdateItem={onUpdateItem} />);
 
     expect(findButton(root, 'View details for Unknown recording')).not.toBeNull();
-    expect(findButton(root, 'Playback unavailable for Unknown recording')?.disabled).toBe(true);
+    expect(findButton(root, 'Details for Unknown recording')).not.toBeNull();
 
     click(findButton(root, 'Manage'));
     changeInput(document.querySelector("#organization-name"), 'Night listening');

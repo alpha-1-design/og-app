@@ -44,10 +44,12 @@ public class NativeMediaPlayerPlugin extends Plugin implements MediaPlaybackEven
         String uriValue = call.getString("uri");
         Uri uri = uriValue == null ? null : Uri.parse(uriValue);
         if (uri == null || !"content".equals(uri.getScheme()) || uri.getAuthority() == null) {
+            PlaybackService.discardStagedQueue(call.getData().optString("queueToken", ""));
             call.reject("Android playback requires a readable content:// media URI.");
             return;
         }
         if (playerActive) {
+            PlaybackService.discardStagedQueue(call.getData().optString("queueToken", ""));
             call.reject("The native media player is already open.");
             return;
         }
@@ -60,7 +62,7 @@ public class NativeMediaPlayerPlugin extends Plugin implements MediaPlaybackEven
             || mimeValue.toLowerCase(Locale.ROOT).startsWith("audio/");
         if (audioOnly) {
             MediaPlaybackEventHub.setListener(this);
-            String audioQueueToken = PlaybackService.stageQueue(call.getData().optString("queue", "[]"));
+            String audioQueueToken = queueToken(call.getData());
             long audioStartPosition = Math.max(0, call.getData().optLong("startPositionMs", 0));
             PlaybackService.start(
                 getContext(),
@@ -92,7 +94,7 @@ public class NativeMediaPlayerPlugin extends Plugin implements MediaPlaybackEven
         intent.putExtra(NativeMediaPlayerActivity.EXTRA_ARTIST, call.getData().optString("artist", ""));
         intent.putExtra(NativeMediaPlayerActivity.EXTRA_MIME, call.getData().optString("mime", ""));
         intent.putExtra(NativeMediaPlayerActivity.EXTRA_START_POSITION_MS, Math.max(0, call.getData().optLong("startPositionMs", 0)));
-        String queueToken = PlaybackService.stageQueue(call.getData().optString("queue", "[]"));
+        String queueToken = queueToken(call.getData());
         intent.putExtra(NativeMediaPlayerActivity.EXTRA_QUEUE_TOKEN, queueToken);
         intent.putExtra(NativeMediaPlayerActivity.EXTRA_SHUFFLE, call.getData().optBoolean("shuffle", false));
         intent.putExtra(NativeMediaPlayerActivity.EXTRA_REPEAT, call.getData().optString("repeat", "off"));
@@ -199,9 +201,42 @@ public class NativeMediaPlayerPlugin extends Plugin implements MediaPlaybackEven
         dispatch(call, "setRepeat", value);
     }
 
+    /**
+     * Names the queue this call plays. A short queue travels inside the call and
+     * is staged here; a long one was handed over in pieces beforehand and is
+     * already waiting under its token. Either way the call itself stays small:
+     * Capacitor saves the last call's options with the activity, and Android
+     * kills the app rather than save about a megabyte of them.
+     */
+    private static String queueToken(JSObject data) {
+        String token = data.optString("queueToken", "");
+        return token == null || token.isEmpty()
+            ? PlaybackService.stageQueue(data.optString("queue", "[]"))
+            : token;
+    }
+
+    @PluginMethod
+    public void stageQueueChunk(PluginCall call) {
+        String token = call.getString("token");
+        String chunk = call.getString("chunk");
+        Integer index = call.getInt("index");
+        Integer count = call.getInt("count");
+        if (token == null || token.isEmpty() || chunk == null || index == null || count == null
+            || index < 0 || count < 1 || index >= count) {
+            call.reject("token, chunk, index and count are required.");
+            return;
+        }
+        PlaybackService.appendQueueChunk(token, chunk, index, count);
+        call.resolve();
+    }
+
     @PluginMethod
     public void setQueue(PluginCall call) {
-        if (!PlaybackService.updateQueue(call.getString("queue", "[]"))) {
+        String token = call.getString("queueToken", "");
+        String queue = token != null && !token.isEmpty()
+            ? PlaybackService.takeStagedQueue(token)
+            : call.getString("queue", "[]");
+        if (!PlaybackService.updateQueue(queue)) {
             call.reject("No active playback session.");
             return;
         }

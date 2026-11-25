@@ -113,7 +113,7 @@ export function ProfileDialog({ profile, saving, error, onSave, onLogout, onOpen
             <button
               type="submit"
               disabled={saving}
-              className="min-h-12 flex-1 rounded-xl bg-[var(--accent-ink)] px-4 text-sm font-semibold text-[var(--bg)] disabled:opacity-60"
+              className="min-h-12 flex-1 rounded-xl og-glass-btn px-4 text-sm font-semibold text-[var(--bg)] disabled:opacity-60"
             >
               {saving ? 'Saving…' : 'Save profile'}
             </button>

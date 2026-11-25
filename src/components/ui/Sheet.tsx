@@ -157,7 +157,7 @@ export function Sheet({ labelledBy, onClose, children, size = 'full', panelClass
   // animations, cards) can never trap the sheet's z-index and let the page
   // paint over it. z-[80] keeps every sheet above the navigation/player chrome.
   return createPortal(
-    <div className="fixed inset-0 z-[80] flex items-end justify-center sm:items-center sm:p-6">
+    <div data-modal-sheet="true" className="fixed inset-0 z-[80] flex items-end justify-center sm:items-center sm:p-6">
       <div
         aria-hidden="true"
         onClick={onClose}

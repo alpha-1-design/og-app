@@ -41,6 +41,51 @@ export function formatMediaTime(seconds: number): string {
     : `${minutes}:${String(remainder).padStart(2, '0')}`;
 }
 
+/** Date plus time, for provenance that would be ambiguous as a bare day. */
+export function formatMediaTimestamp(value: unknown): string | undefined {
+  const ms = typeof value === 'number'
+    ? value
+    : typeof value === 'string'
+      ? Date.parse(value)
+      : Number.NaN;
+  if (!Number.isFinite(ms) || ms <= 0) return undefined;
+  return new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+/** Where the audio came from, in the user's own terms where possible. */
+export function mediaSource(item: OgItem): string | undefined {
+  const explicit = metadataText(item, 'downloadedFrom', 'source', 'origin', 'provider', 'sourceApp');
+  if (explicit) return explicit;
+  const folder = metadataText(item, 'relativePath', 'folder', 'folderName');
+  if (folder) {
+    const rawParts = folder.split(/[\\/]/).filter(Boolean);
+    const parts = rawParts.length > 1 && rawParts[rawParts.length - 1].includes('.')
+      ? rawParts.slice(0, -1)
+      : rawParts;
+    const head = parts[0] ?? folder;
+    const label = /whatsapp/i.test(head)
+      ? 'WhatsApp'
+      : /telegram/i.test(head)
+        ? 'Telegram'
+        : /downloads?/i.test(head)
+          ? 'Downloads'
+          : /music/i.test(head)
+            ? 'Music library'
+            : head;
+    return parts.length > 1 ? `${label} · ${parts.slice(1).join(' / ')}` : label;
+  }
+  if (item.sourceDevice === 'android') return 'This device';
+  if (item.sourceDevice === 'local') return 'Added locally';
+  return item.sourceDevice || undefined;
+}
+
+/** Compact "source · added at" line for dense mobile rows. */
+export function mediaProvenance(item: OgItem): string | undefined {
+  const source = mediaSource(item);
+  const added = formatMediaTimestamp(item.createdAt);
+  return [source, added].filter(Boolean).join(' · ') || undefined;
+}
+
 export function mediaArtwork(item: OgItem): string | undefined {
   return metadataText(item, 'artwork', 'artworkUrl', 'cover', 'coverUrl', 'poster', 'posterUrl', 'thumbnail');
 }

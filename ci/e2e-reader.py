@@ -8,6 +8,7 @@ from playwright.sync_api import sync_playwright
 from seed_helpers import ensure_test_assets, seed_test_library
 
 URL = os.environ.get("OG_E2E_URL", "http://127.0.0.1:4173/")
+EXTRA_ARGS = ["--allow-file-access-from-files"] if URL.startswith("file:") else []
 CHROME = "C:/Program Files/Google/Chrome/Application/chrome.exe"
 PASS = "correct horse battery staple"
 
@@ -38,7 +39,7 @@ def vnav(pg):
 
 
 with sync_playwright() as p:
-    browser = p.chromium.launch(headless=True, executable_path=CHROME, args=["--no-sandbox"])
+    browser = p.chromium.launch(headless=True, executable_path=CHROME, args=["--no-sandbox"] + EXTRA_ARGS)
     pg = browser.new_page(viewport={"width": 420, "height": 860})
     errors = []
     pg.on("pageerror", lambda err: errors.append(str(err)))
@@ -100,6 +101,28 @@ with sync_playwright() as p:
         box = pg.get_by_role("button", name=control).first.bounding_box()
         check(bool(box) and box["x"] >= -1 and box["x"] + box["width"] <= viewport_width + 1,
               f"{control} stays inside the viewport")
+
+    check(pg.get_by_role("button", name="Read page aloud").count() > 0,
+          "read-aloud control is present and clearly labelled")
+    mic = pg.get_by_role("button", name="Record voice note")
+    check(mic.count() > 0, "reader has a working mic entry point")
+    if mic.count():
+        mic_box = mic.first.bounding_box()
+        check(bool(mic_box) and mic_box["x"] >= -1 and mic_box["x"] + mic_box["width"] <= viewport_width + 1,
+              "mic button stays inside the phone viewport")
+        mic.first.click()
+        pg.wait_for_timeout(350)
+        voice = pg.get_by_role("dialog", name="Voice note")
+        check(voice.count() > 0, "mic opens the voice-note sheet")
+        if voice.count():
+            voice_text = voice.first.inner_text()
+            check("Saved in Notes" in voice_text or "saved in Notes" in voice_text
+                  or "linked to page" in voice_text,
+                  "voice-note sheet explains where the recording goes")
+            check(voice.first.get_by_role("button", name="Record voice note").count() > 0,
+                  "voice-note sheet exposes a real record action")
+            voice.first.get_by_role("button", name="Close voice note").click()
+            pg.wait_for_timeout(250)
 
     fit_button = pg.get_by_role("button", name="Currently page fit. Switch fit mode.")
     if fit_button.count():

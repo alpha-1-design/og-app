@@ -162,7 +162,7 @@ export function EpubReader({
             role="dialog"
             aria-modal="true"
             aria-labelledby="epub-chapters-title"
-            className="absolute inset-x-4 bottom-4 mx-auto flex max-h-[70vh] max-w-lg flex-col rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-xl"
+            className="absolute inset-x-4 bottom-[calc(var(--safe-area-bottom)+16px)] mx-auto flex max-h-[70vh] max-w-lg flex-col rounded-2xl border border-[var(--border)] bg-[var(--surface)] pb-[var(--safe-area-bottom)] shadow-xl"
             onClick={(event) => event.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-3 border-b border-[var(--border)] px-4 py-3">

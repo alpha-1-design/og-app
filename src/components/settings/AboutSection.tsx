@@ -269,7 +269,7 @@ export function AboutSection() {
               <button
                 type="submit"
                 disabled={sendingReport}
-                className="inline-flex min-h-11 items-center gap-2 self-start rounded-xl bg-[var(--accent-ink)] px-4 text-sm font-semibold text-[var(--bg)] disabled:opacity-60"
+                className="inline-flex min-h-11 items-center gap-2 self-start rounded-xl og-glass-btn px-4 text-sm font-semibold text-[var(--bg)] disabled:opacity-60"
               >
                 <Mail size={15} aria-hidden="true" />
                 {sendingReport ? 'Preparing…' : 'Create report & open email'}

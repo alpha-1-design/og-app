@@ -4,6 +4,7 @@ import { MODULES } from '../config/appModules';
 import { useOgStore, type Module } from '../store/useOgStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { notifyRootChanged, setRootBack } from '../services/backNavigation';
+import { hasNativeViewTransitions, navigateToModule } from '../services/viewTransition';
 import { useProfileStore } from '../store/useProfileStore';
 import { usePlayerStore } from '../store/usePlayerStore';
 import { useChromeStore } from '../store/useChromeStore';
@@ -14,9 +15,9 @@ import { ProfileAvatar } from './profile/ProfileAvatar';
 import { ProfileDialog } from './profile/ProfileDialog';
 import { ShareSheet } from './share/ShareSheet';
 import { WelcomeBack } from './WelcomeBack';
-import { hasFullscreenOverlay } from '../services/fullscreenOverlay';
+import { hasFullscreenOverlay, hasModalSheet } from '../services/fullscreenOverlay';
 
-const availableModules = MODULES.filter(({ id }) => ['home', 'notes', 'files', 'projects', 'music', 'movies'].includes(id));
+const availableModules = MODULES.filter(({ id }) => ['home', 'notes', 'files', 'music', 'movies'].includes(id));
 
 function Navigation({
   currentModule,
@@ -66,26 +67,19 @@ function Navigation({
 
 export function Shell() {
   const currentModule = useOgStore((s) => s.currentModule);
-  const setModule = useOgStore((s) => s.setModule);
   const currentLabel = MODULES.find(({ id }) => id === currentModule)?.label ?? 'Notes';
   const [profileOpen, setProfileOpen] = useState(false);
   const [stickyOpen, setStickyOpen] = useState(false);
-  const currentIndex = MODULES.findIndex(({ id }) => id === currentModule);
   useEffect(() => {
     setRootBack({
       canGoBack: () => useOgStore.getState().currentModule !== 'home',
-      goBack: () => useOgStore.getState().setModule('home'),
+      goBack: () => navigateToModule('home'),
     });
     return () => setRootBack(null);
   }, []);
   useEffect(() => {
     notifyRootChanged();
   }, [currentModule]);
-  const previousIndex = useRef(currentIndex);
-  const movingBack = currentIndex < previousIndex.current;
-  useEffect(() => {
-    previousIndex.current = currentIndex;
-  }, [currentIndex]);
   const profile = useProfileStore((s) => s.profile);
   const savingProfile = useProfileStore((s) => s.saving);
   const profileError = useProfileStore((s) => s.error);
@@ -101,6 +95,7 @@ export function Shell() {
   // floating restore button. The user can tap it to bring the nav back even
   // while the overlay is open.
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
+  const [modalOpen, setModalOpen] = useState(false);
   const [navExpanded, setNavExpanded] = useState(false);
   const immersiveSection = currentModule === 'music' || currentModule === 'movies';
   // The note editor (and its in-app keyboard) needs the bottom edge of the
@@ -109,7 +104,66 @@ export function Shell() {
   const noteEditorOpen = useChromeStore((state) => state.noteEditorOpen);
   const navHidden = keyboardOpen || noteEditorOpen;
   const navCollapsed = (fullscreenOpen || immersiveSection) && !navExpanded && !navHidden;
+  // A modal sheet owns the whole screen. The floating restore menu must not
+  // float over it, so it is withheld until the sheet closes.
+  const showRestore = navCollapsed && !modalOpen;
   const hasMiniPlayer = usePlayerStore((state) => Boolean(state.current));
+  const playerExpanded = usePlayerStore((state) => state.expanded);
+
+  // The title bar behaves like a phone file manager: it moves out of the way
+  // as you scroll down a list and returns when you scroll back up. It follows
+  // the user's gesture (wheel / touch), not scroll events: lists also move
+  // themselves when they load or when the header changes their height, and
+  // those programmatic jumps must not flicker the bar.
+  const mainRef = useRef<HTMLElement>(null);
+  const [headerHidden, setHeaderHidden] = useState(false);
+  useEffect(() => setHeaderHidden(false), [currentModule]);
+  useEffect(() => {
+    const main = mainRef.current;
+    if (!main) return undefined;
+    const busy = () => noteEditorOpen || keyboardOpen || modalOpen || fullscreenOpen || playerExpanded;
+    // Find the scroller under the gesture. Modules own their scroll containers.
+    const scrollTopOf = (target: EventTarget | null): number => {
+      let node = target instanceof Element ? target : null;
+      while (node && node !== main) {
+        const overflow = getComputedStyle(node).overflowY;
+        if ((overflow === 'auto' || overflow === 'scroll') && node.scrollHeight > node.clientHeight + 4) {
+          return node.scrollTop;
+        }
+        node = node.parentElement;
+      }
+      return main.scrollTop;
+    };
+    let touchY = 0;
+    let touchDelta = 0;
+    const onWheel = (event: WheelEvent) => {
+      if (busy() || Math.abs(event.deltaY) < 3) return;
+      setHeaderHidden(event.deltaY > 0 && scrollTopOf(event.target) > 8);
+    };
+    const onTouchStart = (event: TouchEvent) => {
+      touchY = event.touches[0]?.clientY ?? 0;
+      touchDelta = 0;
+    };
+    const onTouchMove = (event: TouchEvent) => {
+      if (busy()) return;
+      const y = event.touches[0]?.clientY;
+      if (y === undefined) return;
+      touchDelta += touchY - y;
+      touchY = y;
+      if (Math.abs(touchDelta) < 12) return;
+      // Finger moving up means the content moves down: hide the bar.
+      setHeaderHidden(touchDelta > 0 && scrollTopOf(event.target) > 8);
+      touchDelta = 0;
+    };
+    main.addEventListener('wheel', onWheel, { capture: true, passive: true });
+    main.addEventListener('touchstart', onTouchStart, { capture: true, passive: true });
+    main.addEventListener('touchmove', onTouchMove, { capture: true, passive: true });
+    return () => {
+      main.removeEventListener('wheel', onWheel, true);
+      main.removeEventListener('touchstart', onTouchStart, true);
+      main.removeEventListener('touchmove', onTouchMove, true);
+    };
+  }, [noteEditorOpen, keyboardOpen, modalOpen, fullscreenOpen, playerExpanded]);
 
   useEffect(() => {
     document.body.dataset.navCollapsed = navCollapsed ? 'true' : 'false';
@@ -117,14 +171,17 @@ export function Shell() {
   }, [navCollapsed]);
 
   useEffect(() => {
-    const update = () => setFullscreenOpen(hasFullscreenOverlay(document));
+    const update = () => {
+      setFullscreenOpen(hasFullscreenOverlay(document));
+      setModalOpen(hasModalSheet(document));
+    };
     update();
     const observer = new MutationObserver(update);
     observer.observe(document.body, {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['class', 'role'],
+      attributeFilter: ['class', 'role', 'aria-modal', 'data-modal-sheet'],
     });
     return () => observer.disconnect();
   }, []);
@@ -136,8 +193,8 @@ export function Shell() {
   const openProfile = useCallback(() => setProfileOpen(true), []);
   const openSettings = useCallback(() => {
     setProfileOpen(false);
-    setModule('settings');
-  }, [setModule]);
+    navigateToModule('settings');
+  }, []);
   const logout = useCallback(() => {
     setProfileOpen(false);
     useAuthStore.getState().logout();
@@ -152,14 +209,18 @@ export function Shell() {
         paddingRight: 'var(--safe-area-right)',
       }}
     >
-      <header className="flex min-h-14 shrink-0 items-center justify-between gap-3 border-b border-border px-4 md:hidden">
+      <header
+        data-og-header={headerHidden ? 'hidden' : 'visible'}
+        className={`flex min-h-14 shrink-0 items-center justify-between gap-3 border-b border-border px-4 transition-[margin-top] duration-[260ms] motion-reduce:transition-none md:hidden ${headerHidden ? '-mt-14' : ''}`}
+        style={{ transitionTimingFunction: 'var(--ease-fast-effects)' }}
+      >
         <div className="flex min-w-0 items-center gap-2.5">
           {currentModule === 'home' && (
             <span className="grid size-7 place-items-center rounded-lg bg-[var(--accent)] text-[11px] font-bold tracking-[-0.05em] text-[#f4f1e8]">
               OG
             </span>
           )}
-          <h1 className="truncate text-lg font-semibold tracking-[-0.01em]">{currentLabel}</h1>
+          <h1 className="og-title-name truncate text-lg font-semibold tracking-[-0.01em]">{currentLabel}</h1>
         </div>
         <div className="flex items-center gap-1">
           <button
@@ -189,11 +250,11 @@ export function Shell() {
           </span>
           <span className="text-sm font-semibold tracking-[0.14em] text-[var(--muted)]">LIBRARY</span>
         </div>
-        <Navigation currentModule={currentModule} onSelect={setModule} className="mt-4 flex flex-col gap-1" />
+        <Navigation currentModule={currentModule} onSelect={navigateToModule} className="mt-4 flex flex-col gap-1" />
       </aside>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="hidden min-h-14 shrink-0 items-center justify-between border-b border-border px-6 md:flex">
-          <h1 className="text-base font-semibold">{currentLabel}</h1>
+          <h1 className="og-title-name text-base font-semibold">{currentLabel}</h1>
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -214,8 +275,8 @@ export function Shell() {
             </button>
           </div>
         </header>
-        <main className="min-h-0 flex-1 overflow-hidden">
-          <div key={currentModule} className={`og-view-in h-full ${movingBack ? 'og-view-in--back' : ''}`}>
+        <main ref={mainRef} className="min-h-0 flex-1 overflow-hidden">
+          <div key={currentModule} className={`og-view-name h-full${hasNativeViewTransitions ? '' : ' og-view-in'}`}>
             <ModuleView
               onOpenProfile={openProfile}
               onOpenStickyNotes={() => setStickyOpen(true)}
@@ -223,7 +284,7 @@ export function Shell() {
           </div>
         </main>
         <PlayerSurface insetBottom={navCollapsed || navHidden} />
-        {navHidden ? null : navCollapsed ? (
+        {navHidden ? null : showRestore ? (
           // With the nav collapsed the mini player owns the bottom edge, so the
           // restore bubble sits above it instead of on top of it.
           <button
@@ -231,7 +292,7 @@ export function Shell() {
             onClick={() => setNavExpanded(true)}
             aria-label="Show navigation"
             title="Show navigation"
-            className="og-press fixed right-3 z-[90] grid size-12 place-items-center rounded-2xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] shadow-lg md:hidden"
+            className="og-glass og-press fixed right-3 z-[90] grid size-12 place-items-center rounded-2xl text-[var(--text)] md:hidden"
             style={{ bottom: hasMiniPlayer ? 'calc(var(--safe-area-bottom) + 84px)' : 'calc(var(--safe-area-bottom) + 16px)' }}
           >
             <Menu size={20} aria-hidden="true" />
@@ -243,8 +304,8 @@ export function Shell() {
           >
             <Navigation
               currentModule={currentModule}
-              onSelect={setModule}
-              className="flex items-stretch gap-0.5 rounded-2xl border border-border bg-surface/95 p-1.5 shadow-[0_10px_30px_-16px_rgba(0,0,0,0.35)] backdrop-blur md:hidden"
+              onSelect={navigateToModule}
+              className="og-glass flex items-stretch gap-0.5 rounded-2xl p-1.5 md:hidden"
               itemClassName="min-h-14 min-w-0 flex-1 flex-col justify-center gap-1 px-0.5 py-1.5 text-[11px]"
             />
           </div>

@@ -8,6 +8,7 @@ import sys
 from playwright.sync_api import sync_playwright
 
 URL = os.environ.get("OG_E2E_URL", "http://127.0.0.1:4173/")
+EXTRA_ARGS = ["--allow-file-access-from-files"] if URL.startswith("file:") else []
 CHROME = "C:/Program Files/Google/Chrome/Application/chrome.exe"
 PASS = "correct horse battery staple"
 VAULT_PASS = "my private vault pass"
@@ -36,7 +37,7 @@ def setup(pg):
     pg.wait_for_timeout(700)
 
 with sync_playwright() as p:
-    b = p.chromium.launch(headless=True, executable_path=CHROME, args=["--no-sandbox"])
+    b = p.chromium.launch(headless=True, executable_path=CHROME, args=["--no-sandbox"] + EXTRA_ARGS)
     ctx = b.new_context(viewport={"width": 420, "height": 860})
     pg = ctx.new_page()
     errs = []

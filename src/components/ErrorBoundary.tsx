@@ -103,7 +103,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="min-h-11 rounded-xl bg-[var(--accent-ink)] px-5 text-sm font-semibold text-[var(--bg)]"
+              className="min-h-11 rounded-xl og-glass-btn px-5 text-sm font-semibold text-[var(--bg)]"
             >
               Reload
             </button>

@@ -56,6 +56,11 @@ describe('NotesModule', () => {
     });
 
     expect(container.querySelector('[aria-label="Note body"]')).toBeNull();
+    // The row folds like paper first; the note reaches Trash when the fold lands.
+    expect(container.querySelector('[data-note-fold="true"]')).not.toBeNull();
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 750)));
+
+    expect(container.querySelector('[data-note-fold="true"]')).toBeNull();
     expect(container.textContent).toContain('Trash · 1');
     expect(container.textContent).toContain('Note moved to Trash');
   });

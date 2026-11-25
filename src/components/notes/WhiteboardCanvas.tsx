@@ -293,7 +293,7 @@ export function WhiteboardCanvas({ strokes, onChange, onDone }: WhiteboardCanvas
         <button
           type="button"
           onClick={onDone}
-          className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[var(--accent-ink)] px-3.5 text-xs font-semibold text-[var(--bg)]"
+          className="inline-flex h-10 items-center gap-1.5 rounded-xl og-glass-btn px-3.5 text-xs font-semibold text-[var(--bg)]"
         >
           <Check size={14} /> Save sketch
         </button>

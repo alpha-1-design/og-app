@@ -133,6 +133,17 @@
   --glass-bg-strong: rgba(18, 18, 24, 0.8);
   --glass-border: rgba(255, 255, 255, 0.12);
   --glass-shadow: 0 24px 70px -30px rgba(0, 0, 0, 0.9);
+  /* Glass buttons carry no blur: a lit top edge and a translucent fill read
+     as glass over smooth colour, so they are free to use anywhere. */
+  --glass-cta: color-mix(in srgb, var(--accent-ink) 90%, transparent);
+  --glass-cta-glow: color-mix(in srgb, var(--accent-ink) 60%, transparent);
+  --glass-soft: rgba(255, 255, 255, 0.055);
+  --glass-soft-border: rgba(255, 255, 255, 0.1);
+  --glass-edge: rgba(255, 255, 255, 0.26);
+  /* Welcome / lock backdrop: colour pools from the section accents. */
+  --gate-a: color-mix(in srgb, #7fa08a 46%, transparent);
+  --gate-b: color-mix(in srgb, #c9a877 30%, transparent);
+  --gate-c: color-mix(in srgb, #5f8794 44%, transparent);
 
   color-scheme: dark;
 }
@@ -169,6 +180,12 @@
   --glass-bg-strong: rgba(255, 255, 255, 0.82);
   --glass-border: rgba(20, 20, 40, 0.08);
   --glass-shadow: 0 18px 50px -24px rgba(20, 20, 45, 0.35);
+  --glass-soft: rgba(255, 255, 255, 0.46);
+  --glass-soft-border: rgba(35, 42, 34, 0.09);
+  --glass-edge: rgba(255, 255, 255, 0.5);
+  --gate-a: color-mix(in srgb, #7fa08a 26%, transparent);
+  --gate-b: color-mix(in srgb, #c9a877 20%, transparent);
+  --gate-c: color-mix(in srgb, #5f8794 24%, transparent);
 
   color-scheme: light;
 }
@@ -205,6 +222,10 @@
   --glass-bg-strong: rgba(5, 5, 7, 0.85);
   --glass-border: rgba(255, 255, 255, 0.1);
   --glass-shadow: 0 24px 70px -30px rgba(0, 0, 0, 0.9);
+  --glass-soft-border: rgba(255, 255, 255, 0.09);
+  --gate-a: color-mix(in srgb, #7fa08a 52%, transparent);
+  --gate-b: color-mix(in srgb, #c9a877 34%, transparent);
+  --gate-c: color-mix(in srgb, #5f8794 50%, transparent);
 
   color-scheme: dark;
 }

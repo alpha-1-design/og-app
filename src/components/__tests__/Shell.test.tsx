@@ -32,7 +32,7 @@ describe('Shell', () => {
     const navigation = Array.from(host.querySelectorAll('nav'));
     expect(navigation).toHaveLength(2);
     expect(navigation.map((nav) => Array.from(nav.querySelectorAll('button'), (button) => button.textContent?.trim())))
-      .toEqual([['Home', 'Notes', 'Files', 'Projects', 'Music', 'Movies'], ['Home', 'Notes', 'Files', 'Projects', 'Music', 'Movies']]);
+      .toEqual([['Home', 'Notes', 'Files', 'Music', 'Movies'], ['Home', 'Notes', 'Files', 'Music', 'Movies']]);
     expect(navigation[1].className).toContain('md:hidden');
     expect(navigation[0].parentElement?.className).toContain('md:flex');
     expect(host.querySelector('aside')?.className).toContain('md:flex');
@@ -113,6 +113,28 @@ describe('Shell', () => {
     await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
     expect(host.querySelectorAll('nav')).toHaveLength(2);
     expect(host.querySelector('button[aria-label="Show navigation"]')).toBeNull();
+  });
+
+  it('withholds the floating restore menu while a modal sheet is open', async () => {
+    useOgStore.setState({ currentModule: 'music' });
+    act(() => root.render(<Shell />));
+    expect(host.querySelector('button[aria-label="Show navigation"]')).not.toBeNull();
+
+    const modal = document.createElement('div');
+    modal.setAttribute('data-test-fullscreen', '');
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    await act(async () => {
+      document.body.append(modal);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(host.querySelector('button[aria-label="Show navigation"]')).toBeNull();
+
+    await act(async () => {
+      modal.remove();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(host.querySelector('button[aria-label="Show navigation"]')).not.toBeNull();
   });
 
   it('collapses the bottom nav into a floating restore button while fullscreen is open', async () => {

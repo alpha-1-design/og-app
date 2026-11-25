@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpDown, Bookmark, Check, Clapperboard, Play, Search } from 'lucide-react';
+import { ArrowUpDown, Bookmark, Check, Clapperboard, Info, Play, Search } from 'lucide-react';
 import { clsx } from 'clsx';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { ScrollRail } from '../../components/ScrollRail';
@@ -105,7 +105,9 @@ function MovieGrid({ items, onSelect, onPlay, onToggleWatchlist, onLongPress }: 
                   fired.current = false;
                   return;
                 }
-                onSelect(item);
+                // Tapping a film plays it, like a song; details have their own button.
+                if (onPlay) onPlay(item);
+                else onSelect(item);
               }}
               onPointerDown={(event) => {
                 if (event.pointerType === 'mouse') return;
@@ -120,7 +122,7 @@ function MovieGrid({ items, onSelect, onPlay, onToggleWatchlist, onLongPress }: 
                 event.preventDefault();
                 onLongPress(item);
               }}
-              aria-label={`View details for ${item.title}`}
+              aria-label={onPlay ? `${progress !== undefined ? 'Resume' : 'Play'} ${item.title}` : `View details for ${item.title}`}
               className="group relative block w-full overflow-hidden rounded-lg text-left [&_img]:transition-transform [&_img]:duration-500 [&_img]:ease-out hover:[&_img]:scale-[1.04] focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--accent-movies)]"
             >
               <MediaArtwork item={item} shape="poster" />
@@ -171,15 +173,16 @@ function MovieGrid({ items, onSelect, onPlay, onToggleWatchlist, onLongPress }: 
                   {statsLine(item) && <span className="block truncate font-mono text-[11px] text-[var(--muted)]">{statsLine(item)}</span>}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => onPlay?.(item)}
-                disabled={!onPlay}
-                aria-label={onPlay ? `${progress !== undefined ? 'Resume' : 'Play'} ${item.title}` : `Playback unavailable for ${item.title}`}
-                className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-[var(--accent-movies)] disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <Play aria-hidden="true" size={16} fill="currentColor" />
-              </button>
+              {onPlay && (
+                <button
+                  type="button"
+                  onClick={() => onSelect(item)}
+                  aria-label={`Details for ${item.title}`}
+                  className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]"
+                >
+                  <Info aria-hidden="true" size={16} />
+                </button>
+              )}
             </div>
           </li>
         );
@@ -220,7 +223,12 @@ export function MoviesModule({
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [actionItem, setActionItem] = useState<OgItem | null>(null);
   const [renameItem, setRenameItem] = useState<OgItem | null>(null);
-  useBackClose(() => setDeleteTarget(null), deleteTarget !== null);
+  const cancelDelete = () => {
+    const target = deleteTarget;
+    setDeleteTarget(null);
+    if (target) setSelected(target);
+  };
+  useBackClose(cancelDelete, deleteTarget !== null);
   const { organizations, create: createOrganization, remove: removeOrganization } = useMediaOrganizations(organizationStore);
   const organizationError = useStore(organizationStore, (state) => state.error);
   const movies = useMemo(() => visibleMovies(items), [items]);
@@ -460,7 +468,7 @@ export function MoviesModule({
             <Clapperboard aria-hidden="true" size={28} className="mx-auto mb-3 text-[var(--accent-movies)]" />
             <h2 className="font-semibold">Movies couldn’t be loaded</h2>
             <p className="mt-2 text-sm text-[var(--muted)]">{error}</p>
-            {onRetry && <button type="button" onClick={onRetry} className="mt-4 min-h-12 rounded-lg bg-[var(--accent-ink)] px-5 text-sm font-semibold text-[var(--bg)]">Try again</button>}
+            {onRetry && <button type="button" onClick={onRetry} className="mt-4 min-h-12 rounded-lg og-glass-btn px-5 text-sm font-semibold text-[var(--bg)]">Try again</button>}
           </div>
         ) : movies.length === 0 ? (
           <div className="mx-auto flex min-h-[56dvh] w-full max-w-md items-center">
@@ -588,9 +596,9 @@ export function MoviesModule({
           item={selected}
           kind="video"
           onClose={() => setSelected(null)}
-          onTrim={selected.sourcePath && canDeleteFromDevice(selected) ? () => setTrimItem(selected) : undefined}
-          onDelete={canDeleteFromDevice(selected) ? () => setDeleteTarget(selected) : undefined}
-          onRename={() => setRenameItem(selected)}
+          onTrim={selected.sourcePath && canDeleteFromDevice(selected) ? () => { setTrimItem(selected); setSelected(null); } : undefined}
+          onDelete={canDeleteFromDevice(selected) ? () => { setDeleteTarget(selected); setSelected(null); } : undefined}
+          onRename={() => { setRenameItem(selected); setSelected(null); }}
           onPlay={onPlay ? (item) => { setSelected(null); onPlay(item); } : undefined}
           organizations={organizations}
           organizationError={itemSaveError}
@@ -622,7 +630,7 @@ export function MoviesModule({
           title="Rename video"
           initialValue={renameItem.title}
           hint="Changes the name inside OG. The file on your device keeps its own name."
-          onCancel={() => setRenameItem(null)}
+          onCancel={() => { const target = renameItem; setRenameItem(null); if (target) setSelected(target); }}
           onSave={async (name) => {
             const next = {
               ...renameItem,
@@ -630,7 +638,7 @@ export function MoviesModule({
               metadata: { ...renameItem.metadata, originalName: renameItem.metadata.originalName ?? renameItem.title },
             };
             await useLibraryStore.getState().upsertItem(next);
-            setSelected((current) => (current?.id === next.id ? next : current));
+            setSelected(next);
             setRenameItem(null);
             setActionNotice('Renamed.');
           }}
@@ -639,7 +647,7 @@ export function MoviesModule({
       {trimItem && (
         <VideoTrimSheet
           item={trimItem}
-          onClose={() => setTrimItem(null)}
+          onClose={() => { const target = trimItem; setTrimItem(null); if (target) setSelected(target); }}
           onSaved={(trimmed) => {
             setTrimItem(null);
             setSelected(trimmed);
@@ -648,20 +656,20 @@ export function MoviesModule({
         />
       )}
       {deleteTarget && (
-        <div className="fixed inset-0 z-[60] bg-[var(--scrim)]" role="presentation" onClick={() => setDeleteTarget(null)}>
+        <div className="fixed inset-0 z-[60] bg-[var(--scrim)]" role="presentation" onClick={cancelDelete}>
           <section
             role="dialog"
             aria-modal="true"
             aria-labelledby="delete-video-title"
             onClick={(event) => event.stopPropagation()}
-            className="absolute inset-x-4 bottom-4 mx-auto max-w-lg rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xl"
+            className="absolute inset-x-4 bottom-[calc(var(--safe-area-bottom)+16px)] mx-auto max-w-lg rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xl"
           >
             <h2 id="delete-video-title" className="text-lg font-semibold">Delete this video?</h2>
             <p className="mt-2 text-sm text-[var(--muted)]">
               Delete this video from the device? Android will ask you to confirm.
             </p>
             <div className="mt-5 flex justify-end gap-2">
-              <button type="button" onClick={() => setDeleteTarget(null)} className="min-h-11 rounded-lg border border-[var(--border)] px-4 text-sm">
+              <button type="button" onClick={cancelDelete} className="min-h-11 rounded-lg border border-[var(--border)] px-4 text-sm">
                 Cancel
               </button>
               <button

@@ -122,8 +122,9 @@ export function MediaArtwork({ item, shape = 'square' }: MediaArtworkProps) {
           aria-hidden="true"
           loading="lazy"
           decoding="async"
+          draggable={false}
           onError={() => setFailed(true)}
-          className={`h-full w-full ${isBanner || (isTile && item.kind === 'document') ? 'object-contain' : 'object-cover'}`}
+          className={`pointer-events-none h-full w-full select-none ${isBanner || (isTile && item.kind === 'document') ? 'object-contain' : 'object-cover'}`}
         />
       ) : (
         <div

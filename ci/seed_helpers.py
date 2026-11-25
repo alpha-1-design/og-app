@@ -32,7 +32,7 @@ SEED_JS = """async () => {
   });
   const items = [
     mk('e2e-track-1','audio','Midnight Loop','midnight-loop.wav','audio/wav',{
-      day:1, metadata:{artist:'OG Studio', album:'Test Album', genres:['Ambient'], duration:32, year:2014, playCount:3, lastPlayedAt:now},
+      day:1, metadata:{artist:'OG Studio', album:'Test Album', genres:['Ambient'], duration:32, year:2014, playCount:3, lastPlayedAt:now, downloadedFrom:'Fixture library'},
     }),
     mk('e2e-track-2','audio','Green Hour','green-hour.wav','audio/wav',{
       day:2, metadata:{artist:'OG Studio', album:'Test Album', genres:['Ambient'], duration:24, year:2022},

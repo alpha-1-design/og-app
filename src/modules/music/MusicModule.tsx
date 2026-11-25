@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { ArrowUpDown, Disc3, Heart, Music2, Play, Search, Shuffle, X } from 'lucide-react';
+import { ArrowUpDown, Disc3, Heart, Info, Music2, Play, Search, Shuffle, X } from 'lucide-react';
 import { clsx } from 'clsx';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { ScrollRail } from '../../components/ScrollRail';
@@ -7,7 +7,7 @@ import { useStore, type StoreApi } from 'zustand';
 import type { OgItem } from '../../types/OgItem';
 import { MediaArtwork } from '../media/MediaArtwork';
 import { MediaItemDetail } from '../media/MediaItemDetail';
-import { formatMediaTime, mediaDuration, metadataList, metadataText } from '../media/metadata';
+import { formatMediaTime, mediaDuration, mediaProvenance, metadataList, metadataText } from '../media/metadata';
 import { SMART_PLAYLISTS, type SmartPlaylistId } from '../../services/smartPlaylists';
 import { matchesSearch } from '../../services/search/fields';
 import { trackQuality } from '../../services/trackQuality';
@@ -28,6 +28,14 @@ import { RenameDialog } from '../../components/ui/RenameDialog';
 import { Sheet } from '../../components/ui/Sheet';
 
 type MusicSort = 'recent' | 'title' | 'artist' | 'album' | 'duration';
+type DeleteMode = 'device-media' | 'device-file' | 'library';
+
+const MUSIC_ACTIVE_CHIP = 'border-[var(--accent-music)] bg-[var(--accent-music-soft)] text-[var(--text)]';
+
+function deletionModeFor(item: OgItem): DeleteMode {
+  if (getPlatform().kind !== 'capacitor' || !item.sourcePath) return 'library';
+  return item.sourcePath.startsWith('content://media/') ? 'device-media' : 'device-file';
+}
 
 export interface MusicModuleProps {
   items: OgItem[];
@@ -85,10 +93,16 @@ export function MusicModule({
   const [scanError, setScanError] = useState<string | null>(null);
   const [itemSaveError, setItemSaveError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<OgItem | null>(null);
+  const deleteMode = deleteTarget ? deletionModeFor(deleteTarget) : 'library';
   const [deleting, setDeleting] = useState(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [actionItem, setActionItem] = useState<OgItem | null>(null);
   const [renameItem, setRenameItem] = useState<OgItem | null>(null);
+  const cancelDelete = () => {
+    const target = deleteTarget;
+    setDeleteTarget(null);
+    if (target) setSelected(target);
+  };
   const longPressTimer = useRef<number | null>(null);
   const longPressFired = useRef(false);
   const scrollRef = useRef<HTMLElement | null>(null);
@@ -278,7 +292,7 @@ export function MusicModule({
                 <button
                   type="button"
                   onClick={() => onPlay(audio[0], audio)}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[var(--accent-ink)] px-3 text-xs font-semibold text-[var(--bg)]"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl og-glass-btn px-3 text-xs font-semibold text-[var(--bg)]"
                 >
                   <Play aria-hidden="true" size={14} fill="currentColor" /> Play
                 </button>
@@ -321,22 +335,18 @@ export function MusicModule({
           </div>
           <div className="chip-scroller -mx-1 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             <div role="group" aria-label="Music filters" className="flex w-max gap-2">
-              {voiceNotes.length > 0 && (
-                <button
-                  type="button"
-                  aria-pressed={voiceNoteView}
-                  title="WhatsApp and other chat voice notes are kept out of Songs"
-                  onClick={() => {
-                    setVoiceNoteView((active) => !active);
-                    setSmart('');
-                    setGenre('');
-                    setOrganizationId('');
-                  }}
-                  className={`min-h-11 shrink-0 rounded-full border px-3 text-sm ${voiceNoteView ? 'border-[var(--accent-music)] bg-[var(--accent-music-soft)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)]'}`}
-                >
-                  Voice notes {voiceNotes.length}
-                </button>
-              )}
+              <MediaOrganizationBar
+                embedded
+                organizations={organizations}
+                activeId={voiceNoteView ? 'voice-notes' : organizationId}
+                activeChipClass={MUSIC_ACTIVE_CHIP}
+                onSelect={(id) => {
+                  setVoiceNoteView(false);
+                  setOrganizationId(id);
+                }}
+                onCreate={createOrganization}
+                onRemove={deleteOrganization}
+              />
               <button
                 type="button"
                 aria-haspopup="dialog"
@@ -356,7 +366,7 @@ export function MusicModule({
                     setVoiceNoteView(false);
                     setSmart(smart === playlist.id ? '' : playlist.id);
                   }}
-                  className={`min-h-11 shrink-0 rounded-full border px-3 text-sm ${smart === playlist.id ? 'border-[var(--accent-music)] bg-[var(--accent-music-soft)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)]'}`}
+                  className={`min-h-11 shrink-0 rounded-full border px-3 text-sm ${smart === playlist.id ? MUSIC_ACTIVE_CHIP : 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)]'}`}
                 >
                   {playlist.label}
                 </button>
@@ -368,7 +378,7 @@ export function MusicModule({
                   setVoiceNoteView(false);
                   setGenre('');
                 }}
-                className={`min-h-11 shrink-0 rounded-full border px-3 text-sm ${genre === '' ? 'border-[var(--accent-music)] bg-[var(--accent-music-soft)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)]'}`}
+                className={`min-h-11 shrink-0 rounded-full border px-3 text-sm ${genre === '' ? MUSIC_ACTIVE_CHIP : 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)]'}`}
               >
                 All genres
               </button>
@@ -381,22 +391,27 @@ export function MusicModule({
                     setVoiceNoteView(false);
                     setGenre(genre === value ? '' : value);
                   }}
-                  className={`min-h-11 shrink-0 rounded-full border px-3 text-sm ${genre === value ? 'border-[var(--accent-music)] bg-[var(--accent-music-soft)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)]'}`}
+                  className={`min-h-11 shrink-0 rounded-full border px-3 text-sm ${genre === value ? MUSIC_ACTIVE_CHIP : 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)]'}`}
                 >
                   {value}
                 </button>
               ))}
-              <MediaOrganizationBar
-                embedded
-                organizations={organizations}
-                activeId={voiceNoteView ? 'voice-notes' : organizationId}
-                onSelect={(id) => {
-                  setVoiceNoteView(false);
-                  setOrganizationId(id);
-                }}
-                onCreate={createOrganization}
-                onRemove={deleteOrganization}
-              />
+              {voiceNotes.length > 0 && (
+                <button
+                  type="button"
+                  aria-pressed={voiceNoteView}
+                  title="WhatsApp and other chat voice notes are kept out of Songs"
+                  onClick={() => {
+                    setVoiceNoteView((active) => !active);
+                    setSmart('');
+                    setGenre('');
+                    setOrganizationId('');
+                  }}
+                  className={`min-h-11 shrink-0 rounded-full border px-3 text-sm ${voiceNoteView ? MUSIC_ACTIVE_CHIP : 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)]'}`}
+                >
+                  Voice notes {voiceNotes.length}
+                </button>
+              )}
             </div>
           </div>
           {organizationError && <p role="status" className="mt-2 text-xs text-[var(--danger)]">{organizationError}</p>}
@@ -419,7 +434,7 @@ export function MusicModule({
             <Music2 aria-hidden="true" size={28} className="mx-auto mb-3 text-[var(--accent-music)]" />
             <h2 className="font-semibold">Music couldn’t be loaded</h2>
             <p className="mt-2 text-sm text-[var(--muted)]">{error}</p>
-            {onRetry && <button type="button" onClick={onRetry} className="mt-4 min-h-12 rounded-lg bg-[var(--accent-ink)] px-5 text-sm font-semibold text-[var(--bg)]">Try again</button>}
+            {onRetry && <button type="button" onClick={onRetry} className="mt-4 min-h-12 rounded-lg og-glass-btn px-5 text-sm font-semibold text-[var(--bg)]">Try again</button>}
           </div>
         ) : audio.length === 0 ? (
           <div className="mx-auto flex min-h-[56dvh] w-full max-w-md items-center">
@@ -530,6 +545,7 @@ export function MusicModule({
                 <ul className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--surface)]">
                   {group.tracks.map((item, index) => {
                     const duration = mediaDuration(item);
+                    const provenance = mediaProvenance(item);
                     return (
                       <li key={item.id} className="flex min-h-16 items-center gap-3 px-3 py-2">
                         <span className="w-5 shrink-0 text-center font-mono text-xs tabular-nums text-[var(--muted)]">
@@ -546,7 +562,8 @@ export function MusicModule({
                               longPressFired.current = false;
                               return;
                             }
-                            selectItem(item);
+                            if (onPlay) onPlay(item, group.tracks);
+                            else selectItem(item);
                           }}
                           onPointerDown={(event) => {
                             // A swallowed mouse click must not leave the flag stuck.
@@ -564,7 +581,7 @@ export function MusicModule({
                             event.preventDefault();
                             setActionItem(item);
                           }}
-                          aria-label={`View details for ${item.title}`}
+                          aria-label={onPlay ? `Play ${item.title}` : `View details for ${item.title}`}
                           className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-left focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--accent-music)]"
                         >
                           <span className="h-11 w-11 shrink-0">
@@ -581,6 +598,9 @@ export function MusicModule({
                               {metadataText(item, 'artist', 'artists') ?? group.artist}
                               {metadataList(item, 'genres', 'genre')[0] ? ` · ${metadataList(item, 'genres', 'genre')[0]}` : ''}
                             </span>
+                            {provenance && (
+                              <span className="mt-0.5 block truncate text-[11px] text-[var(--muted-2)]">{provenance}</span>
+                            )}
                             {(() => {
                               const quality = trackQuality(item);
                               if (!quality.lossless && !quality.hiRes) return null;
@@ -596,12 +616,11 @@ export function MusicModule({
                         <span className="hidden shrink-0 font-mono text-xs tabular-nums text-[var(--muted)] sm:block">{duration === undefined ? '—' : formatMediaTime(duration)}</span>
                         <button
                           type="button"
-                          onClick={() => onPlay?.(item, group.tracks)}
-                          disabled={!onPlay}
-                          aria-label={onPlay ? `Play ${item.title}` : `Playback unavailable for ${item.title}`}
-                          className="flex min-h-12 min-w-12 items-center justify-center rounded-lg text-[var(--accent-music)] disabled:cursor-not-allowed disabled:opacity-50"
+                          onClick={() => selectItem(item)}
+                          aria-label={`Details for ${item.title}`}
+                          className="flex min-h-12 min-w-12 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]"
                         >
-                          <Play aria-hidden="true" size={17} fill="currentColor" />
+                          <Info aria-hidden="true" size={17} />
                         </button>
                         <TrackQueueActions item={item} onUpdateItem={onUpdateItem} />
                       </li>
@@ -682,12 +701,8 @@ export function MusicModule({
           organizations={organizations}
           organizationError={itemSaveError}
           onOrganizationChange={(item, id, assigned) => void assignOrganization(item, id, assigned)}
-          onDelete={
-            getPlatform().kind === 'capacitor' && selected.sourcePath?.startsWith('content://media/')
-              ? () => setDeleteTarget(selected)
-              : undefined
-          }
-          onRename={() => setRenameItem(selected)}
+          onDelete={() => { setDeleteTarget(selected); setSelected(null); }}
+          onRename={() => { setRenameItem(selected); setSelected(null); }}
         />
       )}
       {actionItem && (
@@ -697,11 +712,7 @@ export function MusicModule({
           onPlay={onPlay ? () => onPlay(actionItem, audio) : undefined}
           onDetails={() => selectItem(actionItem)}
           onRename={() => setRenameItem(actionItem)}
-          onDelete={
-            getPlatform().kind === 'capacitor' && actionItem.sourcePath?.startsWith('content://media/')
-              ? () => setDeleteTarget(actionItem)
-              : undefined
-          }
+          onDelete={() => setDeleteTarget(actionItem)}
         />
       )}
       {renameItem && (
@@ -709,7 +720,7 @@ export function MusicModule({
           title="Rename track"
           initialValue={renameItem.title}
           hint="Changes the name inside OG. The audio file on your device keeps its own name."
-          onCancel={() => setRenameItem(null)}
+          onCancel={() => { const target = renameItem; setRenameItem(null); if (target) setSelected(target); }}
           onSave={async (name) => {
             const next = {
               ...renameItem,
@@ -717,27 +728,33 @@ export function MusicModule({
               metadata: { ...renameItem.metadata, originalName: renameItem.metadata.originalName ?? renameItem.title },
             };
             await useLibraryStore.getState().upsertItem(next);
-            setSelected((current) => (current?.id === next.id ? next : current));
+            setSelected(next);
             setRenameItem(null);
             setActionNotice('Renamed.');
           }}
         />
       )}
       {deleteTarget && (
-        <div className="fixed inset-0 z-[60] bg-[var(--scrim)]" role="presentation" onClick={() => setDeleteTarget(null)}>
+        <div className="fixed inset-0 z-[60] bg-[var(--scrim)]" role="presentation" onClick={cancelDelete}>
           <section
             role="dialog"
             aria-modal="true"
             aria-labelledby="delete-track-title"
             onClick={(event) => event.stopPropagation()}
-            className="absolute inset-x-4 bottom-4 mx-auto max-w-lg rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xl"
+            className="absolute inset-x-4 bottom-[calc(var(--safe-area-bottom)+16px)] mx-auto max-w-lg rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xl"
           >
-            <h2 id="delete-track-title" className="text-lg font-semibold">Delete this track?</h2>
+            <h2 id="delete-track-title" className="text-lg font-semibold">
+              {deleteMode === 'library' ? 'Remove this track?' : 'Delete this track?'}
+            </h2>
             <p className="mt-2 text-sm text-[var(--muted)]">
-              Delete this track from the device? Android will ask you to confirm.
+              {deleteMode === 'device-media'
+                ? 'Delete this track from the device? Android will ask you to confirm.'
+                : deleteMode === 'device-file'
+                  ? 'Delete this file from the device and remove it from OG?'
+                  : 'Remove this track from OG? The original file stays where it is.'}
             </p>
             <div className="mt-5 flex justify-end gap-2">
-              <button type="button" onClick={() => setDeleteTarget(null)} className="min-h-11 rounded-lg border border-[var(--border)] px-4 text-sm">
+              <button type="button" onClick={cancelDelete} className="min-h-11 rounded-lg border border-[var(--border)] px-4 text-sm">
                 Cancel
               </button>
               <button
@@ -745,19 +762,27 @@ export function MusicModule({
                 disabled={deleting}
                 onClick={() => {
                   const target = deleteTarget;
-                  if (!target.sourcePath) return;
+                  if (!target) return;
+                  const mode = deletionModeFor(target);
                   setDeleting(true);
-                  void deviceScanner
-                    .requestMediaDelete({ uris: [target.sourcePath] })
-                    .then(async (result) => {
+                  void (async () => {
+                    if (mode === 'device-media' && target.sourcePath) {
+                      const result = await deviceScanner.requestMediaDelete({ uris: [target.sourcePath] });
                       if (!result.deleted) {
                         setActionNotice('Deletion canceled.');
                         return;
                       }
-                      await useLibraryStore.getState().removeItem(target.id);
-                      setSelected((current) => (current?.id === target.id ? null : current));
-                      setActionNotice('Track deleted.');
-                    })
+                    } else if (mode === 'device-file' && target.sourcePath) {
+                      const deleted = await deviceScanner.deleteFile(target.sourcePath);
+                      if (!deleted) {
+                        setActionNotice('The file could not be deleted.');
+                        return;
+                      }
+                    }
+                    await useLibraryStore.getState().removeItem(target.id);
+                    setSelected((current) => (current?.id === target.id ? null : current));
+                    setActionNotice(mode === 'library' ? 'Removed from OG.' : 'Track deleted.');
+                  })()
                     .catch((cause: unknown) =>
                       setActionNotice(cause instanceof Error ? cause.message : 'The track could not be deleted.'),
                     )
@@ -768,7 +793,9 @@ export function MusicModule({
                 }}
                 className="min-h-11 rounded-lg bg-[var(--danger)] px-4 text-sm font-semibold text-white disabled:opacity-60"
               >
-                {deleting ? 'Deleting…' : 'Continue'}
+                {deleting
+                  ? (deleteMode === 'library' ? 'Removing…' : 'Deleting…')
+                  : (deleteMode === 'library' ? 'Remove' : 'Delete')}
               </button>
             </div>
           </section>

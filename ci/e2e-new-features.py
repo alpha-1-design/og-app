@@ -9,6 +9,7 @@ from playwright.sync_api import sync_playwright
 from seed_helpers import ensure_test_assets, seed_test_library
 
 URL = os.environ.get("OG_E2E_URL", "http://127.0.0.1:4173/")
+EXTRA_ARGS = ["--allow-file-access-from-files"] if URL.startswith("file:") else []
 CHROME = "C:/Program Files/Google/Chrome/Application/chrome.exe"
 PASS = "correct horse battery staple"
 
@@ -35,7 +36,7 @@ def vnav(pg):
     return pg.locator("nav[aria-label='Primary navigation']").last
 
 with sync_playwright() as p:
-    browser = p.chromium.launch(headless=True, executable_path=CHROME, args=["--no-sandbox"])
+    browser = p.chromium.launch(headless=True, executable_path=CHROME, args=["--no-sandbox"] + EXTRA_ARGS)
     pg = browser.new_page(viewport={"width": 420, "height": 860})
     errors = []
     pg.on("pageerror", lambda err: errors.append(str(err)))
@@ -99,7 +100,7 @@ with sync_playwright() as p:
         check(duration > 30_000, f"audio metadata loaded (duration={duration:.0f}ms)")
         check(position > 300, f"web audio is actually advancing (position={position:.0f}ms)")
         pg.get_by_role("button", name="Collapse player").first.click()
-        pg.wait_for_timeout(200)
+        pg.wait_for_selector("[data-player-sheet]", state="detached", timeout=4000)
 
     print("\n== sticky notes ==")
     vnav(pg).get_by_role("button", name="Home", exact=True).first.click()

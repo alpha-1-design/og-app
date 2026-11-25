@@ -7,6 +7,13 @@
  *  - the fullscreen sketch's `svg[role="application"]` labelled "Whiteboard".
  * Regular `size="full"`/`"compact"` sheets are shorter (max-h-*) and don't match.
  */
+/** Marks modal sheets so shell chrome can step out of their way while they are open. */
+export const MODAL_SHEET_ATTRIBUTE = 'data-modal-sheet';
+
+export function hasModalSheet(root: ParentNode = document): boolean {
+  return root.querySelector(`[${MODAL_SHEET_ATTRIBUTE}="true"], [role="dialog"][aria-modal="true"]`) !== null;
+}
+
 export function hasFullscreenOverlay(root: ParentNode = document): boolean {
   const dialogs = Array.from(root.querySelectorAll('[role="dialog"]'));
   if (dialogs.some((dialog) => (dialog.getAttribute('class') ?? '').includes('h-[100dvh]'))) {

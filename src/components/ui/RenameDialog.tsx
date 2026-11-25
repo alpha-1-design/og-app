@@ -33,7 +33,7 @@ export function RenameDialog({ title, initialValue, hint, onCancel, onSave }: Re
         aria-modal="true"
         aria-labelledby="rename-title"
         onClick={(event) => event.stopPropagation()}
-        className="absolute inset-x-4 bottom-4 mx-auto max-w-lg rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 pb-[calc(var(--safe-area-bottom)+20px)] shadow-xl"
+        className="absolute inset-x-4 bottom-[calc(var(--safe-area-bottom)+16px)] mx-auto max-w-lg rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xl"
       >
         <h2 id="rename-title" className="flex items-center gap-2 text-lg font-semibold">
           <Pencil aria-hidden size={16} className="text-[var(--accent-ink)]" /> {title}
@@ -68,7 +68,7 @@ export function RenameDialog({ title, initialValue, hint, onCancel, onSave }: Re
             <button
               type="submit"
               disabled={!clean || clean === initialValue || busy}
-              className="min-h-11 rounded-lg bg-[var(--accent-ink)] px-4 text-sm font-semibold text-[var(--bg)] disabled:opacity-50"
+              className="min-h-11 rounded-lg og-glass-btn px-4 text-sm font-semibold text-[var(--bg)] disabled:opacity-50"
             >
               {busy ? 'Saving…' : 'Save name'}
             </button>

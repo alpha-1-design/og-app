@@ -2,7 +2,7 @@ import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { clsx } from 'clsx';
 
-type ArtVariant = 'music' | 'movies' | 'files' | 'notes' | 'search' | 'storage' | 'projects';
+type ArtVariant = 'music' | 'movies' | 'files' | 'notes' | 'search' | 'storage';
 
 interface EmptyStateProps {
   icon: LucideIcon;
@@ -46,7 +46,7 @@ function Art({ variant, icon: Icon, tone }: { variant: ArtVariant; icon: LucideI
     );
   }
 
-  if (variant === 'files' || variant === 'projects') {
+  if (variant === 'files') {
     return (
       <div aria-hidden="true" className="relative mb-5 h-28 w-36">
         <span className={clsx(tile, 'left-1 top-7 h-16 w-24 -rotate-6')} style={{ backgroundColor: soft, borderColor: 'transparent' }} />
@@ -158,7 +158,7 @@ export function EmptyState({
           type="button"
           onClick={action.onClick}
           disabled={action.disabled}
-          className="mt-5 min-h-11 rounded-xl bg-[var(--accent-ink)] px-5 text-sm font-semibold text-[var(--bg)] transition-transform active:scale-[0.98] disabled:opacity-60"
+          className="mt-5 min-h-11 rounded-xl og-glass-btn px-5 text-sm font-semibold text-[var(--bg)] transition-transform active:scale-[0.98] disabled:opacity-60"
         >
           {action.label}
         </button>
