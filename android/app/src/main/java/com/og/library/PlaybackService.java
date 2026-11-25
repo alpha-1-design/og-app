@@ -426,10 +426,6 @@ public class PlaybackService extends Service {
         }
     }
 
-    static void discardStagedQueue(String token) {
-        if (token != null) stagedQueues.remove(token);
-    }
-
     /**
      * Finds .srt/.vtt/.ass files sitting next to a downloaded video with the
      * same base name and hands them to ExoPlayer, so downloaded subtitles show
