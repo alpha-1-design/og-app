@@ -209,9 +209,18 @@ export function Shell() {
         paddingRight: 'var(--safe-area-right)',
       }}
     >
-      <header
+      {/* The bar is clipped by a collapsing slot. A negative margin alone left
+          the last few pixels of it parked inside the status-bar strip (phones
+          reserve 24–48px there), so the title sat under the clock while the
+          list scrolled underneath. Collapsing the slot removes the bar whole
+          and keeps the list below the safe area. */}
+      <div
         data-og-header={headerHidden ? 'hidden' : 'visible'}
-        className={`flex min-h-14 shrink-0 items-center justify-between gap-3 border-b border-border px-4 transition-[margin-top] duration-[260ms] motion-reduce:transition-none md:hidden ${headerHidden ? '-mt-14' : ''}`}
+        className={`shrink-0 overflow-hidden transition-[height] duration-[220ms] motion-reduce:transition-none md:hidden ${headerHidden ? 'h-0' : 'h-14'}`}
+        style={{ transitionTimingFunction: 'var(--ease-fast-effects)' }}
+      >
+        <header
+          className={`flex h-14 items-center justify-between gap-3 border-b border-border bg-bg px-4 transition-transform duration-[220ms] motion-reduce:transition-none ${headerHidden ? '-translate-y-full' : 'translate-y-0'}`}
         style={{ transitionTimingFunction: 'var(--ease-fast-effects)' }}
       >
         <div className="flex min-w-0 items-center gap-2.5">
@@ -243,6 +252,7 @@ export function Shell() {
           </button>
         </div>
       </header>
+      </div>
       <aside className="hidden w-60 shrink-0 flex-col border-r border-border bg-surface px-3 py-4 md:flex">
         <div className="flex h-12 items-center gap-2.5 px-3">
           <span className="grid size-8 place-items-center rounded-[10px] bg-[var(--accent)] text-[13px] font-bold tracking-[-0.06em] text-[#f4f1e8]">

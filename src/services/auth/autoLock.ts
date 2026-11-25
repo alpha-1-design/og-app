@@ -36,6 +36,40 @@ function tripActive(): boolean {
   return tripDeadline !== null && Date.now() < tripDeadline;
 }
 
+/**
+ * OG's own screens hide the WebView exactly like another app does. The native
+ * video player is a separate Android activity, so watching a film for longer
+ * than the background grace looked like leaving OG and returning — the library
+ * locked with a fingerprint prompt after a few seconds of video. A trusted
+ * absence marks an absence OG itself caused: no lock on the way back, and the
+ * idle timer stands down while it is open.
+ */
+let trustedAbsences = 0;
+/** Set when the own screen closes while the WebView has not reported visible yet. */
+let trustedReturnPending = false;
+
+/** Marks the start of an absence caused by one of OG's own screens; returns the ender. */
+export function beginTrustedAbsence(): () => void {
+  trustedAbsences += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    // The activity result can arrive before the WebView turns visible again.
+    // Releasing here would hand the return to the normal grace rules and lock
+    // the library, so the release waits for the first visible frame instead.
+    if (document.visibilityState === 'hidden') {
+      trustedReturnPending = true;
+      return;
+    }
+    trustedAbsences = Math.max(0, trustedAbsences - 1);
+  };
+}
+
+function ownScreenActive(): boolean {
+  return trustedAbsences > 0 || trustedReturnPending;
+}
+
 export function startAutoLock(intervalMs: number, isUnlocked: () => boolean, onLock: () => void): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   /** When the WebView first went hidden, or null while it is on screen. */
@@ -43,7 +77,7 @@ export function startAutoLock(intervalMs: number, isUnlocked: () => boolean, onL
 
   const schedule = () => {
     timer = setTimeout(() => {
-      if (tripActive()) {
+      if (tripActive() || ownScreenActive()) {
         reset();
         return;
       }
@@ -67,6 +101,18 @@ export function startAutoLock(intervalMs: number, isUnlocked: () => boolean, onL
     if (hiddenAt === null) return;
     const awayMs = Date.now() - hiddenAt;
     hiddenAt = null;
+    if (trustedReturnPending) {
+      trustedReturnPending = false;
+      trustedAbsences = Math.max(0, trustedAbsences - 1);
+      reset();
+      return;
+    }
+    // The absence was OG's own screen (a video still open, or a release that
+    // has not landed yet): coming back from it is not leaving the app.
+    if (ownScreenActive()) {
+      reset();
+      return;
+    }
     if (!isUnlocked()) return;
     if (tripActive()) {
       reset();

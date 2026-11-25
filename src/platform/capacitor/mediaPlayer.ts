@@ -1,5 +1,6 @@
 import { registerPlugin } from '@capacitor/core';
 import type { PluginListenerHandle } from '@capacitor/core';
+import { beginTrustedAbsence } from '../../services/auth/autoLock';
 
 export interface MediaPlaybackPosition {
   uri: string;
@@ -170,23 +171,32 @@ export const mediaPlayer = {
 
     const artist = options.artist?.trim();
     const mime = options.mime?.trim();
+    const mode = mime?.toLowerCase().startsWith('audio/') ? 'audio' : 'video';
     const staged = await stageQueue(
       options.queue?.length
         ? options.queue
         : [{ id: uri, uri, title: options.title?.trim() || 'Now playing', artist, mime }],
     );
-    return nativeMediaPlayer.open({
-      uri,
-      title: options.title?.trim() || 'Now playing',
-      mode: mime?.toLowerCase().startsWith('audio/') ? 'audio' : 'video',
-      startPositionMs: Math.max(0, options.startPositionMs ?? 0),
-      ...(artist ? { artist } : {}),
-      ...(mime ? { mime } : {}),
-      ...staged,
-      shuffle: options.shuffle ?? false,
-      repeat: options.repeat ?? 'off',
-      speed: options.speed ?? 1,
-    });
+    // Video opens a separate Android activity that covers the WebView. Without
+    // this the return from a film read as "back from another app" and locked
+    // the library with a fingerprint prompt (see beginTrustedAbsence).
+    const endTrustedAbsence = mode === 'video' ? beginTrustedAbsence() : null;
+    try {
+      return await nativeMediaPlayer.open({
+        uri,
+        title: options.title?.trim() || 'Now playing',
+        mode,
+        startPositionMs: Math.max(0, options.startPositionMs ?? 0),
+        ...(artist ? { artist } : {}),
+        ...(mime ? { mime } : {}),
+        ...staged,
+        shuffle: options.shuffle ?? false,
+        repeat: options.repeat ?? 'off',
+        speed: options.speed ?? 1,
+      });
+    } finally {
+      endTrustedAbsence?.();
+    }
   },
 
   toggle(): Promise<void> {
