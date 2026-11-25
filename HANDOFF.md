@@ -68,6 +68,17 @@ npx cap sync android
 - GitHub Actions CI green on `main` through commit `417e90f` (lint + test + build + Android compile).
 - Still unverified: on-device discovery, playback, delete-confirmation flows, and the Android alarm service behaviour (no SDK/emulator in this environment).
 
+## Tester round 4 (2026-11-25)
+
+- **Title bar no longer parks in the status bar.** The bar used to hide with `-mt-14`, which moved it up by its own height *inside* the safe-area padding: on phones reserving 24–48px there, the last strip of the bar stayed visible under the clock while the list scrolled beneath it (Files, Music and Movies all showed it). The mobile header now lives in a collapsing `overflow-hidden` slot (`h-14` → `h-0`, inner `-translate-y-full`, 220 ms) and is opaque, so it leaves the screen whole; the list keeps starting below the safe area instead of running into the status-bar strip.
+- **Native video playback no longer triggers the app lock.** The native video player is a separate Android activity (`NativeMediaPlayerActivity`), so the WebView counted the whole film as "hidden" and returning after more than the 15 s background grace called `logout()` — the fingerprint lock appeared as if OG had been left. `services/auth/autoLock.ts` now has `beginTrustedAbsence()`: an absence OG itself causes, which suppresses the return lock and the idle timer until it is released. `platform/capacitor/mediaPlayer.ts` opens one for video sessions only (audio stays in the React player and never covers the WebView) and releases it when the activity returns; a release that lands while the WebView is still hidden is deferred to the first visible frame, because the activity result can arrive first. Covered by `services/auth/__tests__/autoLockTrustedAbsence.test.ts` (2 tests). Device-unverified: the fix depends on the native activity result arriving as the plugin promises, which only CI can compile here.
+
+## Documentation pass (2026-11-25)
+
+- **README rebuilt** around the app itself: hero explainer clip, a screenshot gallery, what each module actually does, honest limits (Android-first, no F-Droid, device codec support, CI compiles Java only) and links to the docs in this repo.
+- **`docs/media/`** holds the generated explainer: `og-explainer.mp4`, `og-explainer.gif` (README), `og-explainer-poster.png`, the reproducible renderer `make-explainer.py`, the Inter variable font and a README explaining that the clip is a design animation, not a screen recording. Regenerating needs only Pillow + ffmpeg (~30 s).
+- **`docs/screenshots/`** holds five 430 × 932 @2× captures of the browser build with a seeded 27-item sample library (Home, Files, Music, Movies, Notes). They are real renders of the app, not mockups.
+
 ## Remaining work, in priority order
 
 1. Verify Android discovery, hidden-file visibility, duplicate hashing, and system-confirmed deletion on a device. Preserve the SAF/MediaStore limits documented above.
