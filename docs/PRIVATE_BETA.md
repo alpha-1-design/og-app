@@ -86,7 +86,7 @@ sha256sum -c og-v0.2.0-beta.1.apk.sha256
 The signing certificate fingerprint for this beta is:
 
 ```text
-SHA-256: PENDING_FIRST_SIGNED_BUILD
+SHA-256: 7A:10:8E:EA:0E:75:39:78:87:E4:C0:65:F1:D6:86:8C:F7:78:11:E7:5F:E7:8E:68:1E:74:31:46:99:46:84:9C
 ```
 
 If the fingerprint or checksum does not match, do not install the APK.
