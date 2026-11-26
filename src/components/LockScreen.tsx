@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Eye, EyeOff, Fingerprint, Lock } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
 import { GateBackdrop } from './onboarding/GateBackdrop';
+import { BrandMark } from './BrandMark';
 
 export function LockScreen() {
   const [password, setPassword] = useState('');
@@ -81,8 +82,8 @@ export function LockScreen() {
     <div className="relative isolate flex h-full flex-col justify-center bg-[var(--bg)] px-6 pb-[calc(var(--safe-area-bottom)+16px)] pt-[calc(var(--safe-area-top)+16px)] text-[var(--text)]">
       <GateBackdrop />
       <div className="mx-auto w-full max-w-xs motion-safe:animate-[og-rise-in_350ms_ease-out]">
-        <span className="og-glass-sheen mx-auto grid size-14 place-items-center rounded-[18px] bg-[var(--accent)] text-[18px] font-bold tracking-[-0.05em] text-[#f4f1e8]">
-          OG
+        <span className="og-glass-sheen mx-auto block size-14 overflow-hidden rounded-[18px]">
+          <BrandMark />
         </span>
         <h1 className="mt-5 text-center text-xl font-semibold tracking-[-0.02em]">
           {hasCredentials ? 'Your library is locked' : 'Create your passphrase'}

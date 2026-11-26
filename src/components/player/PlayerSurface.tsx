@@ -1073,7 +1073,7 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
                 type="button"
                 onClick={savePastedLyrics}
                 disabled={!lyricsDraft.trim()}
-                className="min-h-11 rounded-xl bg-[var(--accent)] px-4 text-sm font-semibold text-[var(--accent-ink)] disabled:opacity-45"
+                className="og-glass-btn min-h-11 rounded-xl px-4 text-sm font-semibold text-[var(--bg)] disabled:opacity-45"
               >
                 Save lyrics
               </button>

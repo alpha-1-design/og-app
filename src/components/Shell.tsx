@@ -16,6 +16,7 @@ import { ProfileDialog } from './profile/ProfileDialog';
 import { ShareSheet } from './share/ShareSheet';
 import { WelcomeBack } from './WelcomeBack';
 import { hasFullscreenOverlay, hasModalSheet } from '../services/fullscreenOverlay';
+import { BrandMark } from './BrandMark';
 
 const availableModules = MODULES.filter(({ id }) => ['home', 'notes', 'files', 'music', 'movies'].includes(id));
 
@@ -225,8 +226,8 @@ export function Shell() {
       >
         <div className="flex min-w-0 items-center gap-2.5">
           {currentModule === 'home' && (
-            <span className="grid size-7 place-items-center rounded-lg bg-[var(--accent)] text-[11px] font-bold tracking-[-0.05em] text-[#f4f1e8]">
-              OG
+            <span className="block size-7 overflow-hidden rounded-lg">
+              <BrandMark />
             </span>
           )}
           <h1 className="og-title-name truncate text-lg font-semibold tracking-[-0.01em]">{currentLabel}</h1>
@@ -255,8 +256,8 @@ export function Shell() {
       </div>
       <aside className="hidden w-60 shrink-0 flex-col border-r border-border bg-surface px-3 py-4 md:flex">
         <div className="flex h-12 items-center gap-2.5 px-3">
-          <span className="grid size-8 place-items-center rounded-[10px] bg-[var(--accent)] text-[13px] font-bold tracking-[-0.06em] text-[#f4f1e8]">
-            OG
+          <span className="block size-8 overflow-hidden rounded-[10px]">
+            <BrandMark />
           </span>
           <span className="text-sm font-semibold tracking-[0.14em] text-[var(--muted)]">LIBRARY</span>
         </div>

@@ -114,12 +114,14 @@
   --muted-2: #72746c;
   --border: rgba(232, 232, 218, 0.1);
   --border-2: rgba(232, 232, 218, 0.17);
-  --accent: #4f6a55;
-  --accent-ink: #bdcdb9;
-  --accent-soft: rgba(128, 153, 126, 0.08);
-  --accent-glow: rgba(128, 153, 126, 0.16);
+  /* Primary green comes from the v4 app icon (#1a9356), lightened for text
+     on dark glass and deepened for the solid marks behind cream lettering. */
+  --accent: #1d7a4a;
+  --accent-ink: #b7dcc4;
+  --accent-soft: rgba(34, 164, 99, 0.1);
+  --accent-glow: rgba(34, 164, 99, 0.18);
   --hover: rgba(232, 232, 218, 0.055);
-  --selected: rgba(128, 153, 126, 0.09);
+  --selected: rgba(34, 164, 99, 0.1);
   --shadow: 0 24px 70px -30px rgba(0, 0, 0, 0.9);
   --shadow-sm: 0 10px 26px -16px rgba(0, 0, 0, 0.8);
   --success: #4ade80;
@@ -135,8 +137,8 @@
   --glass-shadow: 0 24px 70px -30px rgba(0, 0, 0, 0.9);
   /* Glass buttons carry no blur: a lit top edge and a translucent fill read
      as glass over smooth colour, so they are free to use anywhere. */
-  --glass-cta: color-mix(in srgb, var(--accent-ink) 90%, transparent);
-  --glass-cta-glow: color-mix(in srgb, var(--accent-ink) 60%, transparent);
+  --glass-cta: color-mix(in srgb, #22a463 92%, transparent);
+  --glass-cta-glow: color-mix(in srgb, #22a463 55%, transparent);
   --glass-soft: rgba(255, 255, 255, 0.055);
   --glass-soft-border: rgba(255, 255, 255, 0.1);
   --glass-edge: rgba(255, 255, 255, 0.26);
@@ -161,12 +163,12 @@
   --muted-2: #878c82;
   --border: rgba(35, 42, 34, 0.11);
   --border-2: rgba(35, 42, 34, 0.18);
-  --accent: #49684f;
-  --accent-ink: #426447;
-  --accent-soft: rgba(82, 121, 90, 0.075);
-  --accent-glow: rgba(82, 121, 90, 0.14);
+  --accent: #127a46;
+  --accent-ink: #155f3a;
+  --accent-soft: rgba(18, 122, 70, 0.08);
+  --accent-glow: rgba(18, 122, 70, 0.14);
   --hover: rgba(35, 42, 34, 0.045);
-  --selected: rgba(82, 121, 90, 0.08);
+  --selected: rgba(18, 122, 70, 0.08);
   --shadow: 0 18px 50px -24px rgba(35, 42, 34, 0.24);
   --shadow-sm: 0 6px 18px -12px rgba(35, 42, 34, 0.24);
   --success: #16a34a;
@@ -183,6 +185,8 @@
   --glass-soft: rgba(255, 255, 255, 0.46);
   --glass-soft-border: rgba(35, 42, 34, 0.09);
   --glass-edge: rgba(255, 255, 255, 0.5);
+  --glass-cta: color-mix(in srgb, #127a46 94%, transparent);
+  --glass-cta-glow: color-mix(in srgb, #127a46 45%, transparent);
   --gate-a: color-mix(in srgb, #7fa08a 26%, transparent);
   --gate-b: color-mix(in srgb, #c9a877 20%, transparent);
   --gate-c: color-mix(in srgb, #5f8794 24%, transparent);
@@ -203,12 +207,12 @@
   --muted-2: #686c63;
   --border: rgba(232, 232, 218, 0.08);
   --border-2: rgba(232, 232, 218, 0.14);
-  --accent: #4f6a55;
-  --accent-ink: #bdcdb9;
-  --accent-soft: rgba(128, 153, 126, 0.08);
-  --accent-glow: rgba(128, 153, 126, 0.16);
+  --accent: #1f8a55;
+  --accent-ink: #b7dcc4;
+  --accent-soft: rgba(46, 179, 115, 0.1);
+  --accent-glow: rgba(46, 179, 115, 0.18);
   --hover: rgba(232, 232, 218, 0.06);
-  --selected: rgba(128, 153, 126, 0.09);
+  --selected: rgba(46, 179, 115, 0.1);
   --shadow: 0 24px 70px -30px rgba(0, 0, 0, 0.9);
   --shadow-sm: 0 10px 26px -16px rgba(0, 0, 0, 0.8);
   --success: #4ade80;
@@ -222,6 +226,8 @@
   --glass-bg-strong: rgba(5, 5, 7, 0.85);
   --glass-border: rgba(255, 255, 255, 0.1);
   --glass-shadow: 0 24px 70px -30px rgba(0, 0, 0, 0.9);
+  --glass-cta: color-mix(in srgb, #2eb373 92%, transparent);
+  --glass-cta-glow: color-mix(in srgb, #2eb373 55%, transparent);
   --glass-soft-border: rgba(255, 255, 255, 0.09);
   --gate-a: color-mix(in srgb, #7fa08a 52%, transparent);
   --gate-b: color-mix(in srgb, #c9a877 34%, transparent);

@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Alpha1 Studio website
+    url: https://alpha1studio.vercel.app/
+    about: See the other apps and projects from the team behind OG.
+  - name: OG documentation
+    url: https://github.com/alpha-1-design/og-app#readme
+    about: Build instructions, product scope and documentation index.
+  - name: Private security report
+    url: mailto:alphariansamuel@gmail.com?subject=OG%20security%20report
+    about: Report a vulnerability privately instead of opening a public issue.

@@ -25,14 +25,14 @@ export function Switch({ checked, onChange, label, disabled = false }: SwitchPro
       className={clsx(
         'relative h-8 w-[52px] flex-none rounded-full border transition-colors duration-200 before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[""] disabled:opacity-45',
         checked
-          ? 'border-[var(--accent-ink)] bg-[var(--accent-ink)]'
+          ? 'border-[var(--glass-cta)] bg-[var(--glass-cta)]'
           : 'border-[var(--border-2)] bg-[var(--surface-2)]',
       )}
     >
       <span
         className={clsx(
           'absolute left-0.5 top-0.5 grid size-[26px] place-items-center rounded-full bg-white shadow-sm transition-transform duration-[240ms] [transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)]',
-          checked ? 'translate-x-[22px] text-[var(--accent-ink)]' : 'translate-x-0 text-[var(--muted-2)]',
+          checked ? 'translate-x-[22px] text-[var(--bg)]' : 'translate-x-0 text-[var(--muted-2)]',
         )}
       >
         {checked ? (

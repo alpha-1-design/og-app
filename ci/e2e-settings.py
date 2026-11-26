@@ -104,6 +104,24 @@ with sync_playwright() as p:
     check("public release feed" in pg.locator("body").inner_text(),
           "the privacy note explains the only network path")
 
+    print("\n== other products ==")
+    check(pg.get_by_role("heading", name="Try our other products").count() > 0,
+          "Settings has an other-products section")
+    website = pg.get_by_role("link", name="Visit website")
+    check(website.count() > 0 and "alpha1studio.vercel.app" in (website.first.get_attribute("href") or ""),
+          "the section links to the Alpha1 Studio website")
+    for name, domain in [
+        ("Open BLACKBOX in a browser", "alpha-1-design/BLACKBOX"),
+        ("Open GIA in a browser", "gia-app"),
+        ("Open GIA Cowork in a browser", "gia-cowork"),
+    ]:
+        link = pg.get_by_role("link", name=name)
+        check(link.count() > 0 and domain in (link.first.get_attribute("href") or ""),
+              f"{name.replace('Open ', '').replace(' in a browser', '')} link is present")
+    all_projects = pg.get_by_role("link", name="See all projects")
+    check(all_projects.count() > 0 and (all_projects.first.get_attribute("href") or "").rstrip("/").endswith("alpha-1-design"),
+          "the section links to all public projects")
+
     print("\n== files detail ==")
     vnav(pg).get_by_role("button", name="Files", exact=True).first.click(); pg.wait_for_timeout(400)
     check(pg.locator("input[aria-label='Filter files by title']").count() > 0, "files title filter present")

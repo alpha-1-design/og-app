@@ -105,3 +105,7 @@ P0 shipped and verified (165/165 tests): screenshot/recording block toggle (`Pri
 - Media architecture: `src/platform/capacitor/mediaPlayer.ts`, `android/app/src/main/java/com/og/library/NativeMediaPlayerActivity.java`.
 - Discovery: `src/platform/capacitor/deviceScanner.ts`, `android/app/src/main/java/com/og/library/DeviceScannerPlugin.java`, `src/services/discovery/duplicates.ts`, `src/services/discovery/hidden.ts`.
 - Shared library: `src/store/useLibraryStore.ts`, `src/services/libraryStorage.ts`.
+
+## Documentation and Settings polish (2026-11-26)
+
+Added `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `docs/TESTING.md`, GitHub issue forms (bug, feature, documentation), issue contact links and a pull-request template. README now links them and names Alpha1 Studio's other public products. Settings gained "Try our other products" (`src/components/settings/OtherProductsSection.tsx`) with the company website, BLACKBOX, GIA, GIA Cowork and an all-projects link. `e2e-settings.py` covers the section. Verified: lint, tsc, 476 unit tests, build, settings 24/24, polish 95/95, full 30/30, and a 360px visual pass with no sideways overflow. Not committed or pushed.

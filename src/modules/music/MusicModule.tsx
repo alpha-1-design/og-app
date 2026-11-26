@@ -508,7 +508,7 @@ export function MusicModule({
                         <button
                           type="button"
                           onClick={() => onPlay(groups[0].tracks[0], groups[0].tracks)}
-                          className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-[var(--accent-music)] px-3 text-sm font-semibold text-white sm:px-4"
+                          className="og-glass-btn inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold text-[var(--bg)] sm:px-4"
                         >
                           <Play aria-hidden="true" size={14} fill="currentColor" /> Play album
                         </button>

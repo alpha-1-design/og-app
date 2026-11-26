@@ -1,0 +1,97 @@
+name: Bug report
+description: Something in OG is broken, crashes, or behaves unexpectedly.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this.
+
+        **Privacy first:** please do not paste library titles, file paths, notes,
+        contacts or raw crash archives into a public issue. Redact anything
+        personal. For private details, use **Settings → About → Report an issue**
+        in the app, then follow [`SECURITY.md`](https://github.com/alpha-1-design/og-app/blob/main/SECURITY.md).
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the problem in one or two sentences.
+      placeholder: The player closes when I pause a track from the lock screen.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Numbered steps, starting from a cold launch if possible.
+      placeholder: |
+        1. Open Music
+        2. Play a local WAV
+        3. Lock the phone and tap pause
+        4. Unlock — the expanded player is gone
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: dropdown
+    id: build
+    attributes:
+      label: Build channel
+      options:
+        - Direct install APK (GitHub artifact)
+        - Store build
+        - Web preview
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: OG version
+      description: Settings → About.
+      placeholder: "0.2.0"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Phone and Android version
+      placeholder: "Tecno Spark 30C, Android 14"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Home
+        - Notes
+        - Files / Photos
+        - Music
+        - Movies
+        - Reader
+        - Settings / Privacy
+        - Lock / Vault
+        - Native playback
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: What did you already try?
+      description: Restart, re-scan, re-install, different file, etc.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I removed personal titles, paths and people from the description.
+          required: true
+        - label: I checked that this is not already reported.
+          required: false

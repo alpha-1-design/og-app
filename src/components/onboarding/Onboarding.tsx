@@ -4,6 +4,7 @@ import { useAuthStore } from '../../store/useAuthStore';
 import { MIN_PASSPHRASE_LENGTH } from '../../services/auth/policy';
 import { changeView } from '../../services/viewTransition';
 import { GateBackdrop } from './GateBackdrop';
+import { BrandMark } from '../BrandMark';
 
 type Step = 'welcome' | 'passphrase' | 'biometrics';
 
@@ -72,8 +73,8 @@ export function Onboarding() {
       <GateBackdrop />
       <div className="mx-auto flex w-full max-w-md flex-1 flex-col">
         <div className="flex items-center gap-3">
-          <span className="og-glass-sheen grid size-11 place-items-center rounded-[13px] bg-[var(--accent)] text-[15px] font-bold tracking-[-0.05em] text-[#f4f1e8]">
-            OG
+          <span className="og-glass-sheen block size-11 overflow-hidden rounded-[13px]">
+            <BrandMark />
           </span>
           <span className="text-xs font-semibold uppercase tracking-[0.22em] text-[var(--muted)]">Private library</span>
         </div>

@@ -10,3 +10,5 @@ android/local.properties
 android/app/src/main/assets/public/
 android/app/src/main/assets/capacitor.config.json
 android/app/src/main/assets/capacitor.plugins.json
+# Leftover from the first icon-generator run; real launcher icons live in android/app/src/main/res.
+docs/android/

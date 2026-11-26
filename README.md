@@ -8,7 +8,7 @@ photos, music and films stay on the phone: no account, no cloud, no telemetry.
 
 ![OG explainer motion graphic](docs/media/og-explainer.gif)
 
-*A short motion graphic (not a screen recording) — [watch the MP4](docs/media/og-explainer.mp4),
+*A short motion graphic built from real app screens — [watch the MP4](docs/media/og-explainer.mp4),
 see the [poster](docs/media/og-explainer-poster.png), or rebuild it with
 `docs/media/make-explainer.py`.*
 
@@ -16,8 +16,8 @@ Current version: `0.2.0`. Settings → About shows the build channel and version
 
 ## Screenshots
 
-Captured from the 430 × 932 browser build with a sample library; the Android
-build renders the same surfaces.
+Captured from the real 360 × 800 phone build with a sample library; the
+Android build renders the same surfaces.
 
 | | | |
 | --- | --- | --- |
@@ -78,16 +78,34 @@ by Capacitor 8; native Android pieces are plain Java plugins in
 - Device behaviour (scanning, MediaStore deletion, alarms, biometrics) is
   verified by hand on a phone; CI only compiles the Java.
 
+## Contributing and support
+
+Bugs and ideas belong in the [issue tracker](https://github.com/alpha-1-design/og-app/issues) —
+the bug, feature and documentation forms ask for the details that actually help.
+Start with [`CONTRIBUTING.md`](CONTRIBUTING.md) before opening a pull request.
+For crashes, prefer **Settings → About → Report an issue** in the app; diagnostics
+stay on the device until you choose to send them. Security problems should go to
+[`SECURITY.md`](SECURITY.md), not a public issue.
+
+OG is built by [Alpha1 Studio](https://alpha1studio.vercel.app/). Other projects
+include [BLACKBOX](https://github.com/alpha-1-design/BLACKBOX) (offline security
+hub), [GIA](https://alpha-1-design.github.io/gia-app/) (on-device AI workspace)
+and [GIA Cowork](https://gia-cowork.vercel.app) (desktop counterpart).
+
 ## Documentation
 
 | File | What it covers |
 | --- | --- |
 | [`AGENTS.md`](AGENTS.md) | Working agreement, commands, and the product decisions that must not be reverted |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Setup, pull-request checklist, reporting bugs and feature ideas |
+| [`docs/TESTING.md`](docs/TESTING.md) | Unit, E2E and device checks; how to read CI results |
 | [`HANDOFF.md`](HANDOFF.md) | Dated status log: what was built, what is verified, tester rounds |
 | [`docs/DOCUMENTS-ROADMAP.md`](docs/DOCUMENTS-ROADMAP.md) | Reader, citations, whiteboard, integrity inspector |
 | [`docs/POWER-ROADMAP.md`](docs/POWER-ROADMAP.md) | Music/Movies power features and waves |
 | [`docs/PRIVACY-ROADMAP.md`](docs/PRIVACY-ROADMAP.md) | Privacy lockdown backlog |
 | [`docs/media/README.md`](docs/media/README.md) | Explainer video source and how to regenerate it |
+| [`SECURITY.md`](SECURITY.md) | Supported versions and private vulnerability reports |
+| [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) | How we work together in issues and reviews |
 
 Legal text (Terms and Privacy) ships inside the app at Settings → About → Legal,
 readable offline with no browser.

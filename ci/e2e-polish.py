@@ -130,15 +130,15 @@ with sync_playwright() as p:
         pg.mouse.move(scroller_box["x"], scroller_box["y"])
         pg.mouse.wheel(0, -1200)
         pg.wait_for_timeout(400)
-        check(pg.locator("header[data-og-header]").get_attribute("data-og-header") == "visible",
+        check(pg.locator("[data-og-header]").get_attribute("data-og-header") == "visible",
               "title bar is visible at the top")
         pg.mouse.wheel(0, 320)
         pg.wait_for_timeout(400)
-        check(pg.locator("header[data-og-header]").get_attribute("data-og-header") == "hidden",
+        check(pg.locator("[data-og-header]").get_attribute("data-og-header") == "hidden",
               "title bar moves away when scrolling down")
         pg.mouse.wheel(0, -320)
         pg.wait_for_timeout(400)
-        check(pg.locator("header[data-og-header]").get_attribute("data-og-header") == "visible",
+        check(pg.locator("[data-og-header]").get_attribute("data-og-header") == "visible",
               "title bar comes back at the top")
 
     print("\n== navigation: five focused tabs ==")

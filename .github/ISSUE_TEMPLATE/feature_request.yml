@@ -1,0 +1,54 @@
+name: Feature request
+description: Suggest a change that makes OG more useful or calmer.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please read [`AGENTS.md`](https://github.com/alpha-1-design/og-app/blob/main/AGENTS.md)
+        first — some behaviours that look odd are deliberate product decisions.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: Describe the situation, not just the feature you have in mind.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like OG to do?
+      placeholder: Let me pin a filter combination so Files opens exactly where I left it.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Home
+        - Notes
+        - Files / Photos
+        - Music
+        - Movies
+        - Reader
+        - Settings / Privacy
+        - Lock / Vault
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+      description: What do you do today, and why is it not enough?
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Local-first checklist
+      options:
+        - label: This does not require an account, cloud upload or telemetry.
+          required: false
+        - label: I understand new Android permissions need a clear, honest explanation in the app.
+          required: false
