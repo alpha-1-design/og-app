@@ -62,7 +62,7 @@ npx cap sync android    # after changing native plugins
 Android: open `android/` in Android Studio, or use the CI workflow
 (`.github/workflows/build-apk.yml`), which assembles a debug APK on every push
 and uploads it as a build artifact. A tagged `v*` build also produces a
-**release-signed APK** and a draft release in the private repository; see
+**release-signed APK** and a private prerelease in the repository; see
 [`docs/PRIVATE_BETA.md`](docs/PRIVATE_BETA.md) for the invite-only beta flow.
 
 Stack: React 19 + TypeScript (strict) + Vite 8 + Tailwind v4 + Zustand, wrapped

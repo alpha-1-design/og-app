@@ -5,13 +5,13 @@ Google Play or F-Droid, and the APK must not be reposted.
 
 ## Where the beta lives
 
-The signed APK is attached to a **draft release** in the private
+The signed APK is attached to a **published prerelease** in the private
 [`alpha-1-design/og-app`](https://github.com/alpha-1-design/og-app) repository.
-Only invited GitHub collaborators can open the release or download the asset.
+Only people invited to the repository can open the release or download the asset.
 
 1. Accept the GitHub invite for `alpha-1-design/og-app`.
 2. Open [Releases](https://github.com/alpha-1-design/og-app/releases).
-3. Open the draft for `v0.2.0-beta.1`.
+3. Open `v0.2.0-beta.1`.
 4. Download `og-v0.2.0-beta.1.apk` and, optionally, the `.sha256` file beside it.
 
 If you cannot see the release, you have not been invited yet — ask Alpha1 Studio
@@ -94,7 +94,8 @@ If the fingerprint or checksum does not match, do not install the APK.
 ## For maintainers
 
 - The repository stays private until public release is approved.
-- Publish the draft only for invited testers; keep it as a draft otherwise.
+- Keep the repository private and invite only the testers who should see the release.
+- Do not republish the APK asset in a public repository or on the website.
 - Remove a tester's repo access to revoke their download access.
 - The release keystore lives in GitHub repository secrets, never in Git.
 - If a keystore or secret leaks, rotate the signing key before any public
