@@ -9,6 +9,11 @@ The signed APK is attached to a **published prerelease** in the private
 [`alpha-1-design/og-app`](https://github.com/alpha-1-design/og-app) repository.
 Only people invited to the repository can open the release or download the asset.
 
+For broad distribution, use the **public beta mirror** at
+[`alpha-1-design/og-beta`](https://github.com/alpha-1-design/og-beta/releases/latest).
+It contains only the signed APK, checksum, signing fingerprint and public
+instructions. Never put source code, private issues or internal docs there.
+
 1. Accept the GitHub invite for `alpha-1-design/og-app`.
 2. Open [Releases](https://github.com/alpha-1-design/og-app/releases).
 3. Open `v0.2.0-beta.1`.
@@ -94,8 +99,8 @@ If the fingerprint or checksum does not match, do not install the APK.
 ## For maintainers
 
 - The repository stays private until public release is approved.
-- Keep the repository private and invite only the testers who should see the release.
-- Do not republish the APK asset in a public repository or on the website.
+- Keep `og-app` private and invite only the collaborators who should see internal releases.
+- The public mirror `alpha-1-design/og-beta` is the only approved public surface. Keep it downloads/docs only; source code stays in `og-app`.
 - Remove a tester's repo access to revoke their download access.
 - The release keystore lives in GitHub repository secrets, never in Git.
 - If a keystore or secret leaks, rotate the signing key before any public

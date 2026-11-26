@@ -14,6 +14,8 @@ see the [poster](docs/media/og-explainer-poster.png), or rebuild it with
 
 Current version: `0.2.0`. Settings → About shows the build channel and version.
 
+Public beta: [download the signed APK](https://github.com/alpha-1-design/og-beta/releases/latest). The OG source code remains private during the beta.
+
 ## Screenshots
 
 Captured from the real 360 × 800 phone build with a sample library; the

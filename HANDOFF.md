@@ -119,3 +119,7 @@ Chosen route: **private beta first**. The repository is already private, so the 
 - Android `versionCode` is now `3` (`versionName` stays `0.2.0`; the beta tag is `v0.2.0-beta.1`). The debug APK and the beta use different signatures, so testers must uninstall the debug build first; this loses local data and must be called out clearly.
 - `docs/PRIVATE_BETA.md` documents access, install, permission rationale, feedback, privacy limits, checksum verification and signer fingerprint.
 - A one-time `bootstrap-signing.yml` workflow generates a dedicated 2048-bit RSA release key; its material is transferred into repository secrets and the temporary workflow/artifact are removed afterwards. Never commit the keystore.
+
+## Public beta mirror (2026-11-26)
+
+The user decided to make the **APK download public** while keeping the source private. Created public repo `alpha-1-design/og-beta` with only the signed APK, `.sha256`, signing fingerprint, brand icon, public README and release notes. Published prerelease `v0.2.0-beta.1` there: https://github.com/alpha-1-design/og-beta/releases/tag/v0.2.0-beta.1. Verified the release page and APK asset return HTTP 200 without authentication, and `alpha-1-design/og-app` is still PRIVATE. `docs/PRIVATE_BETA.md` and README now point to the public mirror as the only approved public surface.
