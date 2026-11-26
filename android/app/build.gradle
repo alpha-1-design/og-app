@@ -1,13 +1,31 @@
 apply plugin: 'com.android.application'
 
+def ogReleaseKeystore = System.getenv("OG_RELEASE_KEYSTORE")
+def ogReleaseStorePassword = System.getenv("OG_RELEASE_STORE_PASSWORD")
+def ogReleaseKeyAlias = System.getenv("OG_RELEASE_KEY_ALIAS")
+def ogReleaseKeyPassword = System.getenv("OG_RELEASE_KEY_PASSWORD")
+def hasOgReleaseSigning = ogReleaseKeystore && ogReleaseStorePassword && ogReleaseKeyAlias && ogReleaseKeyPassword
+
 android {
     namespace = "com.og.library"
     compileSdk = rootProject.ext.compileSdkVersion
+
+    signingConfigs {
+        release {
+            if (hasOgReleaseSigning) {
+                storeFile file(ogReleaseKeystore)
+                storePassword ogReleaseStorePassword
+                keyAlias ogReleaseKeyAlias
+                keyPassword ogReleaseKeyPassword
+            }
+        }
+    }
+
     defaultConfig {
         applicationId "com.og.library"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 2
+        versionCode 3
         versionName "0.2.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
@@ -18,6 +36,9 @@ android {
     }
     buildTypes {
         release {
+            if (hasOgReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

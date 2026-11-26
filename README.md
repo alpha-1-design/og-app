@@ -61,7 +61,9 @@ npx cap sync android    # after changing native plugins
 
 Android: open `android/` in Android Studio, or use the CI workflow
 (`.github/workflows/build-apk.yml`), which assembles a debug APK on every push
-and uploads it as a build artifact.
+and uploads it as a build artifact. A tagged `v*` build also produces a
+**release-signed APK** and a draft release in the private repository; see
+[`docs/PRIVATE_BETA.md`](docs/PRIVATE_BETA.md) for the invite-only beta flow.
 
 Stack: React 19 + TypeScript (strict) + Vite 8 + Tailwind v4 + Zustand, wrapped
 by Capacitor 8; native Android pieces are plain Java plugins in
@@ -98,6 +100,7 @@ and [GIA Cowork](https://gia-cowork.vercel.app) (desktop counterpart).
 | --- | --- |
 | [`AGENTS.md`](AGENTS.md) | Working agreement, commands, and the product decisions that must not be reverted |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Setup, pull-request checklist, reporting bugs and feature ideas |
+| [`docs/PRIVATE_BETA.md`](docs/PRIVATE_BETA.md) | Invite-only signed beta: access, install, verification and feedback |
 | [`docs/TESTING.md`](docs/TESTING.md) | Unit, E2E and device checks; how to read CI results |
 | [`HANDOFF.md`](HANDOFF.md) | Dated status log: what was built, what is verified, tester rounds |
 | [`docs/DOCUMENTS-ROADMAP.md`](docs/DOCUMENTS-ROADMAP.md) | Reader, citations, whiteboard, integrity inspector |

@@ -108,4 +108,14 @@ P0 shipped and verified (165/165 tests): screenshot/recording block toggle (`Pri
 
 ## Documentation and Settings polish (2026-11-26)
 
-Added `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `docs/TESTING.md`, GitHub issue forms (bug, feature, documentation), issue contact links and a pull-request template. README now links them and names Alpha1 Studio's other public products. Settings gained "Try our other products" (`src/components/settings/OtherProductsSection.tsx`) with the company website, BLACKBOX, GIA, GIA Cowork and an all-projects link. `e2e-settings.py` covers the section. Verified: lint, tsc, 476 unit tests, build, settings 24/24, polish 95/95, full 30/30, and a 360px visual pass with no sideways overflow. Not committed or pushed.
+Added `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `docs/TESTING.md`, GitHub issue forms (bug, feature, documentation), issue contact links and a pull-request template. README now links them and names Alpha1 Studio's other public products. Settings gained "Try our other products" (`src/components/settings/OtherProductsSection.tsx`) with the company website, BLACKBOX, GIA, GIA Cowork and an all-projects link. `e2e-settings.py` covers the section. Verified: lint, tsc, 476 unit tests, build, settings 24/24, polish 95/95, full 30/30, and a 360px visual pass with no sideways overflow. Committed as `e24f2b4`.
+
+## Private beta distribution (2026-11-26)
+
+Chosen route: **private beta first**. The repository is already private, so the beta will live as a draft GitHub release with an invite-only release-signed APK. The public website repo (`alpha-1-design/alpha1studio`) is deliberately not used for hosting because it is public.
+
+- `android/app/build.gradle` now reads release signing from `OG_RELEASE_KEYSTORE`, `OG_RELEASE_STORE_PASSWORD`, `OG_RELEASE_KEY_ALIAS` and `OG_RELEASE_KEY_PASSWORD`; without them, release remains unsigned and local dev is unchanged.
+- `.github/workflows/build-apk.yml` decodes the keystore from GitHub secrets, builds `assembleRelease` when signing is configured, uploads `og-release-*`, and requires signing for any `v*` tag. Tagged builds create a **draft, prerelease** with the signed APK plus a `.sha256` checksum. Debug artifacts remain for day-to-day CI.
+- Android `versionCode` is now `3` (`versionName` stays `0.2.0`; the beta tag is `v0.2.0-beta.1`). The debug APK and the beta use different signatures, so testers must uninstall the debug build first; this loses local data and must be called out clearly.
+- `docs/PRIVATE_BETA.md` documents access, install, permission rationale, feedback, privacy limits, checksum verification and signer fingerprint.
+- A one-time `bootstrap-signing.yml` workflow generates a dedicated 2048-bit RSA release key; its material is transferred into repository secrets and the temporary workflow/artifact are removed afterwards. Never commit the keystore.
