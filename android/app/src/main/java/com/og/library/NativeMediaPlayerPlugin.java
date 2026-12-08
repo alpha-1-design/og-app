@@ -189,6 +189,14 @@ public class NativeMediaPlayerPlugin extends Plugin implements MediaPlaybackEven
         dispatch(call, "setSpeed", Math.min(4.0, Math.max(0.25, speed)));
     }
 
+    /** Sleep timer: fade the last 15 s and pause; 0 cancels. */
+    @PluginMethod
+    public void setSleepFade(PluginCall call) {
+        Double ms = call.getDouble("delayMs", 0.0);
+        PlaybackService.setSleepFade(ms == null ? 0L : Math.max(0L, Math.round(ms)));
+        call.resolve();
+    }
+
     /** Applies the five-band curve the Settings/player equalizer sends. */
     @PluginMethod
     public void setEqualizer(PluginCall call) {

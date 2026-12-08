@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { clsx } from 'clsx';
-import { Heart, ImagePlus, ListEnd, ListStart, MoreVertical } from 'lucide-react';
+import { Heart, ImagePlus, ListEnd, ListMinus, ListPlus, ListStart, MoreVertical } from 'lucide-react';
 import type { OgItem } from '../../types/OgItem';
 import { entryFrom, usePlayerStore } from '../../store/usePlayerStore';
 import { generateCoverDataUrl, hasStoredArtwork } from '../../services/coverArt';
@@ -8,13 +8,16 @@ import { generateCoverDataUrl, hasStoredArtwork } from '../../services/coverArt'
 interface TrackQueueActionsProps {
   item: OgItem;
   onUpdateItem?: (item: OgItem) => Promise<void>;
+  onAddToPlaylist?: () => void;
+  /** Provided while a playlist is open, so the track can be taken out of it. */
+  onRemoveFromPlaylist?: () => void;
 }
 
 /**
  * Per-track menu: queue controls backed by the real player queue, plus a
  * persisted "liked" flag stored on the item itself so it survives rescans.
  */
-export function TrackQueueActions({ item, onUpdateItem }: TrackQueueActionsProps) {
+export function TrackQueueActions({ item, onUpdateItem, onAddToPlaylist, onRemoveFromPlaylist }: TrackQueueActionsProps) {
   const [open, setOpen] = useState(false);
   const [openAbove, setOpenAbove] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -109,6 +112,32 @@ export function TrackQueueActions({ item, onUpdateItem }: TrackQueueActionsProps
             >
               <ListEnd size={14} /> Add to queue
             </button>
+            {onAddToPlaylist && (
+              <button
+                type="button"
+                role="menuitem"
+                className="menu-item"
+                onClick={() => {
+                  close();
+                  onAddToPlaylist();
+                }}
+              >
+                <ListPlus size={14} /> Add to playlist
+              </button>
+            )}
+            {onRemoveFromPlaylist && (
+              <button
+                type="button"
+                role="menuitem"
+                className="menu-item"
+                onClick={() => {
+                  close();
+                  onRemoveFromPlaylist();
+                }}
+              >
+                <ListMinus size={14} /> Remove from playlist
+              </button>
+            )}
             {onUpdateItem && !hasStoredArtwork(item) && (
               <button type="button" role="menuitem" className="menu-item" onClick={() => void createCover()}>
                 <ImagePlus size={14} /> Create cover art

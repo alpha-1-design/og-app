@@ -122,6 +122,8 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
   const setRepeat = usePlayerStore((state) => state.setRepeat);
   const toggleShuffle = usePlayerStore((state) => state.toggleShuffle);
   const setSleep = usePlayerStore((state) => state.setSleep);
+  const setSleepUntil = usePlayerStore((state) => state.setSleepUntil);
+  const armSleepFade = usePlayerStore((state) => state.armSleepFade);
   const setExpanded = usePlayerStore((state) => state.setExpanded);
   const currentItem = useLibraryStore((state) =>
     state.items.find((item) => item.id === current?.id),
@@ -162,6 +164,8 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
   const [tick, forceTick] = useState(0);
   const [lyrics, setLyrics] = useState<LyricLine[] | null>(null);
   const [lyricsSynced, setLyricsSynced] = useState(false);
+  // A per-track nudge for sheets whose timing is slightly off.
+  const [lyricOffsetMs, setLyricOffsetMs] = useState(0);
   const [syncMode, setSyncMode] = useState(false);
   const [syncTimes, setSyncTimes] = useState<(number | null)[]>([]);
   const [syncCursor, setSyncCursor] = useState(0);
@@ -240,9 +244,20 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
     return () => window.clearInterval(timer);
   }, [sleepAt]);
 
+  // The engine owns the fade so it keeps working with the screen off. Pausing
+  // clears it; pressing play again arms whatever time is left.
+  useEffect(() => {
+    if (!sleepAt || !isPlaying) {
+      armSleepFade(0);
+      return;
+    }
+    armSleepFade(Math.max(0, sleepAt - Date.now()));
+  }, [armSleepFade, isPlaying, sleepAt]);
+
   useEffect(() => {
     setLyrics(null);
     setLyricsSynced(false);
+    setLyricOffsetMs(0);
     setSyncMode(false);
     setSyncTimes([]);
     setSyncCursor(0);
@@ -301,6 +316,10 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
     // the panel run ahead through intros and instrumental pauses.
     setLyrics(resolved ? (timed ? parseLyrics(resolved.text) : plainLyricLines(resolved.text)) : []);
     setLyricsSynced(timed);
+    const storedOffset = typeof item?.metadata.lyricsOffsetMs === 'number' && Number.isFinite(item.metadata.lyricsOffsetMs)
+      ? Math.max(-5_000, Math.min(5_000, item.metadata.lyricsOffsetMs))
+      : 0;
+    setLyricOffsetMs(storedOffset);
     if (resolved && resolved.source !== 'stored' && item) {
       // Keep fetched and embedded lyrics on the item so the next play is offline.
       void useLibraryStore
@@ -310,7 +329,12 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
     }
   };
 
-  const activeLine = lyrics && lyricsSynced ? activeLyricLine(lyrics, positionMs) : -1;
+  const displayLyrics = useMemo(
+    () => (lyrics ? lyrics.map((line) => ({ ...line, atMs: Math.max(0, line.atMs + lyricOffsetMs) })) : null),
+    [lyricOffsetMs, lyrics],
+  );
+
+  const activeLine = displayLyrics && lyricsSynced ? activeLyricLine(displayLyrics, positionMs) : -1;
 
   // Timed lyrics follow playback: keep the current line centred in the panel.
   useEffect(() => {
@@ -352,6 +376,20 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
     setLyricsOpen(true);
   };
 
+  /** Shifts a sheet whose lines run early or late, and remembers it for this track. */
+  const nudgeLyrics = (deltaMs: number) => {
+    const next = Math.max(-5_000, Math.min(5_000, lyricOffsetMs + deltaMs));
+    setLyricOffsetMs(next);
+    if (!current) return;
+    const item = useLibraryStore.getState().items.find((entry) => entry.id === current.id);
+    if (item) {
+      void useLibraryStore
+        .getState()
+        .upsertItem({ ...item, metadata: { ...item.metadata, lyricsOffsetMs: next } })
+        .catch(() => undefined);
+    }
+  };
+
   const openLyricsEditor = () => {
     const item = useLibraryStore.getState().items.find((entry) => entry.id === current?.id);
     setLyricsDraft(typeof item?.metadata.lyrics === 'string' ? item.metadata.lyrics : '');
@@ -365,6 +403,7 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
     const lines = normalizePastedLyrics(lyricsDraft);
     setLyrics(lines ?? []);
     setLyricsSynced(Boolean(lines && looksLikeLrc(lyricsDraft)));
+    setLyricOffsetMs(0);
     setSyncMode(false);
     setSyncTimes([]);
     if (item) {
@@ -944,7 +983,7 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
                   ) : (
                     <>
                       <div ref={lyricsListRef} className="max-h-56 overflow-y-auto">
-                        {lyrics.map((line, index) => (
+                        {(displayLyrics ?? []).map((line, index) => (
                           <p
                             key={`${line.atMs}-${index}`}
                             data-lyric-index={index}
@@ -961,6 +1000,35 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
                           </p>
                         ))}
                       </div>
+                      {lyricsSynced && (
+                        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[var(--muted)]">
+                          <span>Timing</span>
+                          <button
+                            type="button"
+                            onClick={() => nudgeLyrics(-500)}
+                            aria-label="Show lyrics half a second earlier"
+                            className="min-h-9 rounded-lg border border-[var(--border)] px-2 text-xs font-medium"
+                          >
+                            −0.5s
+                          </button>
+                          <span className="min-w-10 text-center font-mono tabular-nums">
+                            {lyricOffsetMs > 0 ? '+' : ''}{(lyricOffsetMs / 1000).toFixed(1)}s
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => nudgeLyrics(500)}
+                            aria-label="Show lyrics half a second later"
+                            className="min-h-9 rounded-lg border border-[var(--border)] px-2 text-xs font-medium"
+                          >
+                            +0.5s
+                          </button>
+                          {lyricOffsetMs !== 0 && (
+                            <button type="button" onClick={() => nudgeLyrics(-lyricOffsetMs)} className="min-h-9 text-xs underline decoration-dotted">
+                              Reset
+                            </button>
+                          )}
+                        </div>
+                      )}
                       {!lyricsSynced && (
                         <p className="mt-2 text-xs leading-relaxed text-[var(--muted)]">
                           Plain lyrics — not timed to this recording. Sync them to follow playback.
@@ -994,7 +1062,7 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
                 onClose={() => setLyricsStageOpen(false)}
                 title={current?.title ?? ''}
                 artist={current?.artist ?? ''}
-                lines={lyrics ?? []}
+                lines={displayLyrics ?? []}
                 synced={lyricsSynced}
                 activeLine={activeLine}
                 positionMs={positionMs}
@@ -1148,6 +1216,15 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
                       {minutes}m
                     </button>
                   ))}
+                  {current && durationMs > positionMs && (
+                    <button
+                      type="button"
+                      onClick={() => setSleepUntil(Date.now() + Math.max(1_000, durationMs - positionMs))}
+                      className="min-h-11 rounded-full border border-[var(--border)] px-3.5 text-sm text-[var(--text-2)] active:bg-[var(--hover)]"
+                    >
+                      End of track
+                    </button>
+                  )}
                   {sleepAt && (
                     <button type="button" onClick={() => setSleep(null)} className="min-h-11 rounded-full border border-[var(--danger)] px-3.5 text-sm text-[var(--danger)]">
                       Off

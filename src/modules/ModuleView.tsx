@@ -181,7 +181,7 @@ export function ModuleView({
             error={error ?? undefined}
             onRetry={() => void initialize().catch(() => undefined)}
             onScanDevice={isAndroid ? scanDeviceLibrary : undefined}
-            onPlay={(item) => void playMedia(item)}
+            onPlay={(item, queueItems) => void playMedia(item, queueItems)}
           />
           {playbackError && <PlaybackErrorNotice message={playbackError} onDismiss={() => setPlaybackError(null)} />}
           {videoItem && (

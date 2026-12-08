@@ -24,6 +24,8 @@ const RELEASES: Release[] = [
       'Artwork picker: search covers and film posters inside OG, tap the right one and it is saved to that item until you change or remove it.',
       'Lyrics finder: search LRCLIB inside the player and keep the timed sheet you want. Both lookups can be switched off in Settings → Online lookup.',
       'Five-band equalizer in Music and the player, with Flat, Bass, Warm, Vocal, Rock, Pop, Jazz and Classical presets.',
+      'Playlists you build yourself, Albums / Artists / Folders browsing, and multi-select in Music and Movies for batch queue, like, watched and watchlist.',
+      'The sleep timer now fades out over its last 15 seconds or stops at the end of the track, and mistimed lyrics can be nudged ±0.5 s without editing the file.',
       'Dark is the default look now, with deeper shadows and a lit edge on cards instead of flat panels.',
       'Videos delete from anywhere, not only from the system gallery: SAF folders and scanned files get their own confirmation.',
       'Search opens instantly and typing stays smooth on large libraries — the index is built once per session and updated in place.',

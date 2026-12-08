@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpDown, Bookmark, Check, Clapperboard, Info, Play, Search } from 'lucide-react';
+import { ArrowUpDown, Bookmark, Check, CheckCheck, Clapperboard, Info, Play, Search, Trash2, X } from 'lucide-react';
 import { clsx } from 'clsx';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { ScrollRail } from '../../components/ScrollRail';
@@ -33,7 +33,7 @@ export interface MoviesModuleProps {
   onSelect?: (item: OgItem) => void;
   initialItemId?: string | null;
   onItemOpened?: () => void;
-  onPlay?: (item: OgItem) => void;
+  onPlay?: (item: OgItem, queue?: OgItem[]) => void;
   onScanDevice?: () => Promise<number>;
   organizationStore?: StoreApi<MediaOrganizationState>;
   onUpdateItem?: (item: OgItem) => Promise<void>;
@@ -63,12 +63,15 @@ function compareMovies(a: OgItem, b: OgItem, sort: MovieSort): number {
 interface MovieGridProps {
   items: OgItem[];
   onSelect: (item: OgItem) => void;
-  onPlay?: (item: OgItem) => void;
+  onPlay?: (item: OgItem, queue: OgItem[]) => void;
   onToggleWatchlist?: (item: OgItem) => void;
   onLongPress?: (item: OgItem) => void;
+  selectionMode?: boolean;
+  selectedIds?: Set<string>;
+  onToggleSelect?: (item: OgItem) => void;
 }
 
-function MovieGrid({ items, onSelect, onPlay, onToggleWatchlist, onLongPress }: MovieGridProps) {
+function MovieGrid({ items, onSelect, onPlay, onToggleWatchlist, onLongPress, selectionMode = false, selectedIds, onToggleSelect }: MovieGridProps) {
   const timer = useRef<number | null>(null);
   const fired = useRef(false);
   const cancel = () => {
@@ -105,8 +108,12 @@ function MovieGrid({ items, onSelect, onPlay, onToggleWatchlist, onLongPress }: 
                   fired.current = false;
                   return;
                 }
+                if (selectionMode) {
+                  onToggleSelect?.(item);
+                  return;
+                }
                 // Tapping a film plays it, like a song; details have their own button.
-                if (onPlay) onPlay(item);
+                if (onPlay) onPlay(item, items);
                 else onSelect(item);
               }}
               onPointerDown={(event) => {
@@ -138,7 +145,19 @@ function MovieGrid({ items, onSelect, onPlay, onToggleWatchlist, onLongPress }: 
                   <span className="block h-full bg-[var(--accent-movies)] transition-[width] duration-300 ease-out" style={{ width: `${progressPercent}%` }} />
                 </span>
               )}
-              {watched && (
+              {selectionMode && (
+                <span
+                  aria-hidden="true"
+                  className={`absolute right-2 top-2 grid size-8 place-items-center rounded-full border-2 ${
+                    selectedIds?.has(item.id)
+                      ? 'border-[var(--accent-movies)] bg-[var(--accent-movies)] text-[var(--bg)]'
+                      : 'border-white/70 bg-black/45 text-transparent'
+                  }`}
+                >
+                  <CheckCheck size={16} />
+                </span>
+              )}
+              {watched && !selectionMode && (
                 <span className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-full bg-[var(--scrim)]" aria-label="Watched">
                   <Check aria-hidden="true" size={16} className="text-[var(--accent-movies)]" />
                 </span>
@@ -207,6 +226,8 @@ export function MoviesModule({
   const [query, setQuery] = useState('');
   const [genre, setGenre] = useState('');
   const [viewing, setViewing] = useState<ViewingFilter>('all');
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const scrollRef = useRef<HTMLElement | null>(null);
   const [showSeries, setShowSeries] = useState(false);
   const [organizationId, setOrganizationId] = useState('');
@@ -322,6 +343,30 @@ export function MoviesModule({
         setItemSaveError(error instanceof Error ? error.message : 'The watchlist could not be saved.'),
     );
   };
+  const toggleSelected = (item: OgItem) => {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (next.has(item.id)) next.delete(item.id);
+      else next.add(item.id);
+      return next;
+    });
+  };
+  const exitSelection = () => {
+    setSelectionMode(false);
+    setSelectedIds(new Set());
+  };
+  const selectedMovies = movies.filter((item) => selectedIds.has(item.id));
+  const runBatch = async (next: OgItem[], note: string) => {
+    try {
+      await Promise.all(next.map((item) => updateItem(item)));
+      setActionNotice(note);
+    } catch {
+      setActionNotice('Some videos could not be updated.');
+    } finally {
+      exitSelection();
+    }
+  };
+
   const assignOrganization = async (item: OgItem, id: string, assigned: boolean) => {
     const organizationIds = new Set(item.organizationIds ?? []);
     if (assigned) organizationIds.add(id);
@@ -435,6 +480,14 @@ export function MoviesModule({
                   {label}
                 </button>
               ))}
+              <button
+                type="button"
+                aria-pressed={selectionMode}
+                onClick={() => (selectionMode ? exitSelection() : setSelectionMode(true))}
+                className={`min-h-11 shrink-0 rounded-full border px-3 text-sm ${selectionMode ? 'border-[var(--accent-movies)] bg-[var(--accent-movies-soft)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)]'}`}
+              >
+                {selectionMode ? 'Selecting' : 'Select'}
+              </button>
             </div>
           </div>
           {episodeGroups.length > 0 && (
@@ -545,7 +598,7 @@ export function MoviesModule({
                   <div className="mt-3 flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => (onPlay ? onPlay(featuredMovie) : selectItem(featuredMovie))}
+                      onClick={() => (onPlay ? onPlay(featuredMovie, filtered) : selectItem(featuredMovie))}
                       className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-white px-4 text-sm font-semibold text-black transition-transform active:scale-[0.98] hover:bg-white/90"
                     >
                       <Play aria-hidden="true" size={14} fill="currentColor" />
@@ -576,7 +629,7 @@ export function MoviesModule({
             {continuing.length > 0 && (
               <section aria-labelledby="movies-continue-heading">
                 <h2 id="movies-continue-heading" className="mb-3 text-lg font-semibold">Continue watching</h2>
-                <MovieGrid items={continuing} onSelect={selectItem} onPlay={onPlay} onToggleWatchlist={toggleWatchlist} onLongPress={setActionItem} />
+                <MovieGrid items={continuing} onSelect={selectItem} onPlay={onPlay} onToggleWatchlist={toggleWatchlist} onLongPress={setActionItem} selectionMode={selectionMode} selectedIds={selectedIds} onToggleSelect={toggleSelected} />
               </section>
             )}
             {showSeries && episodeGroups.length > 0 && (
@@ -589,7 +642,7 @@ export function MoviesModule({
                         {group.series}
                         {group.season !== null ? ` · Season ${group.season}` : ''} · {group.episodes.length} episodes
                       </h3>
-                      <MovieGrid items={group.episodes} onSelect={selectItem} onPlay={onPlay} onToggleWatchlist={toggleWatchlist} onLongPress={setActionItem} />
+                      <MovieGrid items={group.episodes} onSelect={selectItem} onPlay={onPlay} onToggleWatchlist={toggleWatchlist} onLongPress={setActionItem} selectionMode={selectionMode} selectedIds={selectedIds} onToggleSelect={toggleSelected} />
                     </div>
                   ))}
                 </div>
@@ -597,12 +650,57 @@ export function MoviesModule({
             )}
             <section aria-labelledby="movies-library-heading">
               <h2 id="movies-library-heading" className="mb-3 text-lg font-semibold">All movies</h2>
-              <MovieGrid items={filtered} onSelect={selectItem} onPlay={onPlay} onToggleWatchlist={toggleWatchlist} onLongPress={setActionItem} />
+              <MovieGrid items={filtered} onSelect={selectItem} onPlay={onPlay} onToggleWatchlist={toggleWatchlist} onLongPress={setActionItem} selectionMode={selectionMode} selectedIds={selectedIds} onToggleSelect={toggleSelected} />
             </section>
           </div>
         )}
       </div>
 
+      {selectionMode && (
+        <div className="fixed inset-x-3 bottom-[calc(var(--safe-area-bottom)+84px)] z-[60] mx-auto flex max-w-xl flex-wrap items-center gap-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-2 shadow-xl">
+          <span className="px-2 text-sm font-semibold tabular-nums">{selectedIds.size} selected</span>
+          <button
+            type="button"
+            disabled={selectedMovies.length === 0}
+            onClick={() => void runBatch(selectedMovies.map((item) => setWatched(item, true)), 'Marked as watched.')}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--border)] px-3 text-sm font-medium disabled:opacity-40"
+          >
+            <CheckCheck size={15} aria-hidden="true" /> Watched
+          </button>
+          <button
+            type="button"
+            disabled={selectedMovies.length === 0}
+            onClick={() => void runBatch(selectedMovies.map((item) => setWatched(item, false)), 'Marked as unwatched.')}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--border)] px-3 text-sm font-medium disabled:opacity-40"
+          >
+            <Check size={15} aria-hidden="true" /> Unwatched
+          </button>
+          <button
+            type="button"
+            disabled={selectedMovies.length === 0}
+            onClick={() => void runBatch(selectedMovies.map((item) => ({ ...item, metadata: { ...item.metadata, favorite: true } })), 'Added to watchlist.')}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--border)] px-3 text-sm font-medium disabled:opacity-40"
+          >
+            <Bookmark size={15} aria-hidden="true" /> Watchlist
+          </button>
+          <button
+            type="button"
+            disabled={selectedMovies.length === 0}
+            onClick={() => {
+              void Promise.all(selectedMovies.map((item) => useLibraryStore.getState().removeItem(item.id)))
+                .then(() => setActionNotice('Removed from OG. The files on your device are untouched.'))
+                .catch(() => setActionNotice('Some videos could not be removed.'))
+                .finally(exitSelection);
+            }}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--border)] px-3 text-sm font-medium text-[var(--danger)] disabled:opacity-40"
+          >
+            <Trash2 size={15} aria-hidden="true" /> Remove
+          </button>
+          <button type="button" aria-label="Close selection" onClick={exitSelection} className="ml-auto grid size-11 place-items-center rounded-xl text-[var(--muted)] hover:bg-[var(--hover)]">
+            <X size={17} aria-hidden="true" />
+          </button>
+        </div>
+      )}
       {actionNotice && (
         <p role="status" className="fixed inset-x-4 bottom-[calc(var(--safe-area-bottom)+96px)] z-[70] mx-auto max-w-md rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-center text-xs text-[var(--muted)] shadow-lg">
           {actionNotice}
@@ -617,7 +715,7 @@ export function MoviesModule({
           onTrim={selected.sourcePath && canDeleteFromDevice(selected) ? () => { setTrimItem(selected); setSelected(null); } : undefined}
           onDelete={canDeleteFromDevice(selected) ? () => { setDeleteTarget(selected); setSelected(null); } : undefined}
           onRename={() => { setRenameItem(selected); setSelected(null); }}
-          onPlay={onPlay ? (item) => { setSelected(null); onPlay(item); } : undefined}
+          onPlay={onPlay ? (item) => { setSelected(null); onPlay(item, filtered); } : undefined}
           organizations={organizations}
           organizationError={itemSaveError}
           onOrganizationChange={(item, id, assigned) => void assignOrganization(item, id, assigned)}
@@ -637,7 +735,7 @@ export function MoviesModule({
         <MediaActionsSheet
           item={actionItem}
           onClose={() => setActionItem(null)}
-          onPlay={onPlay ? () => onPlay(actionItem) : undefined}
+          onPlay={onPlay ? () => onPlay(actionItem, filtered) : undefined}
           onDetails={() => selectItem(actionItem)}
           onRename={() => setRenameItem(actionItem)}
           onTrim={actionItem.sourcePath && canDeleteFromDevice(actionItem) ? () => setTrimItem(actionItem) : undefined}

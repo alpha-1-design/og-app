@@ -136,6 +136,7 @@ public class PlaybackService extends Service {
     private int pendingRepeat = Player.REPEAT_MODE_OFF;
     private String currentQueueJson = "[]";
     private float currentSpeed = 1f;
+    private int sleepFadeToken;
 
     public final class LocalBinder extends Binder {
         PlaybackService getService() {
@@ -649,6 +650,45 @@ public class PlaybackService extends Service {
         equalizer = null;
     }
 
+    /**
+     * Sleep timer: fade the last 15 seconds down and pause. A later call
+     * replaces the schedule, and 0 cancels it (pause, seek, new track).
+     */
+    static boolean setSleepFade(long delayMs) {
+        PlaybackService svc = instance;
+        if (svc == null || svc.player == null) return false;
+        svc.handler.post(() -> svc.startSleepFade(delayMs));
+        return true;
+    }
+
+    private void startSleepFade(long delayMs) {
+        sleepFadeToken++;
+        final int token = sleepFadeToken;
+        if (player != null) player.setVolume(1f);
+        if (delayMs <= 0) return;
+        long fadeMs = Math.min(15_000L, delayMs);
+        long startAt = Math.max(0L, delayMs - fadeMs);
+        handler.postDelayed(() -> sleepFadeStep(token, fadeMs, fadeMs), startAt);
+    }
+
+    private void sleepFadeStep(int token, long remainingMs, long fadeMs) {
+        if (token != sleepFadeToken || player == null) return;
+        if (remainingMs <= 0) {
+            player.setVolume(1f);
+            player.pause();
+            return;
+        }
+        float volume = (float) Math.max(0.04, remainingMs / (double) fadeMs);
+        player.setVolume(Math.min(1f, volume));
+        handler.postDelayed(() -> sleepFadeStep(token, remainingMs - 500L, fadeMs), 500L);
+    }
+
+    /** Stops a fade in progress and puts the volume back. */
+    private void cancelSleepFade() {
+        sleepFadeToken++;
+        if (player != null) player.setVolume(1f);
+    }
+
     /** Called by the JS bridge; the curve is remembered even with no session yet. */
     static boolean setEqualizer(boolean enabled, double[] gains) {
         equalizerEnabled = enabled;
@@ -682,6 +722,7 @@ public class PlaybackService extends Service {
                         svc.player.play();
                         break;
                     case ACTION_PAUSE:
+                        svc.cancelSleepFade();
                         svc.player.pause();
                         break;
                     case "toggle":

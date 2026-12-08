@@ -41,6 +41,10 @@ interface PlayerState {
   setRepeat: (mode: RepeatMode) => void;
   toggleShuffle: () => void;
   setSleep: (minutes: number | null) => void;
+  /** Sleep when the current track ends, or clear with null. */
+  setSleepUntil: (at: number | null) => void;
+  /** Hands the fade schedule to the engine (native timer survives backgrounding). */
+  armSleepFade: (delayMs: number) => void;
   enqueue: (entry: PlayerEntry, position: 'next' | 'later') => void;
   removeFromQueue: (id: string) => void;
   moveInQueue: (id: string, direction: -1 | 1) => void;
@@ -111,6 +115,7 @@ type Controls = {
   pause: () => Promise<unknown>;
   seekTo: (positionMs: number) => Promise<unknown>;
   setSpeed: (speed: number) => Promise<unknown>;
+  setSleepTimer: (delayMs: number) => Promise<unknown>;
 };
 
 let controlsPromise: Promise<Controls> | null = null;
@@ -136,6 +141,7 @@ function loadControls(): Promise<Controls> {
           pause: () => mediaPlayer.pause(),
           seekTo: (positionMs) => mediaPlayer.seekTo(positionMs),
           setSpeed: (speed) => mediaPlayer.setSpeed(speed),
+          setSleepTimer: (delayMs) => mediaPlayer.setSleepFade(delayMs),
         })
       : import('../platform/web/mediaPlayer').then(({ webMediaPlayer }) => ({
           open: (uri, options) => webMediaPlayer.open(uri, options),
@@ -150,6 +156,9 @@ function loadControls(): Promise<Controls> {
           pause: () => Promise.resolve(webMediaPlayer.pause()),
           seekTo: (positionMs) => Promise.resolve(webMediaPlayer.seekTo(positionMs)),
           setSpeed: (speed) => Promise.resolve(webMediaPlayer.setSpeed(speed)),
+          setSleepTimer: (delayMs) => import('../platform/web/mediaPlayer').then(({ setWebSleepFade }) => {
+            setWebSleepFade(delayMs);
+          }),
         }));
   }
   return controlsPromise;
@@ -332,7 +341,20 @@ export const usePlayerStore = create<PlayerState>()((set, get) => {
       void controls().then((api) => api.setShuffle(shuffle)).catch(() => undefined);
     },
 
-    setSleep: (minutes) => set({ sleepAt: minutes ? Date.now() + minutes * 60_000 : null }),
+    setSleep: (minutes) => {
+      const sleepAt = minutes ? Date.now() + minutes * 60_000 : null;
+      set({ sleepAt });
+      if (!sleepAt) void controls().then((api) => api.setSleepTimer(0)).catch(() => undefined);
+    },
+
+    setSleepUntil: (at) => {
+      set({ sleepAt: at });
+      if (!at) void controls().then((api) => api.setSleepTimer(0)).catch(() => undefined);
+    },
+
+    armSleepFade: (delayMs) => {
+      void controls().then((api) => api.setSleepTimer(delayMs)).catch(() => undefined);
+    },
 
     enqueue: (entry, position) => {
       set((state) => {

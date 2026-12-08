@@ -38,7 +38,7 @@ describe('MoviesModule', () => {
 
     // Like a song, tapping the poster plays it instead of opening a sheet.
     click(findButton(root, 'Resume Arrival'));
-    expect(onPlay).toHaveBeenCalledWith(item);
+    expect(onPlay).toHaveBeenCalledWith(item, [item]);
     expect(onSelect).not.toHaveBeenCalled();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
 

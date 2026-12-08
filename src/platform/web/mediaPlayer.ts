@@ -19,6 +19,8 @@ const stateListeners = new Set<StateListener>();
 let element: HTMLAudioElement | null = null;
 let wired = false;
 let pendingSeekMs = 0;
+let sleepStartTimer: ReturnType<typeof setTimeout> | undefined;
+let sleepFadeTimer: ReturnType<typeof setInterval> | undefined;
 
 function currentUri(audio: HTMLAudioElement | null): string {
   return audio?.currentSrc || audio?.src || '';
@@ -83,6 +85,33 @@ function pause(): void {
 /** The one audio element, exposed so the web equalizer can tap its output. */
 export function mediaElementForEqualizer(): HTMLAudioElement {
   return audioElement();
+}
+
+/** Same behaviour as Android: fade the last 15 s, then pause. 0 cancels. */
+export function setWebSleepFade(delayMs: number): void {
+  if (sleepStartTimer) clearTimeout(sleepStartTimer);
+  if (sleepFadeTimer) clearInterval(sleepFadeTimer);
+  sleepStartTimer = undefined;
+  sleepFadeTimer = undefined;
+  const audio = audioElement();
+  audio.volume = 1;
+  if (!Number.isFinite(delayMs) || delayMs <= 0) return;
+  const fadeMs = Math.min(15_000, delayMs);
+  const startAt = Math.max(0, delayMs - fadeMs);
+  sleepStartTimer = setTimeout(() => {
+    const startedAt = Date.now();
+    sleepFadeTimer = setInterval(() => {
+      const elapsed = Date.now() - startedAt;
+      if (elapsed >= fadeMs) {
+        if (sleepFadeTimer) clearInterval(sleepFadeTimer);
+        sleepFadeTimer = undefined;
+        audio.pause();
+        audio.volume = 1;
+        return;
+      }
+      audio.volume = Math.max(0.04, 1 - elapsed / fadeMs);
+    }, 250);
+  }, startAt);
 }
 
 /** Browser playback for local/sample tracks. Native builds use the Capacitor plugin. */

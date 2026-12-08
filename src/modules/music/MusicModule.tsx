@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { ArrowUpDown, Disc3, Heart, Info, Music2, Play, Search, Shuffle, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowUpDown, Check, Disc3, Heart, Info, ListMusic, ListPlus, Music2, Play, Search, Shuffle, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import { clsx } from 'clsx';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { ScrollRail } from '../../components/ScrollRail';
@@ -7,7 +7,7 @@ import { useStore, type StoreApi } from 'zustand';
 import type { OgItem } from '../../types/OgItem';
 import { MediaArtwork } from '../media/MediaArtwork';
 import { MediaItemDetail } from '../media/MediaItemDetail';
-import { formatMediaTime, mediaDuration, mediaProvenance, metadataList, metadataText } from '../media/metadata';
+import { formatMediaTime, mediaDuration, mediaProvenance, metadataList, metadataNumber, metadataText } from '../media/metadata';
 import { SMART_PLAYLISTS, type SmartPlaylistId } from '../../services/smartPlaylists';
 import { matchesSearch } from '../../services/search/fields';
 import { trackQuality } from '../../services/trackQuality';
@@ -15,7 +15,7 @@ import { MediaOrganizationBar } from '../media/MediaOrganizationBar';
 import { useMediaOrganizations } from '../media/useMediaOrganizations';
 import { useMediaOrganizationStore, type MediaOrganizationState } from '../../store/useMediaOrganizationStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
-import { usePlayerStore } from '../../store/usePlayerStore';
+import { entryFrom, usePlayerStore } from '../../store/usePlayerStore';
 import { AudioBars } from '../../components/player/AudioBars';
 import { TrackQueueActions } from '../../components/player/TrackQueueActions';
 import { artworkForItem } from '../../services/coverArt';
@@ -29,8 +29,13 @@ import { Sheet } from '../../components/ui/Sheet';
 import { EqualizerSheet } from '../../components/player/EqualizerSheet';
 import { useEqualizerStore } from '../../store/useEqualizerStore';
 import { describeEqualizer } from '../../services/equalizer';
+import { AddToPlaylistSheet, PlaylistsSheet } from '../../components/music/PlaylistSheets';
+import { usePlaylistStore } from '../../store/usePlaylistStore';
+import { playlistTracks } from '../../services/playlists';
+import type { Playlist } from '../../types/Playlist';
 
-type MusicSort = 'recent' | 'title' | 'artist' | 'album' | 'duration';
+type MusicSort = 'recent' | 'title' | 'artist' | 'album' | 'duration' | 'played';
+type MusicView = 'albums' | 'artists' | 'folders';
 type DeleteMode = 'device-media' | 'device-file' | 'library';
 
 const MUSIC_ACTIVE_CHIP = 'border-[var(--accent-music)] bg-[var(--accent-music-soft)] text-[var(--text)]';
@@ -61,6 +66,7 @@ function visibleAudio(items: OgItem[]): OgItem[] {
 function compareTracks(a: OgItem, b: OgItem, sort: MusicSort): number {
   if (sort === 'recent') return b.createdAt - a.createdAt || a.title.localeCompare(b.title);
   if (sort === 'duration') return (mediaDuration(b) ?? 0) - (mediaDuration(a) ?? 0) || a.title.localeCompare(b.title);
+  if (sort === 'played') return (metadataNumber(b, 'lastPlayedAt') ?? 0) - (metadataNumber(a, 'lastPlayedAt') ?? 0) || a.title.localeCompare(b.title);
   const keys = sort === 'artist' ? ['artist', 'artists'] : sort === 'album' ? ['album', 'albumTitle'] : [];
   return (keys.length ? metadataText(a, ...keys) ?? '' : a.title).localeCompare(keys.length ? metadataText(b, ...keys) ?? '' : b.title)
     || a.title.localeCompare(b.title);
@@ -68,6 +74,14 @@ function compareTracks(a: OgItem, b: OgItem, sort: MusicSort): number {
 
 function albumKey(item: OgItem): string {
   return `${metadataText(item, 'artist', 'artists') ?? ''}\u0000${metadataText(item, 'album', 'albumTitle') ?? ''}`;
+}
+
+/** The folder a track arrived from, for people who think in folders. */
+function folderKey(item: OgItem): string {
+  const raw = metadataText(item, 'relativePath', 'folder', 'folderName') ?? '';
+  const parts = raw.split(/[\\/]/).filter(Boolean);
+  if (parts.length === 0) return 'Unsorted';
+  return parts.length > 1 ? parts.slice(0, -1).join(' / ') : parts[0];
 }
 
 export function MusicModule({
@@ -88,6 +102,16 @@ export function MusicModule({
   const [chartsOpen, setChartsOpen] = useState(false);
   const [equalizerOpen, setEqualizerOpen] = useState(false);
   const equalizerLabel = useEqualizerStore((state) => describeEqualizer(state.settings));
+  const [playlistsOpen, setPlaylistsOpen] = useState(false);
+  const [addToPlaylistItem, setAddToPlaylistItem] = useState<OgItem | null>(null);
+  const [view, setView] = useState<MusicView>('albums');
+  const [playlistId, setPlaylistId] = useState('');
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const playlists = usePlaylistStore((state) => state.playlists);
+  const initializePlaylists = usePlaylistStore((state) => state.initialize);
+  const removeFromPlaylist = usePlaylistStore((state) => state.removeItem);
+  const activePlaylist = playlists.find((playlist) => playlist.id === playlistId) ?? null;
   const [genre, setGenre] = useState('');
   const [smart, setSmart] = useState<SmartPlaylistId | ''>('');
   const [organizationId, setOrganizationId] = useState('');
@@ -143,6 +167,7 @@ export function MusicModule({
   const isPlaying = usePlayerStore((state) => state.isPlaying);
   const shuffle = usePlayerStore((state) => state.shuffle);
   const toggleShuffle = usePlayerStore((state) => state.toggleShuffle);
+  const enqueueTracks = usePlayerStore((state) => state.enqueue);
   const genres = useMemo(
     () => [...new Set(audio.flatMap((item) => metadataList(item, 'genres', 'genre')))].sort((a, b) => a.localeCompare(b)),
     [audio],
@@ -154,29 +179,53 @@ export function MusicModule({
     ),
     [audio],
   );
+  useEffect(() => {
+    void initializePlaylists().catch(() => undefined);
+  }, [initializePlaylists]);
+
+  const playlistSelection = useMemo(
+    () => (activePlaylist ? playlistTracks(activePlaylist, audio) : null),
+    [activePlaylist, audio],
+  );
+
   const filtered = useMemo(() => {
-    const base = smartPick ? smartPick.pick(audio) : audio;
+    const base = playlistSelection ?? (smartPick ? smartPick.pick(audio) : audio);
     return base.filter((item) => {
       const itemGenres = metadataList(item, 'genres', 'genre');
       // Artist, album, genre, file name, folder and tags all match, not just the title.
       return matchesSearch(item, query) && (!genre || itemGenres.includes(genre))
         && (!organizationId || item.organizationIds?.includes(organizationId));
     }).sort((a, b) => compareTracks(a, b, sort));
-  }, [audio, genre, organizationId, query, sort, smartPick]);
+  }, [audio, genre, organizationId, playlistSelection, query, sort, smartPick]);
 
   const groups = useMemo(() => {
     const map = new Map<string, OgItem[]>();
-    filtered.forEach((item) => map.set(albumKey(item), [...(map.get(albumKey(item)) ?? []), item]));
+    const keyFor = (item: OgItem) =>
+      view === 'artists'
+        ? metadataText(item, 'artist', 'artists') ?? 'Unknown artist'
+        : view === 'folders'
+          ? folderKey(item)
+          : albumKey(item);
+    filtered.forEach((item) => map.set(keyFor(item), [...(map.get(keyFor(item)) ?? []), item]));
     return [...map.entries()].map(([key, tracks]) => {
+      if (view === 'artists') {
+        const artist = key || 'Unknown artist';
+        return { key, artist: `${tracks.length} ${tracks.length === 1 ? 'track' : 'tracks'}`, album: artist, tracks };
+      }
+      if (view === 'folders') {
+        return { key, artist: `${tracks.length} ${tracks.length === 1 ? 'track' : 'tracks'}`, album: key, tracks };
+      }
       const [artist, album] = key.split('\u0000');
       return { key, artist, album, tracks };
     }).sort((a, b) => {
+      if (view !== 'albums') return a.album.localeCompare(b.album) || a.artist.localeCompare(b.artist);
       if (sort === 'artist') return a.artist.localeCompare(b.artist) || a.album.localeCompare(b.album);
       if (sort === 'album' || sort === 'title') return a.album.localeCompare(b.album) || a.artist.localeCompare(b.artist);
       if (sort === 'duration') return (mediaDuration(b.tracks[0]) ?? 0) - (mediaDuration(a.tracks[0]) ?? 0);
+      if (sort === 'played') return (metadataNumber(b.tracks[0], 'lastPlayedAt') ?? 0) - (metadataNumber(a.tracks[0], 'lastPlayedAt') ?? 0);
       return (b.tracks[0]?.createdAt ?? 0) - (a.tracks[0]?.createdAt ?? 0) || a.album.localeCompare(b.album);
     });
-  }, [filtered, sort]);
+  }, [filtered, sort, view]);
 
   const selectItem = (item: OgItem) => {
     onSelect?.(item);
@@ -190,11 +239,25 @@ export function MusicModule({
     setSelected(item);
     onItemOpened?.();
   }, [allAudio, initialItemId, onItemOpened, onSelect]);
+  const toggleSelected = (id: string) => {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+  const exitSelection = () => {
+    setSelectionMode(false);
+    setSelectedIds(new Set());
+  };
+  const selectedTracks = filtered.filter((item) => selectedIds.has(item.id));
   const clearFilters = () => {
     setQuery('');
     setGenre('');
     setSmart('');
     setOrganizationId('');
+    setPlaylistId('');
   };
   const updateItem = onUpdateItem ?? ((item: OgItem) => useLibraryStore.getState().upsertItem(item));
   const assignOrganization = async (item: OgItem, id: string, assigned: boolean) => {
@@ -289,14 +352,15 @@ export function MusicModule({
                 {audio.length} {audio.length === 1 ? 'track' : 'tracks'}
               </p>
               <p className="truncate text-xs text-[var(--muted)]">
-                {groups.length} {groups.length === 1 ? 'album' : 'albums'}
+                {groups.length} {view === 'albums' ? (groups.length === 1 ? 'album' : 'albums') : view === 'artists' ? (groups.length === 1 ? 'artist' : 'artists') : (groups.length === 1 ? 'folder' : 'folders')}
+                {activePlaylist ? ` · ${activePlaylist.name}` : ''}
               </p>
             </div>
             {audio.length > 0 && onPlay && (
               <div className="flex shrink-0 items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => onPlay(audio[0], audio)}
+                  onClick={() => filtered[0] && onPlay(filtered[0], filtered)}
                   className="inline-flex min-h-11 items-center gap-1.5 rounded-xl og-glass-btn px-3 text-xs font-semibold text-[var(--bg)]"
                 >
                   <Play aria-hidden="true" size={14} fill="currentColor" /> Play
@@ -306,7 +370,8 @@ export function MusicModule({
                   aria-label="Shuffle all music"
                   onClick={() => {
                     if (!shuffle) toggleShuffle();
-                    onPlay(audio[Math.floor(Math.random() * audio.length)], audio);
+                    const pool = filtered.length > 0 ? filtered : audio;
+                    onPlay(pool[Math.floor(Math.random() * pool.length)], pool);
                   }}
                   className="grid size-11 place-items-center rounded-xl border border-[var(--border)] text-[var(--muted)] transition-colors hover:bg-[var(--hover)]"
                 >
@@ -335,6 +400,7 @@ export function MusicModule({
                 <option value="artist">Artist</option>
                 <option value="album">Album</option>
                 <option value="duration">Longest</option>
+                <option value="played">Recently played</option>
               </select>
             </label>
           </div>
@@ -352,6 +418,35 @@ export function MusicModule({
                 onCreate={createOrganization}
                 onRemove={deleteOrganization}
               />
+              {(['albums', 'artists', 'folders'] as MusicView[]).map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  aria-pressed={view === option}
+                  onClick={() => setView(option)}
+                  className={`min-h-11 shrink-0 rounded-full border px-3 text-sm capitalize ${view === option ? MUSIC_ACTIVE_CHIP : 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)]'}`}
+                >
+                  {option}
+                </button>
+              ))}
+              <button
+                type="button"
+                aria-pressed={selectionMode}
+                onClick={() => (selectionMode ? exitSelection() : setSelectionMode(true))}
+                className={`min-h-11 shrink-0 rounded-full border px-3 text-sm ${selectionMode ? MUSIC_ACTIVE_CHIP : 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)]'}`}
+              >
+                {selectionMode ? 'Selecting' : 'Select'}
+              </button>
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                aria-pressed={Boolean(activePlaylist)}
+                onClick={() => setPlaylistsOpen(true)}
+                className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-3 text-sm ${activePlaylist ? MUSIC_ACTIVE_CHIP : 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)]'}`}
+              >
+                <ListMusic size={14} aria-hidden="true" /> {activePlaylist ? activePlaylist.name : 'Playlists'}
+                {playlists.length > 0 && !activePlaylist && <span className="text-[11px] text-[var(--muted-2)]">{playlists.length}</span>}
+              </button>
               <button
                 type="button"
                 aria-haspopup="dialog"
@@ -563,7 +658,20 @@ export function MusicModule({
                     const duration = mediaDuration(item);
                     const provenance = mediaProvenance(item);
                     return (
-                      <li key={item.id} className="flex min-h-16 items-center gap-3 px-3 py-2">
+                      <li key={item.id} className={clsx('flex min-h-16 items-center gap-3 px-3 py-2', selectionMode && selectedIds.has(item.id) && 'bg-[var(--accent-music-soft)]')}>
+                        {selectionMode && (
+                          <span
+                            aria-hidden="true"
+                            className={clsx(
+                              'grid size-6 shrink-0 place-items-center rounded-full border',
+                              selectedIds.has(item.id)
+                                ? 'border-[var(--accent-music)] bg-[var(--accent-music)] text-[var(--bg)]'
+                                : 'border-[var(--border-2)] text-transparent',
+                            )}
+                          >
+                            <Check size={13} />
+                          </span>
+                        )}
                         <span className="w-5 shrink-0 text-center font-mono text-xs tabular-nums text-[var(--muted)]">
                           {playingEntry?.id === item.id ? (
                             <AudioBars playing={isPlaying} className="mx-auto text-[var(--accent-music)]" />
@@ -576,6 +684,10 @@ export function MusicModule({
                           onClick={() => {
                             if (longPressFired.current) {
                               longPressFired.current = false;
+                              return;
+                            }
+                            if (selectionMode) {
+                              toggleSelected(item.id);
                               return;
                             }
                             if (onPlay) onPlay(item, group.tracks);
@@ -595,9 +707,11 @@ export function MusicModule({
                           onPointerCancel={cancelLongPress}
                           onContextMenu={(event) => {
                             event.preventDefault();
-                            setActionItem(item);
+                            if (selectionMode) toggleSelected(item.id);
+                            else setActionItem(item);
                           }}
-                          aria-label={onPlay ? `Play ${item.title}` : `View details for ${item.title}`}
+                          aria-pressed={selectionMode ? selectedIds.has(item.id) : undefined}
+                          aria-label={selectionMode ? `${selectedIds.has(item.id) ? 'Deselect' : 'Select'} ${item.title}` : onPlay ? `Play ${item.title}` : `View details for ${item.title}`}
                           className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-left focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--accent-music)]"
                         >
                           <span className="h-11 w-11 shrink-0">
@@ -638,7 +752,12 @@ export function MusicModule({
                         >
                           <Info aria-hidden="true" size={17} />
                         </button>
-                        <TrackQueueActions item={item} onUpdateItem={onUpdateItem} />
+                        <TrackQueueActions
+                          item={item}
+                          onUpdateItem={onUpdateItem}
+                          onAddToPlaylist={() => setAddToPlaylistItem(item)}
+                          onRemoveFromPlaylist={activePlaylist ? () => void removeFromPlaylist(activePlaylist.id, item.id).catch(() => undefined) : undefined}
+                        />
                       </li>
                     );
                   })}
@@ -650,6 +769,27 @@ export function MusicModule({
       </div>
 
       {equalizerOpen && <EqualizerSheet onClose={() => setEqualizerOpen(false)} />}
+      {playlistsOpen && (
+        <PlaylistsSheet
+          activeId={playlistId}
+          onClose={() => setPlaylistsOpen(false)}
+          counts={new Map(playlists.map((playlist) => [playlist.id, playlistTracks(playlist, audio).length]))}
+          onOpen={(playlist: Playlist) => {
+            setPlaylistId(playlist.id);
+            setSmart('');
+            setGenre('');
+            setOrganizationId('');
+            setPlaylistsOpen(false);
+          }}
+        />
+      )}
+      {addToPlaylistItem && (
+        <AddToPlaylistSheet
+          item={addToPlaylistItem}
+          onClose={() => setAddToPlaylistItem(null)}
+          onAdded={() => setActionNotice('Added to playlist.')}
+        />
+      )}
       {chartsOpen && (
         <Sheet labelledBy="top-charts-title" onClose={() => setChartsOpen(false)} size="full">
           <div className="flex items-start justify-between gap-3 px-5 pb-3 pt-4 sm:px-6">
@@ -702,6 +842,59 @@ export function MusicModule({
             )}
           </div>
         </Sheet>
+      )}
+      {selectionMode && (
+        <div className="fixed inset-x-3 bottom-[calc(var(--safe-area-bottom)+84px)] z-[60] mx-auto flex max-w-xl flex-wrap items-center gap-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-2 shadow-xl">
+          <span className="px-2 text-sm font-semibold tabular-nums">{selectedIds.size} selected</span>
+          <button
+            type="button"
+            disabled={selectedTracks.length === 0}
+            onClick={() => {
+              selectedTracks.forEach((track) => enqueueTracks(entryFrom(track), 'later'));
+              setActionNotice(`${selectedTracks.length} tracks added to the queue.`);
+              exitSelection();
+            }}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--border)] px-3 text-sm font-medium disabled:opacity-40"
+          >
+            <ListPlus size={15} aria-hidden="true" /> Queue
+          </button>
+          <button
+            type="button"
+            disabled={selectedTracks.length === 0}
+            onClick={() => {
+              void Promise.all(selectedTracks.map((track) =>
+                updateItem({ ...track, metadata: { ...track.metadata, favorite: true } }),
+              ))
+                .then(() => setActionNotice('Added to Liked.'))
+                .catch(() => setActionNotice('Some tracks could not be liked.'))
+                .finally(exitSelection);
+            }}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--border)] px-3 text-sm font-medium disabled:opacity-40"
+          >
+            <Heart size={15} aria-hidden="true" /> Like
+          </button>
+          <button
+            type="button"
+            disabled={selectedTracks.length === 0}
+            onClick={() => {
+              void Promise.all(selectedTracks.map((track) => useLibraryStore.getState().removeItem(track.id)))
+                .then(() => setActionNotice('Removed from OG. The files on your device are untouched.'))
+                .catch(() => setActionNotice('Some tracks could not be removed.'))
+                .finally(exitSelection);
+            }}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--border)] px-3 text-sm font-medium text-[var(--danger)] disabled:opacity-40"
+          >
+            <Trash2 size={15} aria-hidden="true" /> Remove
+          </button>
+          <button
+            type="button"
+            aria-label="Close selection"
+            onClick={exitSelection}
+            className="ml-auto grid size-11 place-items-center rounded-xl text-[var(--muted)] hover:bg-[var(--hover)]"
+          >
+            <X size={17} aria-hidden="true" />
+          </button>
+        </div>
       )}
       {actionNotice && (
         <p role="status" className="fixed inset-x-4 bottom-[calc(var(--safe-area-bottom)+96px)] z-[70] mx-auto max-w-md rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-center text-xs text-[var(--muted)] shadow-lg">

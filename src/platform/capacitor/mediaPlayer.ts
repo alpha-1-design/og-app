@@ -77,6 +77,7 @@ interface NativeMediaPlayerPlugin {
   readEmbeddedLyrics(options: { uri: string }): Promise<{ text: string }>;
   listTracks(): Promise<{ tracks: MediaTrackInfo[] }>;
   setEqualizer(options: { enabled: boolean; gains: number[] }): Promise<void>;
+  setSleepFade(options: { delayMs: number }): Promise<void>;
   selectTrack(options: { type: string; groupId: string; trackIndex: number }): Promise<void>;
   clearTrackOverride(options: { type: string }): Promise<void>;
   addListener(
@@ -258,6 +259,11 @@ export const mediaPlayer = {
 
   listTracks(): Promise<MediaTrackInfo[]> {
     return nativeMediaPlayer.listTracks().then((result) => result.tracks);
+  },
+
+  /** Sleep timer: fade the last 15 seconds and pause; 0 cancels. */
+  async setSleepFade(delayMs: number): Promise<void> {
+    await nativeMediaPlayer.setSleepFade({ delayMs: Math.max(0, Math.round(delayMs)) });
   },
 
   /** Applies the five-band curve to the running audio session. */

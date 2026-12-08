@@ -192,3 +192,37 @@ Settings, and Music had no equalizer at all.
 - **Headphones and focus.** `PlaybackService` now pauses on
   `ACTION_AUDIO_BECOMING_NOISY`, pauses on transient focus loss (calls) and ducks
   to 25% for `CAN_DUCK`, restoring full volume on gain.
+
+## Library and playback depth (2026-12-08, round 4)
+
+Tester feedback: the gaps listed after round 3 should be real, not a note in the
+hand-off.
+
+- **Manual playlists** (`services/playlists.ts`, `store/usePlaylistStore.ts`,
+  `components/music/PlaylistSheets.tsx`): create, name, delete, add from any
+  track's menu, remove one track or select many. Stored in the `playlists`
+  database store as ordered ids; tracks that leave the library are skipped, never
+  resurrected. The Music screen gets a Playlists chip that opens the list and
+  filters to the chosen list, with the active name in the header.
+- **Albums / Artists / Folders** view switch in Music; "Recently played" joins the
+  sort menu, and folder grouping falls back to "Unsorted" when a file has no path.
+- **Multi-select in Music and Movies**: a Select chip turns rows/posters into
+  checkboxes with a bottom bar. Music queues, likes or removes the selection from
+  OG; Movies marks watched/unwatched, adds to the watchlist or removes from OG.
+  "Remove" never touches the file on the device.
+- **Sleep timer** fades the last 15 s and pauses on Android
+  (`PlaybackService.setSleepFade`, plugin `setSleepFade`) and in the web player;
+  "End of track" sets the deadline to the current track's end. Pausing cancels
+  the fade and resuming re-arms the remaining time.
+- **Lyric nudge**: ±0.5 s controls in the lyrics panel, saved per track as
+  `metadata.lyricsOffsetMs`; stage and active-line highlighting both use the
+  shifted times.
+- **Series auto-advance**: films now play with the filtered list as their queue,
+  so the next episode starts when one ends instead of stopping dead.
+- Not done in this round, and not claimed: gapless/crossfade, ReplayGain-style
+  volume levelling, attaching an external subtitle file from storage, subtitle
+  size/timing, video zoom/tap-lock, trash auto-purge, EXIF details, per-output
+  equalizer memory.
+- Verified: `npx tsc -b --noEmit`, `npm run lint`, `npm run test:run`,
+  `npm run build`. New Java is CI-compile-only; sleep fade and series advance were
+  not heard on a device.
