@@ -636,12 +636,6 @@ public class DeviceScannerPlugin extends Plugin {
     }
 
     /**
-     * Opens an http(s) link in the user's browser. OG itself has no network
-     * stack; this hands the URL to Android so lookups happen in a browser the
-     * user already trusts and never inside the library.
-     */
-    @PluginMethod
-    /**
      * One user-initiated https GET for the artwork and lyrics pickers. The
      * WebView's own fetch is subject to CORS; this stays on the native side so
      * a chosen cover can be downloaded and stored on the device. Nothing calls
@@ -704,6 +698,11 @@ public class DeviceScannerPlugin extends Plugin {
         }, "og-http-get").start();
     }
 
+    /**
+     * Opens an http(s) link in the user's browser. OG itself has no network
+     * stack; this hands the URL to Android so lookups happen in a browser the
+     * user already trusts and never inside the library.
+     */
     @PluginMethod
     public void openExternal(PluginCall call) {
         String value = call.getString("url", "");
