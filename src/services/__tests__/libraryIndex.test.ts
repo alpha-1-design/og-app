@@ -95,6 +95,27 @@ describe('LibraryIndex', () => {
     expect(results.groups.video.count).toBe(1);
   });
 
+  it('syncs changes without reindexing untouched items', () => {
+    const index = new LibraryIndex();
+    const kept = item('kept note', { kind: 'note', metadata: { body: 'original body' } });
+    const gone = item('gone note', { kind: 'note' });
+    const added = item('added note', { kind: 'note' });
+    index.sync([kept, gone]);
+    expect(index.search('original').total).toBe(1);
+
+    // Same object: nothing to redo.
+    index.sync([kept]);
+    expect(index.search('original').total).toBe(1);
+
+    // A replaced object is re-indexed; removed ids drop out of every posting.
+    const edited = { ...kept, metadata: { body: 'rewritten body' } };
+    index.sync([edited, added]);
+    expect(index.search('original').total).toBe(0);
+    expect(index.search('rewritten').hits.map(({ item: hit }) => hit.id)).toEqual(['kept note']);
+    expect(index.search('gone').total).toBe(0);
+    expect(index.search('added').total).toBe(1);
+  });
+
   it('ranks recents above untouched items', () => {
     const index = new LibraryIndex();
     index.addAll([item('old hit'), item('new hit')]);

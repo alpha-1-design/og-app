@@ -1,7 +1,7 @@
 import { clsx } from 'clsx';
 import { ChevronRight, Clapperboard, FileText, Image, Music2, Search, StickyNote, X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { LibraryIndex } from '../../services/libraryIndex';
 import type { ItemKind, OgItem } from '../../types/OgItem';
@@ -34,11 +34,16 @@ const KIND_ICON: Record<ItemKind, LucideIcon> = {
 
 export function SearchModule({ items, loading = false, onOpen, className }: SearchModuleProps) {
   const [query, setQuery] = useState('');
+  // The index lives across renders and is brought up to date incrementally: a
+  // playback progress save replaces one item, and rebuilding shelved the whole
+  // library a second time while the user was typing.
+  const indexRef = useRef<LibraryIndex | null>(null);
   const index = useMemo(() => {
-    const next = new LibraryIndex();
+    const next = indexRef.current ?? new LibraryIndex();
+    indexRef.current = next;
     // Vault items must never surface in global search — the vault promises
     // its contents are hidden from every other surface, including this one.
-    next.addAll(items.filter((item) => !item.flags.vault));
+    next.sync(items.filter((item) => !item.flags.vault));
     return next;
   }, [items]);
   const results = useMemo(() => (query.trim() ? index.search(query) : null), [index, query]);

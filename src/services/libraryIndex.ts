@@ -1,6 +1,6 @@
 import type { OgItem } from '../types/OgItem';
 import { parseQuery, type Facet, type ParsedQuery } from './search/queryParser';
-import { searchableText } from './search/fields';
+import { matchesSearch, searchableText } from './search/fields';
 import { frecencyScore, highlight, type Highlight, type Touch } from './search/ranking';
 
 export interface SearchHit {
@@ -92,10 +92,11 @@ function matchesFacets(item: OgItem, facets: Facet[]): boolean {
 }
 
 function matchesText(item: OgItem, query: ParsedQuery): boolean {
-  const hay = haystack(item).toLowerCase();
+  // Field-by-field through the cached matcher instead of lowercasing the whole
+  // haystack: a library of lyrics re-allocated every lyric sheet per keystroke.
   return (
-    query.phrases.every((phrase) => hay.includes(phrase)) &&
-    query.excluded.every((term) => !hay.includes(term))
+    query.phrases.every((phrase) => matchesSearch(item, phrase)) &&
+    query.excluded.every((term) => !matchesSearch(item, term))
   );
 }
 
@@ -116,6 +117,24 @@ export class LibraryIndex {
 
   addAll(items: OgItem[]): void {
     items.forEach((item) => this.add(item));
+  }
+
+  /**
+   * Brings the index in line with the library without touching the items that
+   * did not change. Rebuilding from scratch on every store update re-tokenized
+   * every note body and lyric sheet, so a progress save every ten seconds while
+   * music played re-indexed the whole library behind the search screen.
+   */
+  sync(items: OgItem[]): void {
+    const seen = new Set<string>();
+    for (const item of items) {
+      seen.add(item.id);
+      if (this.items.get(item.id) === item) continue;
+      this.add(item);
+    }
+    for (const id of [...this.items.keys()]) {
+      if (!seen.has(id)) this.remove(id);
+    }
   }
 
   remove(id: string): void {

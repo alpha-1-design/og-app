@@ -70,4 +70,22 @@ describe('matchesSearch', () => {
     expect(matchesSearch(item(), '   ')).toBe(true);
     expect(searchableFields(item()).length).toBeGreaterThan(0);
   });
+
+  it('treats regex characters in the query as plain text', () => {
+    const file = item({ kind: 'document', title: 'Draft (v2).pdf', metadata: { description: 'cost [draft] 100%' } });
+
+    expect(matchesSearch(file, '(v2)')).toBe(true);
+    expect(matchesSearch(file, '[draft]')).toBe(true);
+    expect(matchesSearch(file, '100%')).toBe(true);
+    expect(matchesSearch(file, '.*')).toBe(false);
+  });
+
+  it('keeps matching after the same item object is searched repeatedly', () => {
+    const track = item({ metadata: { artist: 'Miles Davis', lyrics: 'So what' } });
+
+    expect(matchesSearch(track, 'miles')).toBe(true);
+    expect(matchesSearch(track, 'so what')).toBe(true);
+    expect(matchesSearch(track, 'coltrane')).toBe(false);
+    expect(matchesSearch(track, 'MILES')).toBe(true);
+  });
 });

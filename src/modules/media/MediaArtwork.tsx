@@ -18,6 +18,35 @@ const ARTWORK_CACHE_LIMIT = 160;
 const artworkCache = new Map<string, string | null>();
 const inFlight = new Map<string, Promise<string | null>>();
 
+/**
+ * Android decodes thumbnails off the JS thread but not for free: a grid scroll
+ * used to ask for every visible cell at once, and a fast fling could queue a
+ * hundred decodes and stall the WebView. Four at a time keeps the grid ahead of
+ * the finger without the burst.
+ */
+const MAX_CONCURRENT_DECODES = 4;
+let activeDecodes = 0;
+const decodeQueue: Array<() => void> = [];
+
+function scheduleDecode<T>(task: () => Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const run = () => {
+      activeDecodes += 1;
+      // `Promise.resolve().then` turns a native method that throws synchronously
+      // into a normal rejection, so one bad URI cannot stop the queue.
+      Promise.resolve()
+        .then(task)
+        .then(resolve, reject)
+        .finally(() => {
+          activeDecodes -= 1;
+          decodeQueue.shift()?.();
+        });
+    };
+    if (activeDecodes < MAX_CONCURRENT_DECODES) run();
+    else decodeQueue.push(run);
+  });
+}
+
 function cacheArtwork(id: string, value: string | null): void {
   artworkCache.delete(id);
   artworkCache.set(id, value);
@@ -52,15 +81,16 @@ async function loadDeviceArtwork(item: OgItem): Promise<string | null> {
   // Call inside the promise chain so a missing/older native method becomes a
   // handled miss instead of a synchronous unhandled error.
   const isAudio = item.kind === 'audio' || /^audio\//.test(item.mime ?? '');
-  const request = Promise.resolve()
-    .then(() => {
-      if (isAudio) {
-        return typeof deviceScanner.getArtwork === 'function' ? deviceScanner.getArtwork(uri) : null;
-      }
-      return typeof deviceScanner.getThumbnail === 'function'
-        ? deviceScanner.getThumbnail(uri, item.mime ?? '')
-        : null;
-    })
+  const request = scheduleDecode(() => {
+    if (isAudio) {
+      return typeof deviceScanner.getArtwork === 'function'
+        ? deviceScanner.getArtwork(uri)
+        : Promise.resolve(null);
+    }
+    return typeof deviceScanner.getThumbnail === 'function'
+      ? deviceScanner.getThumbnail(uri, item.mime ?? '')
+      : Promise.resolve(null);
+  })
     .then((result) => {
       cacheArtwork(item.id, result);
       if (result) rememberArtwork(item, result);
