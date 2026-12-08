@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { ArrowUpDown, Disc3, Heart, Info, Music2, Play, Search, Shuffle, X } from 'lucide-react';
+import { ArrowUpDown, Disc3, Heart, Info, Music2, Play, Search, Shuffle, SlidersHorizontal, X } from 'lucide-react';
 import { clsx } from 'clsx';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { ScrollRail } from '../../components/ScrollRail';
@@ -26,6 +26,9 @@ import { getPlatform } from '../../platform/runtime';
 import { MediaActionsSheet } from '../media/MediaActionsSheet';
 import { RenameDialog } from '../../components/ui/RenameDialog';
 import { Sheet } from '../../components/ui/Sheet';
+import { EqualizerSheet } from '../../components/player/EqualizerSheet';
+import { useEqualizerStore } from '../../store/useEqualizerStore';
+import { describeEqualizer } from '../../services/equalizer';
 
 type MusicSort = 'recent' | 'title' | 'artist' | 'album' | 'duration';
 type DeleteMode = 'device-media' | 'device-file' | 'library';
@@ -83,6 +86,8 @@ export function MusicModule({
   const [query, setQuery] = useState('');
   const [voiceNoteView, setVoiceNoteView] = useState(false);
   const [chartsOpen, setChartsOpen] = useState(false);
+  const [equalizerOpen, setEqualizerOpen] = useState(false);
+  const equalizerLabel = useEqualizerStore((state) => describeEqualizer(state.settings));
   const [genre, setGenre] = useState('');
   const [smart, setSmart] = useState<SmartPlaylistId | ''>('');
   const [organizationId, setOrganizationId] = useState('');
@@ -347,6 +352,17 @@ export function MusicModule({
                 onCreate={createOrganization}
                 onRemove={deleteOrganization}
               />
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                aria-label={`Equalizer, ${equalizerLabel}`}
+                title="Five-band equalizer with presets"
+                onClick={() => setEqualizerOpen(true)}
+                className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border border-[var(--border)] px-3 text-sm text-[var(--muted)] hover:bg-[var(--hover)]"
+              >
+                <SlidersHorizontal size={14} aria-hidden="true" /> Equalizer
+                {equalizerLabel !== 'Off' && <span className="text-[11px] text-[var(--accent-ink)]">{equalizerLabel}</span>}
+              </button>
               <button
                 type="button"
                 aria-haspopup="dialog"
@@ -633,6 +649,7 @@ export function MusicModule({
         )}
       </div>
 
+      {equalizerOpen && <EqualizerSheet onClose={() => setEqualizerOpen(false)} />}
       {chartsOpen && (
         <Sheet labelledBy="top-charts-title" onClose={() => setChartsOpen(false)} size="full">
           <div className="flex items-start justify-between gap-3 px-5 pb-3 pt-4 sm:px-6">
@@ -703,6 +720,7 @@ export function MusicModule({
           onOrganizationChange={(item, id, assigned) => void assignOrganization(item, id, assigned)}
           onDelete={() => { setDeleteTarget(selected); setSelected(null); }}
           onRename={() => { setRenameItem(selected); setSelected(null); }}
+          onItemChange={(updated) => setSelected(updated)}
         />
       )}
       {actionItem && (

@@ -1,7 +1,11 @@
-import { Check, CheckCheck, Pencil, Play, Scissors, Share2, Trash2, X } from 'lucide-react';
+import { useState } from 'react';
+import { Check, CheckCheck, ImagePlus, Mic2, Pencil, Play, Scissors, Share2, Trash2, X } from 'lucide-react';
 import type { OgItem } from '../../types/OgItem';
 import { useShareStore } from '../../store/useShareStore';
 import { formatMediaTime, formatMediaTimestamp, mediaDuration, mediaSize, mediaSource, mediaYear, metadataList, metadataNumber, metadataText } from './metadata';
+import { useLibraryStore } from '../../store/useLibraryStore';
+import { CoverArtSheet } from '../../components/media/CoverArtSheet';
+import { LyricsSearchSheet } from '../../components/player/LyricsSearchSheet';
 import { MediaArtwork } from './MediaArtwork';
 import type { MediaOrganization } from '../../types/MediaOrganization';
 import { Sheet } from '../../components/ui/Sheet';
@@ -21,6 +25,8 @@ interface MediaItemDetailProps {
   onTrim?: () => void;
   onDelete?: () => void;
   onRename?: () => void;
+  /** Keeps the module's selected copy in sync after artwork or lyrics change. */
+  onItemChange?: (item: OgItem) => void;
 }
 
 const FORMAT_NAMES: Record<string, string> = {
@@ -63,7 +69,20 @@ export function MediaItemDetail({
   onTrim,
   onDelete,
   onRename,
+  onItemChange,
 }: MediaItemDetailProps) {
+  const [coverOpen, setCoverOpen] = useState(false);
+  const [lyricsOpen, setLyricsOpen] = useState(false);
+  const [coverNotice, setCoverNotice] = useState<string | null>(null);
+  const [infoNotice, setInfoNotice] = useState<string | null>(null);
+  const persistItem = (updated: OgItem) => useLibraryStore.getState().upsertItem(updated);
+  const applyLyrics = async (text: string) => {
+    const updated: OgItem = { ...item, metadata: { ...item.metadata, lyrics: text, lyricsSource: 'online' } };
+    await persistItem(updated);
+    onItemChange?.(updated);
+    setCoverNotice(null);
+    setInfoNotice('Lyrics saved to this track.');
+  };
   const duration = mediaDuration(item);
   const progress = item.progress && item.progress.pos > 0 ? item.progress.pos : undefined;
   const genres = metadataList(item, 'genres', 'genre');
@@ -87,6 +106,7 @@ export function MediaItemDetail({
   const subtitle = [artist, album].filter(Boolean).join(' · ');
 
   return (
+    <>
     <Sheet labelledBy="media-detail-title" size="screen" onClose={onClose}>
       <div className="px-5 pb-6 pt-3 sm:px-6">
         <div className="mb-5 flex items-center justify-between">
@@ -106,12 +126,36 @@ export function MediaItemDetail({
         <div className="flex gap-4">
           <div className={`shrink-0 ${kind === 'video' ? 'w-24' : 'w-24'}`}>
             <MediaArtwork item={item} shape={kind === 'video' ? 'poster' : 'square'} />
+            <div className="mt-2 grid gap-1.5">
+              <button
+                type="button"
+                onClick={() => setCoverOpen(true)}
+                className="flex min-h-10 w-full items-center justify-center gap-1 rounded-lg border border-[var(--border)] px-2 text-[11px] font-medium text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]"
+              >
+                <ImagePlus size={12} aria-hidden="true" /> Cover
+              </button>
+              {kind === 'audio' && (
+                <button
+                  type="button"
+                  onClick={() => setLyricsOpen(true)}
+                  className="flex min-h-10 w-full items-center justify-center gap-1 rounded-lg border border-[var(--border)] px-2 text-[11px] font-medium text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]"
+                >
+                  <Mic2 size={12} aria-hidden="true" /> Lyrics
+                </button>
+              )}
+            </div>
           </div>
           <div className="min-w-0 flex-1 pt-1">
             <h2 id="media-detail-title" className="break-words text-[22px] font-semibold leading-snug tracking-[-0.02em]">
               {item.title}
             </h2>
             {subtitle && <p className="mt-1.5 truncate text-sm text-[var(--muted)]">{subtitle}</p>}
+            {coverNotice && (
+              <p role="alert" className="mt-1.5 text-xs text-[var(--danger)]">{coverNotice}</p>
+            )}
+            {infoNotice && (
+              <p role="status" className="mt-1.5 text-xs text-[var(--muted)]">{infoNotice}</p>
+            )}
             {progress !== undefined && duration !== undefined && duration > 0 && (
               <div className="mt-4">
                 <div className="mb-1.5 flex justify-between text-xs text-[var(--muted)]">
@@ -251,5 +295,28 @@ export function MediaItemDetail({
         )}
       </div>
     </Sheet>
+    {coverOpen && (
+      <CoverArtSheet
+        item={item}
+        onClose={() => setCoverOpen(false)}
+        onSave={persistItem}
+        onApplied={(updated) => {
+          setCoverNotice(null);
+          setInfoNotice('Cover saved to this item.');
+          onItemChange?.(updated);
+        }}
+      />
+    )}
+    {lyricsOpen && kind === 'audio' && (
+      <LyricsSearchSheet
+        title={item.title}
+        artist={metadataText(item, 'artist', 'artists') ?? ''}
+        onClose={() => setLyricsOpen(false)}
+        onApply={(text) => {
+          void applyLyrics(text).catch(() => setCoverNotice('The lyrics could not be saved.'));
+        }}
+      />
+    )}
+    </>
   );
 }

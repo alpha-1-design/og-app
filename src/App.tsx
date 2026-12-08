@@ -45,8 +45,11 @@ export default function App() {
   useEffect(() => {
     if (status !== 'unlocked' || !lockEnabled) return;
     preloadPlaybackControls();
+    // The library is already in storage from the last session; only re-read it
+    // when a scan actually ran, so unlocking does not rebuild every item (and
+    // every search/artwork cache) for nothing.
     void autoDiscoverLibrary()
-      .then(() => useLibraryStore.getState().refresh())
+      .then((scanned) => (scanned > 0 ? useLibraryStore.getState().refresh() : undefined))
       .catch(() => undefined);
     // Escalation: three or more failed unlock attempts shorten the idle window to a quarter (min 1 minute).
     const baseMs = appConfig.auth.autoLockMinutes * 60_000;

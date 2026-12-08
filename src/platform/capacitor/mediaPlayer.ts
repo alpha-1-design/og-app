@@ -76,6 +76,7 @@ interface NativeMediaPlayerPlugin {
   setQueue(options: { queue?: string; queueToken?: string }): Promise<void>;
   readEmbeddedLyrics(options: { uri: string }): Promise<{ text: string }>;
   listTracks(): Promise<{ tracks: MediaTrackInfo[] }>;
+  setEqualizer(options: { enabled: boolean; gains: number[] }): Promise<void>;
   selectTrack(options: { type: string; groupId: string; trackIndex: number }): Promise<void>;
   clearTrackOverride(options: { type: string }): Promise<void>;
   addListener(
@@ -257,6 +258,14 @@ export const mediaPlayer = {
 
   listTracks(): Promise<MediaTrackInfo[]> {
     return nativeMediaPlayer.listTracks().then((result) => result.tracks);
+  },
+
+  /** Applies the five-band curve to the running audio session. */
+  async setEqualizer(settings: { enabled: boolean; gains: number[] }): Promise<void> {
+    await nativeMediaPlayer.setEqualizer({
+      enabled: settings.enabled === true,
+      gains: settings.gains.slice(0, 5).map((gain) => (Number.isFinite(gain) ? gain : 0)),
+    });
   },
 
   async selectTrack(type: 'audio' | 'text' | 'video', groupId: string, trackIndex: number): Promise<void> {

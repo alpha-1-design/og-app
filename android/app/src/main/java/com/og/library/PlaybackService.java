@@ -5,15 +5,18 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
+import android.media.audiofx.Equalizer;
 import android.net.Uri;
 import android.os.Binder;
 import android.os.Build;
@@ -108,6 +111,21 @@ public class PlaybackService extends Service {
     private Player.Listener playerListener;
     private Runnable stopIdle;
 
+    /** Android's own five-band equalizer, attached to the playback session. */
+    private Equalizer equalizer;
+    private int equalizerSession;
+    private static boolean equalizerEnabled;
+    private static double[] equalizerGains = {0, 0, 0, 0, 0};
+    private static final double[] EQUALIZER_BANDS = {60, 230, 910, 3600, 14000};
+
+    /** Headphones out, Bluetooth gone: pause immediately. */
+    private final BroadcastReceiver becomingNoisy = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (player != null) player.pause();
+        }
+    };
+
     private String currentUri;
     private String currentTitle = "Now playing";
     private String currentArtist = "";
@@ -135,9 +153,22 @@ public class PlaybackService extends Service {
         instance = this;
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         focusListener = focusChange -> {
-            if (focusChange == AudioManager.AUDIOFOCUS_LOSS && player != null) player.pause();
+            if (player == null) return;
+            if (focusChange == AudioManager.AUDIOFOCUS_LOSS
+                || focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                // A call, the assistant or another player: stop instead of
+                // playing into a conversation.
+                player.pause();
+            } else if (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+                player.setVolume(0.25f);
+            } else if (focusChange == AudioManager.AUDIOFOCUS_GAIN) {
+                player.setVolume(1f);
+            }
         };
         createChannel();
+        // Pulling headphones or disconnecting Bluetooth must never leave the
+        // phone playing out loud.
+        registerReceiver(becomingNoisy, new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY));
         MediaSessionHolder.getOrCreate(getApplicationContext());
         // Vendor hardware decoders sometimes fail to initialise for a single
         // file. Without a fallback ExoPlayer keeps the audio renderer running
@@ -146,6 +177,7 @@ public class PlaybackService extends Service {
         DefaultRenderersFactory renderers = new DefaultRenderersFactory(getApplicationContext())
             .setEnableDecoderFallback(true);
         player = new ExoPlayer.Builder(getApplicationContext(), renderers).build();
+        applyEqualizer();
         playerListener = new Player.Listener() {
             @Override
             public void onMediaMetadataChanged(MediaMetadata mediaMetadata) {
@@ -160,6 +192,8 @@ public class PlaybackService extends Service {
             @Override
             public void onPlaybackStateChanged(int playbackState) {
                 refreshSessionAndNotification();
+                // The audio session exists once the renderer is ready; attach then.
+                if (playbackState == Player.STATE_READY) applyEqualizer();
                 if (playbackState == Player.STATE_ENDED) {
                     // Keep the session alive so play/next still work after the
                     // last item instead of leaving a dead button behind.
@@ -246,8 +280,14 @@ public class PlaybackService extends Service {
     @Override
     public void onDestroy() {
         if (instance == this) instance = null;
+        try {
+            unregisterReceiver(becomingNoisy);
+        } catch (IllegalArgumentException ignored) {
+            // Never registered (service died unusually early).
+        }
         cancelStopIdle();
         handler.removeCallbacksAndMessages(null);
+        releaseEqualizer();
         if (player != null) {
             player.removeListener(playerListener);
             try {
@@ -551,6 +591,78 @@ public class PlaybackService extends Service {
             svc.player.play();
             svc.refreshSessionAndNotification();
         });
+    }
+
+    /**
+     * Applies the saved five-band curve to the current audio session. Safe to
+     * call before playback: it simply does nothing until a session exists.
+     */
+    private void applyEqualizer() {
+        if (player == null) return;
+        try {
+            int session = player.getAudioSessionId();
+            if (session == 0) return;
+            if (equalizer == null || equalizerSession != session) {
+                releaseEqualizer();
+                equalizer = new Equalizer(0, session);
+                equalizerSession = session;
+            }
+            equalizer.setEnabled(equalizerEnabled);
+            if (!equalizerEnabled) return;
+            short bands = equalizer.getNumberOfBands();
+            short[] range = equalizer.getBandLevelRange();
+            for (short band = 0; band < bands; band++) {
+                float hz = equalizer.getCenterFreq(band) / 1000f;
+                double gain = gainForFrequency(hz);
+                int millibels = (int) Math.round(gain * 100);
+                millibels = Math.max(range[0], Math.min(range[1], millibels));
+                equalizer.setBandLevel(band, (short) millibels);
+            }
+        } catch (RuntimeException ignored) {
+            // No audio effect engine on this device (or the session went away).
+        }
+    }
+
+    /** Our five bands mapped onto whatever band count the device exposes. */
+    private static double gainForFrequency(float hz) {
+        double best = 0;
+        double bestDistance = Double.MAX_VALUE;
+        double safeHz = Math.max(20, hz);
+        for (int index = 0; index < EQUALIZER_BANDS.length && index < equalizerGains.length; index++) {
+            double distance = Math.abs(Math.log(safeHz / EQUALIZER_BANDS[index]));
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                best = equalizerGains[index];
+            }
+        }
+        return Math.max(-12, Math.min(12, best));
+    }
+
+    private void releaseEqualizer() {
+        if (equalizer == null) return;
+        try {
+            equalizer.setEnabled(false);
+            equalizer.release();
+        } catch (RuntimeException ignored) {
+            // Already released by the framework.
+        }
+        equalizer = null;
+    }
+
+    /** Called by the JS bridge; the curve is remembered even with no session yet. */
+    static boolean setEqualizer(boolean enabled, double[] gains) {
+        equalizerEnabled = enabled;
+        double[] next = new double[EQUALIZER_BANDS.length];
+        for (int index = 0; index < next.length; index++) {
+            next[index] = gains != null && index < gains.length && Double.isFinite(gains[index])
+                ? Math.max(-12, Math.min(12, gains[index]))
+                : 0;
+        }
+        equalizerGains = next;
+        PlaybackService svc = instance;
+        if (svc == null || svc.player == null) return false;
+        svc.handler.post(svc::applyEqualizer);
+        return true;
     }
 
     /**

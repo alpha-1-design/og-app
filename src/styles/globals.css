@@ -770,3 +770,94 @@ html[data-og-view='vt-back'] ::view-transition-new(og-module) {
 @media (prefers-reduced-motion: reduce) {
   .og-player-enter { animation: none; }
 }
+
+/* ---- Depth ----
+   A quiet two-pool glow behind the app shell and a lit top edge on cards.
+   Both are colour-neutral enough to work on all three palettes; OLED uses
+   weaker values so black stays black. */
+.og-ambient {
+  background-image:
+    radial-gradient(120% 80% at 50% -14%, var(--bg-glow-a), transparent 62%),
+    radial-gradient(90% 70% at 96% 108%, var(--bg-glow-b), transparent 58%);
+}
+
+.og-card {
+  background-color: var(--surface);
+  background-image: var(--surface-sheen);
+  border: 1px solid var(--border);
+  box-shadow: inset 0 1px 0 var(--edge-light), var(--shadow-sm);
+}
+
+/* ---- Lyrics stage ----
+   Three slow colour pools derived from the cover art. Blur is static per blob
+   (no animating filters) so this stays cheap on a phone GPU. */
+@keyframes og-lyric-drift-a {
+  from { transform: translate3d(-4%, -2%, 0) scale(1); }
+  to { transform: translate3d(6%, 5%, 0) scale(1.12); }
+}
+
+@keyframes og-lyric-drift-b {
+  from { transform: translate3d(5%, 4%, 0) scale(1.08); }
+  to { transform: translate3d(-6%, -5%, 0) scale(1); }
+}
+
+@keyframes og-lyric-drift-c {
+  from { transform: translate3d(0, 6%, 0) scale(1); }
+  to { transform: translate3d(4%, -6%, 0) scale(1.16); }
+}
+
+.og-lyric-blob {
+  position: absolute;
+  border-radius: 999px;
+  filter: blur(72px);
+  opacity: 0.55;
+  will-change: transform;
+  animation: og-lyric-drift-a 26s ease-in-out infinite alternate;
+}
+
+.og-lyric-blob-a { top: -18%; left: -16%; width: 80%; height: 72%; }
+
+.og-lyric-blob-b {
+  right: -18%;
+  bottom: -22%;
+  width: 84%;
+  height: 76%;
+  opacity: 0.45;
+  animation-name: og-lyric-drift-b;
+  animation-duration: 31s;
+}
+
+.og-lyric-blob-c {
+  top: 24%;
+  left: 18%;
+  width: 66%;
+  height: 58%;
+  opacity: 0.38;
+  animation-name: og-lyric-drift-c;
+  animation-duration: 37s;
+}
+
+.og-lyric-scroller {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 18%, #000 82%, transparent 100%);
+  mask-image: linear-gradient(180deg, transparent 0, #000 18%, #000 82%, transparent 100%);
+}
+
+.og-lyric-scroller::-webkit-scrollbar { display: none; }
+
+.og-lyric-line {
+  text-shadow: 0 2px 28px rgba(0, 0, 0, 0.55);
+}
+
+.og-lyric-active {
+  transform: scale(1.02);
+  text-shadow:
+    0 0 38px var(--stage-glow, rgba(255, 255, 255, 0.35)),
+    0 2px 24px rgba(0, 0, 0, 0.7);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .og-lyric-blob { animation: none; }
+  .og-lyric-line { transition: none; }
+}

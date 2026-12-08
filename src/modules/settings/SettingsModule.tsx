@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { ChevronRight, Fingerprint, Lock, Monitor, Moon, Sun, type LucideIcon } from 'lucide-react';
+import { ChevronRight, Fingerprint, Globe2, Lock, Monitor, Moon, Sun, type LucideIcon } from 'lucide-react';
 import { useTheme, type Theme } from '../../hooks/useTheme';
 import { useAppearanceStore } from '../../store/useAppearanceStore';
+import { useLookupStore } from '../../store/useLookupStore';
 import { usePrivacyStore } from '../../store/usePrivacyStore';
 import { useProfileStore } from '../../store/useProfileStore';
 import { useAuthStore } from '../../store/useAuthStore';
@@ -13,6 +14,7 @@ import { ProfileAvatar } from '../../components/profile/ProfileAvatar';
 import { Switch } from '../../components/ui/Switch';
 import { StorageSection } from '../../components/settings/StorageSection';
 import { AboutSection } from '../../components/settings/AboutSection';
+import { WhatsNewSection } from '../../components/settings/WhatsNewSection';
 import { OtherProductsSection } from '../../components/settings/OtherProductsSection';
 import type { Module } from '../../store/useOgStore';
 
@@ -56,6 +58,11 @@ export function SettingsModule({
   const setBiometricEnabled = useAuthStore((state) => state.setBiometricEnabled);
   const refreshBiometricAvailability = useAuthStore((state) => state.refreshBiometricAvailability);
   const itemCount = useLibraryStore((state) => state.items.length);
+  const onlineLookup = useLookupStore((state) => state.onlineLookup);
+  const lookupSaving = useLookupStore((state) => state.saving);
+  const lookupError = useLookupStore((state) => state.error);
+  const setOnlineLookup = useLookupStore((state) => state.setOnlineLookup);
+  const loadLookup = useLookupStore((state) => state.load);
   const [biometricError, setBiometricError] = useState<string | null>(null);
   const [lockDisableOpen, setLockDisableOpen] = useState(false);
   const [disablePassphrase, setDisablePassphrase] = useState('');
@@ -67,6 +74,10 @@ export function SettingsModule({
   useEffect(() => {
     void refreshBiometricAvailability();
   }, [refreshBiometricAvailability]);
+
+  useEffect(() => {
+    void loadLookup();
+  }, [loadLookup]);
 
   useEffect(() => {
     let cancelled = false;
@@ -333,6 +344,37 @@ export function SettingsModule({
           </button>
         </div>
       </section>
+
+      <section aria-labelledby="lookup-heading" className="space-y-3">
+        <SectionHeading id="lookup-heading" title="Online lookup" />
+        <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="flex items-center gap-1.5 text-sm font-medium">
+                <Globe2 size={15} aria-hidden="true" className="text-[var(--muted)]" /> Find cover art and lyrics online
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-[var(--muted)]">
+                When you search for a cover or a lyric sheet, OG asks iTunes and LRCLIB. Turning this off keeps the
+                library completely offline: saved artwork and lyrics still open as normal.
+              </p>
+            </div>
+            <Switch
+              checked={onlineLookup}
+              label="Find cover art and lyrics online"
+              onChange={(enabled) => void setOnlineLookup(enabled).catch(() => undefined)}
+            />
+          </div>
+          {lookupSaving && <p className="mt-2 text-xs text-[var(--muted)]">Saving…</p>}
+          {lookupError && <p role="alert" className="mt-2 text-xs text-[var(--danger)]">{lookupError}</p>}
+          {!onlineLookup && (
+            <p className="mt-2 rounded-lg bg-[var(--surface-2)] px-3 py-2 text-xs text-[var(--muted)]">
+              Offline: searches are unavailable, and automatic lyric lookup is skipped when a track starts.
+            </p>
+          )}
+        </div>
+      </section>
+
+      <WhatsNewSection />
 
       <AboutSection />
 

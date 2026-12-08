@@ -6,7 +6,33 @@ import type { OgItem } from '../types/OgItem';
 
 const SAVE_CHUNK = 400;
 const AUTO_SCAN_KEY = 'og.autoScanAt';
-const AUTO_SCAN_INTERVAL_MS = 5 * 60_000;
+// Cold starts used to rescan the whole device because the "last scanned" mark
+// lived in sessionStorage, which Android clears when the process dies. Half an
+// hour between automatic scans keeps a reopened app instant; the explicit
+// "Refresh" buttons still scan on demand.
+const AUTO_SCAN_INTERVAL_MS = 30 * 60_000;
+
+function readAutoScanAt(): number {
+  for (const store of [window.sessionStorage, window.localStorage]) {
+    try {
+      const value = Number(store.getItem(AUTO_SCAN_KEY) ?? 0) || 0;
+      if (value > 0) return value;
+    } catch {
+      // Private mode can block either store; the other one may still answer.
+    }
+  }
+  return 0;
+}
+
+function writeAutoScanAt(now: number): void {
+  for (const store of [window.sessionStorage, window.localStorage]) {
+    try {
+      store.setItem(AUTO_SCAN_KEY, String(now));
+    } catch {
+      // The in-flight promise still prevents duplicate scans in this session.
+    }
+  }
+}
 const PENDING_DOWNLOADS_KEY = 'og.pendingDownloads';
 
 /** One scan pass is shared by every caller so two screens never hash the library twice. */
@@ -178,18 +204,8 @@ export function autoDiscoverLibrary(): Promise<number> {
   // A scan already running (e.g. the Files screen opening) is the refresh; join it.
   if (scanInFlight) return scanInFlight;
   const now = Date.now();
-  let last = 0;
-  try {
-    last = Number(window.sessionStorage.getItem(AUTO_SCAN_KEY) ?? 0) || 0;
-  } catch {
-    /* private mode can block session storage */
-  }
-  if (now - last < AUTO_SCAN_INTERVAL_MS) return Promise.resolve(0);
-  try {
-    window.sessionStorage.setItem(AUTO_SCAN_KEY, String(now));
-  } catch {
-    /* the in-flight promise still prevents duplicate scans */
-  }
+  if (now - readAutoScanAt() < AUTO_SCAN_INTERVAL_MS) return Promise.resolve(0);
+  writeAutoScanAt(now);
   return scanDeviceLibrary();
 }
 

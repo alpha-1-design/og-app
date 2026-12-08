@@ -635,6 +635,98 @@ public class DeviceScannerPlugin extends Plugin {
         }
     }
 
+    /**
+     * Opens an http(s) link in the user's browser. OG itself has no network
+     * stack; this hands the URL to Android so lookups happen in a browser the
+     * user already trusts and never inside the library.
+     */
+    @PluginMethod
+    /**
+     * One user-initiated https GET for the artwork and lyrics pickers. The
+     * WebView's own fetch is subject to CORS; this stays on the native side so
+     * a chosen cover can be downloaded and stored on the device. Nothing calls
+     * it on its own: only an explicit search or cover tap does.
+     */
+    @PluginMethod
+    public void httpGet(PluginCall call) {
+        String urlValue = call.getString("url", "");
+        if (urlValue == null || !urlValue.startsWith("https://")) {
+            call.reject("Online lookups use https only.");
+            return;
+        }
+        Integer requestedValue = call.getInt("maxBytes", 1500000);
+        final int maxBytes = Math.max(1024, Math.min(requestedValue == null ? 1500000 : requestedValue, 8388608));
+        new Thread(() -> {
+            java.net.HttpURLConnection connection = null;
+            try {
+                connection = (java.net.HttpURLConnection) new java.net.URL(urlValue).openConnection();
+                connection.setConnectTimeout(12000);
+                connection.setReadTimeout(20000);
+                connection.setInstanceFollowRedirects(true);
+                connection.setRequestProperty("Accept", "*/*");
+                connection.setRequestProperty("User-Agent", "OG/1.0 (Android; local library)");
+                int status = connection.getResponseCode();
+                if (status < 200 || status >= 300) {
+                    call.reject("The lookup service answered " + status + ".");
+                    return;
+                }
+                String contentType = connection.getContentType();
+                String mime = contentType == null ? "" : contentType.split(";")[0].trim().toLowerCase(java.util.Locale.US);
+                InputStream stream = connection.getInputStream();
+                ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+                byte[] chunk = new byte[8192];
+                int read;
+                int total = 0;
+                while ((read = stream.read(chunk)) != -1) {
+                    total += read;
+                    if (total > maxBytes) {
+                        call.reject("The lookup answer was too large.");
+                        return;
+                    }
+                    buffer.write(chunk, 0, read);
+                }
+                byte[] bytes = buffer.toByteArray();
+                JSObject result = new JSObject();
+                result.put("status", status);
+                result.put("contentType", mime);
+                if (mime.startsWith("image/")) {
+                    result.put("base64", Base64.encodeToString(bytes, Base64.NO_WRAP));
+                } else {
+                    result.put("text", new String(bytes, StandardCharsets.UTF_8));
+                }
+                call.resolve(result);
+            } catch (Exception exception) {
+                String message = exception.getMessage();
+                call.reject(message == null || message.isEmpty() ? "The online lookup failed." : message);
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        }, "og-http-get").start();
+    }
+
+    @PluginMethod
+    public void openExternal(PluginCall call) {
+        String value = call.getString("url", "");
+        Uri uri = value == null ? null : Uri.parse(value);
+        String scheme = uri == null ? null : uri.getScheme();
+        if (scheme == null || !("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))) {
+            call.reject("Only http and https links can be opened.");
+            return;
+        }
+        try {
+            Intent view = new Intent(Intent.ACTION_VIEW, uri);
+            view.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            if (view.resolveActivity(getContext().getPackageManager()) == null) {
+                call.reject("No installed app can open links.");
+                return;
+            }
+            getContext().startActivity(view);
+            call.resolve();
+        } catch (Exception exception) {
+            call.reject("The link could not be opened.", exception);
+        }
+    }
+
     /** Shares several selected files through Android's own share chooser. */
     @PluginMethod
     public void shareFiles(PluginCall call) {

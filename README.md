@@ -35,10 +35,13 @@ Android build renders the same surfaces.
   a reversible **OG Trash** separate from deleting from the device.
 - **Photos** — full-screen viewer, pinch/pan, editor, set as wallpaper, details.
 - **Music** — songs, albums, artists, playlists, queue, shuffle/repeat, sleep
-  timer, synced and plain lyrics (stored → embedded tags → `.lrc` → LRCLIB),
-  voice notes kept out of Songs, lock-screen controls.
-- **Movies** — posters, continue watching, series grouping, resume, playback
-  speed, subtitles and audio track selection, trim, watchlist.
+  timer, a five-band equalizer with presets, synced and plain lyrics (stored →
+  embedded tags → `.lrc` → in-app LRCLIB search and picker), an in-app cover-art
+  picker that saves the chosen cover to the track, voice notes kept out of Songs,
+  lock-screen controls.
+- **Movies** — posters (with an in-app poster picker), continue watching,
+  series grouping, resume, playback speed, subtitles and audio track selection,
+  trim, watchlist, delete from anywhere readable.
 - **Notes** — markdown notes, sticky board, tags, search, reminders with native
   alarms, voice-note attachments.
 - **Reader** — PDF (fits the whole page by default, width-fit on request), EPUB,

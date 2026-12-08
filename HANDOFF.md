@@ -133,3 +133,62 @@ Pulled `main` to `61e06f6` (brand icon, launch docs, release signing) and spent 
 - **Thumbnail decodes are queued instead of fired all at once.** A fast scroll used to issue one native decode per visible cell simultaneously; `MediaArtwork` now runs at most four (`MAX_CONCURRENT_DECODES`) and a synchronous native throw becomes a normal rejection so one bad URI cannot stall the queue.
 - **Dropped after measuring:** a shared `Intl.Collator` for title sorting. It measured 0.7 ms against 0.2 ms for `localeCompare` on 3,000 titles (V8 already fast-paths ASCII), so the change would have been a regression and was reverted.
 - Verified: `npx tsc -b --noEmit`, `npm run lint`, `npm run test:run` (479 tests / 82 files), `npm run build`. No device verification this round; the decode queue changes native bridge timing but not the plugin API.
+
+## Experience pass (2026-12-08, round 2)
+
+Tester feedback: the app keeps rebuilding its index, movies had no delete action, the palette reads flat, and there is room for a proper lyrics stage, cover-art lookup, dark-by-default and a What's New page.
+
+- **Indexes stop rebuilding.** `SearchModule` now owns one session-wide `LibraryIndex` instead of building a fresh one each time the screen mounts, and it is updated in place (`sync`) as items change. Automatic device discovery also no longer runs on every cold start: the "last scanned" mark moved from `sessionStorage` (Android clears it with the process) to `localStorage`, the window is 30 minutes, and unlocking only re-reads the library when a scan actually produced items. Manual Refresh buttons still scan immediately.
+- **Videos delete from anywhere.** `MoviesModule` required a `content://media/` path, so SAF movies and filesystem-walked videos showed no Delete action at all. It now matches Files: MediaStore rows go through Android's own confirmation, other readable storage is deleted through `deleteFile` after OG asks, and the confirmation explains which one is happening.
+- **Immersive lyrics stage** (`components/player/LyricsStage.tsx`, opened from the player's lyrics panel): full-screen, cover-palette colour pools drifting behind the words, the active line scaled and glowing, the rest sitting back behind a vignette. Timed lines seek on tap, a progress bar and play/pause sit at the bottom, and a rotate control turns the whole board sideways for a lyric-video read. Hardware Back closes it; reduced-motion stops the drifting.
+- **Cover-art lookup** (`services/coverArtSearch.ts`): songs without a cover get "Find cover", which opens an image search for "album + artist" in the system browser through a new `openExternal` plugin method (http/https only). OG itself opens no socket — the library stays offline and no permissions were added.
+- **Dark by default.** `config.json` and the appearance store now default to dark; first paint, the store mirror and the tests agree.
+- **What's New in Settings** (`components/settings/WhatsNewSection.tsx`): per-version highlights with a "New" badge that clears once opened.
+- **Depth pass.** New `--bg-glow-*`, `--surface-sheen` and `--edge-light` tokens per theme, a two-pool ambient glow behind the shell, richer card/panel shadows and a stronger glass blur. Cards read lit from above instead of flat.
+- Verified: `npx tsc -b --noEmit`, `npm run lint`, `npm run test:run` (484 tests / 83 files), `npm run build`. The `openExternal` Java method is CI-compile-only; nothing in this batch was checked on a device, and the lyrics stage and palette were not visually inspected in a browser this round.
+
+## Artwork, lyrics and equalizer (2026-12-08, round 3)
+
+Tester feedback: cover art should be searched and chosen inside OG and stay on the
+track permanently, lyrics search should work the same way and be switchable in
+Settings, and Music had no equalizer at all.
+
+- **In-app artwork picker** (`components/media/CoverArtSheet.tsx`,
+  `services/coverArtLookup.ts`). Opening "Cover" on a song or film searches iTunes
+  immediately with its album/artist or title, shows a grid of covers, and the one
+  tapped is downloaded through the native bridge, redrawn at 600 px as a JPEG and
+  stored in the item's own `metadata.artwork` with `artworkSource: 'custom'`. It
+  survives restarts and works offline; "Remove cover" drops only that custom
+  choice and leaves the file's embedded art alone. Replaces the round-2 browser
+  hand-off (the old `openCoverArtSearch` helper remains unused).
+- **In-app lyrics finder** (`components/player/LyricsSearchSheet.tsx`,
+  `services/lyricsSearch.ts`). Available from the player's lyrics panel and from
+  a song's details; searches LRCLIB, marks Synced vs Plain, previews the first
+  line, and the chosen sheet is parsed and saved to `metadata.lyrics` so the next
+  play is offline. Timed sheets still centre and seek.
+- **Online lookup is a setting** (`store/useLookupStore.ts`, Settings → Online
+  lookup, default on). Off means both pickers refuse before any request and
+  `resolveLyrics` skips its automatic LRCLIB fallback; stored, embedded and
+  sidecar lyrics and saved artwork keep working.
+- **Native https GET** (`DeviceScannerPlugin.httpGet`): Android-side fetch, so the
+  WebView's CORS rules cannot block a cover download. https only, 12 s connect,
+  20 s read, 8 MB cap, and it runs only from an explicit search or cover tap.
+- **Five-band equalizer** (`services/equalizer.ts`, `store/useEqualizerStore.ts`,
+  `components/player/EqualizerSheet.tsx`): on/off, Flat/Bass/Warm/Vocal/Rock/Pop/
+  Jazz/Classical presets and per-band sliders (−12…+12 dB). Reachable from the
+  Music filter row and the player's Playback menu. Saved in `app-settings` and
+  re-applied on launch/next track. Android uses `android.media.audiofx.Equalizer`
+  attached to ExoPlayer's audio session with our five centres mapped onto the
+  device's band count; the web build uses biquad filters on the audio element.
+- Verified: `npx tsc -b --noEmit`, `npm run lint`, `npm run test:run` (498 tests /
+  86 files), `npm run build`. Java changes are CI-compile-only and the equalizer
+  was not heard on a device; the pickers were not clicked through in a browser.
+
+- **Resume after relaunch.** `services/playerSession.ts` stores the current track,
+  queue, position, speed, shuffle/repeat in `localStorage` (debounced, capped at
+  200 queue entries). The store hydrates it paused on the mini player, and the
+  first play re-opens the engine at the saved position. Closing the player clears
+  the snapshot. Tests cover round-trip, junk rejection, clamping and clearing.
+- **Headphones and focus.** `PlaybackService` now pauses on
+  `ACTION_AUDIO_BECOMING_NOISY`, pauses on transient focus loss (calls) and ducks
+  to 25% for `CAN_DUCK`, restoring full volume on gain.

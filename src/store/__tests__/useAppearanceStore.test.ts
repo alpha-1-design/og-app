@@ -29,7 +29,7 @@ describe('useAppearanceStore', () => {
     const database = memoryDatabase();
     const appearance = createAppearanceStore(database);
     await appearance.getState().load();
-    expect(appearance.getState().theme).toBe('light');
+    expect(appearance.getState().theme).toBe('dark');
 
     await appearance.getState().saveTheme('oled');
 
@@ -50,7 +50,7 @@ describe('useAppearanceStore', () => {
     const database = memoryDatabase();
     await createAppearanceStore(database).getState().load();
 
-    expect(localStorage.getItem(THEME_MIRROR_KEY)).toBe('light');
+    expect(localStorage.getItem(THEME_MIRROR_KEY)).toBe('dark');
   });
 
   it('surfaces invalid saved appearance data', async () => {

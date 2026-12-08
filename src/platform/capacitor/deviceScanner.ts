@@ -20,6 +20,9 @@ interface NativeDeviceScannerPlugin {
   shareFile(options: { uri: string; title: string; mime: string }): Promise<void>;
   shareFiles(options: { uris: string[]; mime: string }): Promise<void>;
   openFile(options: { uri: string; mime: string }): Promise<void>;
+  openExternal(options: { url: string }): Promise<void>;
+  /** One user-initiated https GET; native fetch sidesteps WebView CORS. */
+  httpGet(options: { url: string; maxBytes?: number }): Promise<{ status?: number; contentType?: string; text?: string; base64?: string }>;
   setWallpaper(options: { uri: string; target: string }): Promise<void>;
   setLiveWallpaper(options: { uris: string[] }): Promise<void>;
   scanMedia(): Promise<{ items: OgItem[] }>;
@@ -54,6 +57,12 @@ interface DeviceScannerPlugin {
   /** Shares several files at once through its own chooser. */
   shareFiles(uris: string[], mime: string): Promise<void>;
   openFile(uri: string, mime: string): Promise<void>;
+  /** Opens an http(s) link in the system browser. */
+  openExternal(url: string): Promise<void>;
+  /** Fetches JSON as text (cover and lyrics lookup). https only. */
+  httpGetText(url: string, maxBytes?: number): Promise<string>;
+  /** Downloads an image as a data URL; used to save picked cover art. */
+  httpGetImage(url: string): Promise<string>;
   /** Writes a photo to the home screen, lock screen or both. */
   setWallpaper(uri: string, target: 'home' | 'lock' | 'both'): Promise<void>;
   /** Copies photos into an OG slideshow and opens Android's live wallpaper preview. */
@@ -292,6 +301,26 @@ export const deviceScanner: DeviceScannerPlugin = {
     if (!uri.startsWith('content://')) throw new Error('Android sharing requires a readable device file URI.');
     await nativeDeviceScanner.shareFile({ uri, title, mime });
   },
+  /** Hands an http(s) link to Android's browser; OG never fetches it itself. */
+  async openExternal(url: string): Promise<void> {
+    if (!/^https?:\/\//i.test(url)) throw new Error('Only web links can be opened in the browser.');
+    await nativeDeviceScanner.openExternal({ url });
+  },
+
+  async httpGetText(url: string, maxBytes = 1_500_000): Promise<string> {
+    if (!/^https:\/\//i.test(url)) throw new Error('Online lookups use https only.');
+    const result = await nativeDeviceScanner.httpGet({ url, maxBytes });
+    if (typeof result.text !== 'string') throw new Error('The lookup service did not answer with text.');
+    return result.text;
+  },
+  async httpGetImage(url: string): Promise<string> {
+    if (!/^https:\/\//i.test(url)) throw new Error('Cover art must come from an https link.');
+    const result = await nativeDeviceScanner.httpGet({ url, maxBytes: 8_000_000 });
+    const mime = typeof result.contentType === 'string' && result.contentType.startsWith('image/') ? result.contentType : 'image/jpeg';
+    if (typeof result.base64 !== 'string' || !result.base64) throw new Error('The image could not be downloaded.');
+    return `data:${mime};base64,${result.base64}`;
+  },
+
   async openFile(uri: string, mime: string): Promise<void> {
     if (!uri.startsWith('content://')) throw new Error('Opening a device file requires a readable content:// URI.');
     await nativeDeviceScanner.openFile({ uri, mime });

@@ -79,8 +79,8 @@
   --focus-ring: var(--focus-ring-width) solid var(--focus-ring-color);
 
   /* ---- glass ---- */
-  --glass-blur: 20px;
-  --glass-saturate: 1.7;
+  --glass-blur: 26px;
+  --glass-saturate: 1.9;
   --glass-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
 
   /* ---- safe areas: Capacitor injects --safe-area-inset-* ---- */
@@ -122,8 +122,15 @@
   --accent-glow: rgba(34, 164, 99, 0.18);
   --hover: rgba(232, 232, 218, 0.055);
   --selected: rgba(34, 164, 99, 0.1);
-  --shadow: 0 24px 70px -30px rgba(0, 0, 0, 0.9);
-  --shadow-sm: 0 10px 26px -16px rgba(0, 0, 0, 0.8);
+  /* Depth pass: surfaces are lit from above and cast a soft, wide shadow, and
+     the background carries two very quiet colour pools so flat panels stop
+     reading like stickers on a wall. */
+  --shadow: 0 30px 80px -34px rgba(0, 0, 0, 0.95), 0 2px 10px -6px rgba(0, 0, 0, 0.55);
+  --shadow-sm: 0 12px 30px -18px rgba(0, 0, 0, 0.85);
+  --bg-glow-a: rgba(34, 164, 99, 0.12);
+  --bg-glow-b: rgba(96, 128, 180, 0.07);
+  --surface-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0) 46%);
+  --edge-light: rgba(255, 255, 255, 0.07);
   --success: #4ade80;
   --warning: #fbbf24;
   --danger: #f87171;
@@ -169,8 +176,12 @@
   --accent-glow: rgba(18, 122, 70, 0.14);
   --hover: rgba(35, 42, 34, 0.045);
   --selected: rgba(18, 122, 70, 0.08);
-  --shadow: 0 18px 50px -24px rgba(35, 42, 34, 0.24);
-  --shadow-sm: 0 6px 18px -12px rgba(35, 42, 34, 0.24);
+  --shadow: 0 22px 60px -28px rgba(35, 42, 34, 0.28), 0 1px 3px -1px rgba(35, 42, 34, 0.12);
+  --shadow-sm: 0 8px 22px -14px rgba(35, 42, 34, 0.26);
+  --bg-glow-a: rgba(18, 122, 70, 0.06);
+  --bg-glow-b: rgba(96, 128, 180, 0.05);
+  --surface-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0) 46%);
+  --edge-light: rgba(255, 255, 255, 0.8);
   --success: #16a34a;
   --warning: #d97706;
   --danger: #dc2626;
@@ -213,8 +224,12 @@
   --accent-glow: rgba(46, 179, 115, 0.18);
   --hover: rgba(232, 232, 218, 0.06);
   --selected: rgba(46, 179, 115, 0.1);
-  --shadow: 0 24px 70px -30px rgba(0, 0, 0, 0.9);
-  --shadow-sm: 0 10px 26px -16px rgba(0, 0, 0, 0.8);
+  --shadow: 0 30px 80px -34px rgba(0, 0, 0, 0.98), 0 2px 10px -6px rgba(0, 0, 0, 0.6);
+  --shadow-sm: 0 12px 30px -18px rgba(0, 0, 0, 0.9);
+  --bg-glow-a: rgba(46, 179, 115, 0.1);
+  --bg-glow-b: rgba(96, 128, 180, 0.05);
+  --surface-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0) 46%);
+  --edge-light: rgba(255, 255, 255, 0.05);
   --success: #4ade80;
   --warning: #fbbf24;
   --danger: #f87171;

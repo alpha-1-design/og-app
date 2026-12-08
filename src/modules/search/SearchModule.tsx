@@ -1,7 +1,7 @@
 import { clsx } from 'clsx';
 import { ChevronRight, Clapperboard, FileText, Image, Music2, Search, StickyNote, X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { LibraryIndex } from '../../services/libraryIndex';
 import type { ItemKind, OgItem } from '../../types/OgItem';
@@ -23,6 +23,8 @@ const KIND_LABELS: Record<ItemKind, string> = {
   archive: 'Archives',
 };
 
+const sharedIndex = new LibraryIndex();
+
 const KIND_ICON: Record<ItemKind, LucideIcon> = {
   note: StickyNote,
   document: FileText,
@@ -34,17 +36,15 @@ const KIND_ICON: Record<ItemKind, LucideIcon> = {
 
 export function SearchModule({ items, loading = false, onOpen, className }: SearchModuleProps) {
   const [query, setQuery] = useState('');
-  // The index lives across renders and is brought up to date incrementally: a
-  // playback progress save replaces one item, and rebuilding shelved the whole
-  // library a second time while the user was typing.
-  const indexRef = useRef<LibraryIndex | null>(null);
+  // One index for the whole session, not one per visit: opening Search used to
+  // re-tokenize every note body and lyric sheet because the index was built
+  // inside the component. It is brought up to date incrementally instead, so
+  // reopening the screen is instant and a progress save touches one item.
   const index = useMemo(() => {
-    const next = indexRef.current ?? new LibraryIndex();
-    indexRef.current = next;
     // Vault items must never surface in global search — the vault promises
     // its contents are hidden from every other surface, including this one.
-    next.sync(items.filter((item) => !item.flags.vault));
-    return next;
+    sharedIndex.sync(items.filter((item) => !item.flags.vault));
+    return sharedIndex;
   }, [items]);
   const results = useMemo(() => (query.trim() ? index.search(query) : null), [index, query]);
   const groups = KIND_ORDER.flatMap((kind) => {

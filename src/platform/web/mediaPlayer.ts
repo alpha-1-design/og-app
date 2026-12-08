@@ -80,6 +80,11 @@ function pause(): void {
   emitPosition();
 }
 
+/** The one audio element, exposed so the web equalizer can tap its output. */
+export function mediaElementForEqualizer(): HTMLAudioElement {
+  return audioElement();
+}
+
 /** Browser playback for local/sample tracks. Native builds use the Capacitor plugin. */
 export const webMediaPlayer = {
   async open(

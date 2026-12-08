@@ -9,13 +9,16 @@ import {
   ListMusic,
   Mic2,
   Moon,
+  Maximize2,
   MoreHorizontal,
   Pause,
   Play,
   Repeat,
   Repeat1,
   Rewind,
+  Search,
   Shuffle,
+  SlidersHorizontal,
   SkipBack,
   SkipForward,
   X,
@@ -34,13 +37,20 @@ import {
   plainLyricLines,
   resolveLyrics,
   toLrc,
+  usableLyricsText,
   type LyricLine,
 } from '../../services/lyrics';
+import { onlineLookupEnabled } from '../../store/useLookupStore';
+import { describeEqualizer } from '../../services/equalizer';
+import { useEqualizerStore } from '../../store/useEqualizerStore';
+import { EqualizerSheet } from './EqualizerSheet';
+import { LyricsSearchSheet } from './LyricsSearchSheet';
 import { getPlatform } from '../../platform/runtime';
 import { mediaPlayer, type MediaTrackInfo } from '../../platform/capacitor/mediaPlayer';
 import { Sheet } from '../ui/Sheet';
 import { useBackClose } from '../../services/backNavigation';
 import { AudioBars } from './AudioBars';
+import { LyricsStage } from './LyricsStage';
 import { WaveformTimeline } from './WaveformTimeline';
 import { artworkForItem } from '../../services/coverArt';
 import { fallbackPalette, paletteForArtwork, type ArtworkPalette } from '../../services/artworkPalette';
@@ -156,6 +166,11 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
   const [syncTimes, setSyncTimes] = useState<(number | null)[]>([]);
   const [syncCursor, setSyncCursor] = useState(0);
   const [lyricsOpen, setLyricsOpen] = useState(false);
+  const [lyricsSearchOpen, setLyricsSearchOpen] = useState(false);
+  const [equalizerOpen, setEqualizerOpen] = useState(false);
+  const [lyricsStageOpen, setLyricsStageOpen] = useState(false);
+  const equalizerLabel = useEqualizerStore((state) => describeEqualizer(state.settings));
+  const loadEqualizer = useEqualizerStore((state) => state.load);
   const lyricsListRef = useRef<HTMLDivElement | null>(null);
   const [lyricsEditorOpen, setLyricsEditorOpen] = useState(false);
   const [lyricsDraft, setLyricsDraft] = useState('');
@@ -232,6 +247,8 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
     setSyncTimes([]);
     setSyncCursor(0);
     setLyricsOpen(false);
+    setLyricsSearchOpen(false);
+    setLyricsStageOpen(false);
     setLyricsEditorOpen(false);
     setLyricsDraft('');
     setTracks([]);
@@ -265,6 +282,7 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
       artist: current.artist,
       durationMs: usePlayerStore.getState().durationMs,
       stored: storedLyrics,
+      allowOnline: onlineLookupEnabled(),
       readEmbedded: onCapacitor ? () => mediaPlayer.readEmbeddedLyrics(requestedUri) : undefined,
       readSidecar: onCapacitor
         ? async () => {
@@ -307,6 +325,30 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
     setOptionsOpen(false);
     setTracksOpen(false);
     void loadLyrics();
+    setLyricsOpen(true);
+  };
+
+  // Load the saved curve once so it applies to the very next track.
+  useEffect(() => {
+    void loadEqualizer();
+  }, [loadEqualizer]);
+
+  const applySearchedLyrics = (text: string, synced: boolean) => {
+    if (!current) return;
+    const clean = usableLyricsText(text);
+    if (!clean) return;
+    const timed = synced && looksLikeLrc(clean);
+    setLyrics(timed ? parseLyrics(clean) : plainLyricLines(clean));
+    setLyricsSynced(timed);
+    setSyncMode(false);
+    setSyncTimes([]);
+    const item = useLibraryStore.getState().items.find((entry) => entry.id === current.id);
+    if (item) {
+      void useLibraryStore
+        .getState()
+        .upsertItem({ ...item, metadata: { ...item.metadata, lyrics: clean, lyricsSource: 'online' } })
+        .catch(() => undefined);
+    }
     setLyricsOpen(true);
   };
 
@@ -803,22 +845,54 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
                 <div className="w-full rounded-2xl border border-[var(--border)] bg-[var(--surface)]/80 p-4 backdrop-blur">
                   <div className="mb-2 flex items-center justify-between">
                     <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--muted)]">Lyrics</span>
-                    <button type="button" aria-label="Hide lyrics" onClick={() => setLyricsOpen(false)} className="grid size-11 place-items-center rounded-full text-[var(--muted)]">
-                      <X size={14} />
-                    </button>
+                    <span className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        aria-label="Search lyrics online"
+                        title="Search lyrics online"
+                        onClick={() => setLyricsSearchOpen(true)}
+                        className="grid size-11 place-items-center rounded-full text-[var(--muted)] hover:text-[var(--text)]"
+                      >
+                        <Search size={15} />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Full-screen lyrics"
+                        title="Full-screen lyrics"
+                        onClick={() => {
+                          void loadLyrics();
+                          setLyricsStageOpen(true);
+                        }}
+                        className="grid size-11 place-items-center rounded-full text-[var(--muted)] hover:text-[var(--text)]"
+                      >
+                        <Maximize2 size={15} />
+                      </button>
+                      <button type="button" aria-label="Hide lyrics" onClick={() => setLyricsOpen(false)} className="grid size-11 place-items-center rounded-full text-[var(--muted)]">
+                        <X size={14} />
+                      </button>
+                    </span>
                   </div>
                   {lyrics === null ? (
                     <p className="text-sm text-[var(--muted)]">Loading…</p>
                   ) : lyrics.length === 0 ? (
                     <>
                       <p className="text-sm text-[var(--muted)]">No lyrics found for this track.</p>
-                      <button
-                        type="button"
-                        onClick={openLyricsEditor}
-                        className="mt-2 min-h-11 rounded-xl border border-[var(--border)] px-3 text-sm font-medium text-[var(--accent-ink)]"
-                      >
-                        Paste your own lyrics
-                      </button>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setLyricsSearchOpen(true)}
+                          className="min-h-11 rounded-xl border border-[var(--border)] px-3 text-sm font-medium text-[var(--accent-ink)]"
+                        >
+                          Search lyrics online
+                        </button>
+                        <button
+                          type="button"
+                          onClick={openLyricsEditor}
+                          className="min-h-11 rounded-xl border border-[var(--border)] px-3 text-sm font-medium text-[var(--muted)]"
+                        >
+                          Paste your own
+                        </button>
+                      </div>
                     </>
                   ) : syncMode ? (
                     <>
@@ -915,6 +989,28 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
                 </div>
               )}
 
+              <LyricsStage
+                open={lyricsStageOpen}
+                onClose={() => setLyricsStageOpen(false)}
+                title={current?.title ?? ''}
+                artist={current?.artist ?? ''}
+                lines={lyrics ?? []}
+                synced={lyricsSynced}
+                activeLine={activeLine}
+                positionMs={positionMs}
+                durationMs={durationMs}
+                isPlaying={isPlaying}
+                accent={palette.primary}
+                glow={palette.glow}
+                depth={palette.depth}
+                onSeek={(ms) => seekTo(ms)}
+                onTogglePlay={toggle}
+                onEdit={() => {
+                  setLyricsStageOpen(false);
+                  openLyricsEditor();
+                }}
+              />
+
               {tracksOpen && (
                 <div className="w-full rounded-2xl border border-[var(--border)] bg-[var(--surface)]/80 p-4 backdrop-blur">
                   <div className="mb-2 flex items-center justify-between">
@@ -996,6 +1092,19 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
               <li>
                 <button type="button" className="flex min-h-14 w-full items-center gap-4 px-2 text-left text-[15px]" onClick={openLyrics}>
                   <Mic2 size={20} className="shrink-0 text-[var(--muted)]" /> Lyrics
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  className="flex min-h-14 w-full items-center gap-4 px-2 text-left text-[15px]"
+                  onClick={() => {
+                    setOptionsOpen(false);
+                    setEqualizerOpen(true);
+                  }}
+                >
+                  <SlidersHorizontal size={20} className="shrink-0 text-[var(--muted)]" /> Equalizer
+                  <span className="ml-auto text-sm text-[var(--muted)]">{equalizerLabel}</span>
                 </button>
               </li>
               {currentItem?.kind === 'video' && (
@@ -1105,6 +1214,16 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
           </div>
         </Sheet>
       )}
+
+      {lyricsSearchOpen && (
+        <LyricsSearchSheet
+          title={current?.title ?? ''}
+          artist={current?.artist ?? ''}
+          onClose={() => setLyricsSearchOpen(false)}
+          onApply={applySearchedLyrics}
+        />
+      )}
+      {equalizerOpen && <EqualizerSheet onClose={() => setEqualizerOpen(false)} />}
 
       {queueOpen && <QueueSheet onClose={() => setQueueOpen(false)} />}
     </>

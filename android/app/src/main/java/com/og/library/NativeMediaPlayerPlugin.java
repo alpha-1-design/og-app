@@ -189,6 +189,26 @@ public class NativeMediaPlayerPlugin extends Plugin implements MediaPlaybackEven
         dispatch(call, "setSpeed", Math.min(4.0, Math.max(0.25, speed)));
     }
 
+    /** Applies the five-band curve the Settings/player equalizer sends. */
+    @PluginMethod
+    public void setEqualizer(PluginCall call) {
+        Boolean enabled = call.getBoolean("enabled", false);
+        JSArray gainsArray = call.getArray("gains");
+        double[] gains = new double[]{0, 0, 0, 0, 0};
+        try {
+            if (gainsArray != null) {
+                for (int index = 0; index < gains.length && index < gainsArray.length(); index++) {
+                    Double value = gainsArray.getDouble(index);
+                    gains[index] = value == null ? 0 : value;
+                }
+            }
+        } catch (Exception ignored) {
+            // A malformed curve still leaves a flat, safe equalizer.
+        }
+        PlaybackService.setEqualizer(Boolean.TRUE.equals(enabled), gains);
+        call.resolve();
+    }
+
     @PluginMethod
     public void setShuffle(PluginCall call) {
         dispatch(call, "setShuffle", call.getBoolean("enabled", false) ? 1 : 0);

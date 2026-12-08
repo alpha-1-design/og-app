@@ -256,21 +256,39 @@ export function MoviesModule({
     setSelected(item);
   };
 
+  // Videos arrive from MediaStore, from SAF folders and from the filesystem
+  // walk. Requiring a content://media/ path left everything else with no Delete
+  // action at all, which read as "movies can't be deleted" — match Files:
+  // gallery rows get Android's own confirmation, other storage is deleted
+  // after OG asks.
+  const isDeletablePath = (uri: string | undefined) =>
+    Boolean(uri && (uri.startsWith('content://') || uri.startsWith('file://')));
+  const isMediaStoreVideo = (uri: string) => uri.startsWith('content://media/');
+
   const canDeleteFromDevice = (item: OgItem) =>
-    getPlatform().kind === 'capacitor' && Boolean(item.sourcePath?.startsWith('content://media/'));
+    getPlatform().kind === 'capacitor' && isDeletablePath(item.sourcePath);
 
   const deleteVideo = async (target: OgItem) => {
-    if (!target.sourcePath?.startsWith('content://media/')) {
-      setActionNotice('This video cannot be deleted from the device here.');
+    const uri = target.sourcePath;
+    if (!uri || !isDeletablePath(uri)) {
+      setActionNotice('This video cannot be deleted from OG. Its storage location is read-only.');
       setDeleteTarget(null);
       return;
     }
     setDeleting(true);
     try {
-      const result = await deviceScanner.requestMediaDelete({ uris: [target.sourcePath] });
-      if (!result.deleted) {
-        setActionNotice('Deletion canceled.');
-        return;
+      if (isMediaStoreVideo(uri)) {
+        const result = await deviceScanner.requestMediaDelete({ uris: [uri] });
+        if (!result.deleted) {
+          setActionNotice('Deletion canceled.');
+          return;
+        }
+      } else {
+        const deleted = await deviceScanner.deleteFile(uri);
+        if (!deleted) {
+          setActionNotice('The video could not be deleted. It may be read-only, or OG needs All files access.');
+          return;
+        }
       }
       await useLibraryStore.getState().removeItem(target.id);
       setSelected((current) => (current?.id === target.id ? null : current));
@@ -605,6 +623,7 @@ export function MoviesModule({
           onOrganizationChange={(item, id, assigned) => void assignOrganization(item, id, assigned)}
           watched={isWatched(selected)}
           stats={statsLine(selected)}
+          onItemChange={(updated) => setSelected(updated)}
           onToggleWatched={(item, watched) => {
             const next = setWatched(item, watched);
             setSelected(next);
@@ -666,7 +685,9 @@ export function MoviesModule({
           >
             <h2 id="delete-video-title" className="text-lg font-semibold">Delete this video?</h2>
             <p className="mt-2 text-sm text-[var(--muted)]">
-              Delete this video from the device? Android will ask you to confirm.
+              {isMediaStoreVideo(deleteTarget.sourcePath ?? '')
+                ? 'Delete this video from the device? Android will ask you to confirm.'
+                : 'Delete this video from the device? This removes the file from storage; it cannot be undone.'}
             </p>
             <div className="mt-5 flex justify-end gap-2">
               <button type="button" onClick={cancelDelete} className="min-h-11 rounded-lg border border-[var(--border)] px-4 text-sm">

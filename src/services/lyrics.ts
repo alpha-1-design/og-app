@@ -306,6 +306,8 @@ export interface ResolveLyricsInput {
   readEmbedded?: () => Promise<string | null>;
   /** <name>.lrc sitting next to the audio file, when the URI can express it. */
   readSidecar?: () => Promise<string | null>;
+  /** False when the user turned online lookups off in Settings. */
+  allowOnline?: boolean;
 }
 
 /**
@@ -322,6 +324,7 @@ export async function resolveLyrics(input: ResolveLyricsInput): Promise<Resolved
   if (embedded) return { text: embedded, source: 'embedded' };
   const sidecar = usableLyricsText(await input.readSidecar?.().catch(() => null));
   if (sidecar) return { text: sidecar, source: 'sidecar' };
+  if (input.allowOnline === false) return null;
   const online = usableLyricsText(await fetchLrclib(input.title, input.artist, input.durationMs));
   if (online) return { text: online, source: 'online' };
   return null;

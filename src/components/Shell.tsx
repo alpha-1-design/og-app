@@ -203,7 +203,7 @@ export function Shell() {
 
   return (
     <div
-      className="flex h-full min-h-0 flex-col overflow-hidden bg-bg text-text md:flex-row"
+      className="og-ambient flex h-full min-h-0 flex-col overflow-hidden bg-bg text-text md:flex-row"
       style={{
         paddingTop: 'var(--safe-area-top)',
         paddingLeft: 'var(--safe-area-left)',

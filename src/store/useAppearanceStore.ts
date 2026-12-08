@@ -8,7 +8,9 @@ export type Theme = (typeof THEMES)[number];
 
 const APPEARANCE_STORE = 'app-settings';
 const APPEARANCE_ID = 'appearance';
-const DEFAULT_THEME: Theme = 'light';
+// OG is a dark-first app: the library, reader and player are all designed for
+// a dim room, and a first launch used to flash a warm light palette.
+const DEFAULT_THEME: Theme = 'dark';
 
 /** Mirrored into localStorage so index.html can paint the right palette before the bundle runs. */
 export const THEME_MIRROR_KEY = 'og.theme';

@@ -5,6 +5,7 @@ import type { OgItem } from '../types/OgItem';
 import { getPlatform } from '../platform/runtime';
 import { useLibraryStore } from './useLibraryStore';
 import { mediaPlayer } from '../platform/capacitor/mediaPlayer';
+import { clearPlayerSnapshot, readPlayerSnapshot, writePlayerSnapshot } from '../services/playerSession';
 
 export interface PlayerEntry {
   id: string;
@@ -29,6 +30,8 @@ interface PlayerState {
   repeat: RepeatMode;
   sleepAt: number | null;
   expanded: boolean;
+  /** True when the app restored a previous session but the engine is not open yet. */
+  restored: boolean;
   play: (entry: PlayerEntry, queue?: PlayerEntry[], startPositionMs?: number) => void;
   toggle: () => void;
   next: () => void;
@@ -82,6 +85,9 @@ function backfillTrackDuration(durationMs: number): void {
 }
 
 const SPEEDS = [1, 1.25, 1.5, 2, 0.75];
+
+/** What was playing when the app was last closed, if anything. */
+const restoredSession = readPlayerSnapshot();
 
 type Controls = {
   open: (uri: string, options: {
@@ -205,22 +211,25 @@ export const usePlayerStore = create<PlayerState>()((set, get) => {
   };
 
   return {
-    current: null,
-    queue: [],
+    // A previous session comes back on the mini player, paused at its last
+    // position; tapping play re-opens the engine where it left off.
+    current: restoredSession?.current ?? null,
+    queue: restoredSession?.queue ?? [],
     isPlaying: false,
-    positionMs: 0,
+    positionMs: restoredSession?.positionMs ?? 0,
     durationMs: 0,
-    speed: 1,
-    shuffle: false,
-    repeat: 'off',
+    speed: restoredSession?.speed ?? 1,
+    shuffle: restoredSession?.shuffle ?? false,
+    repeat: restoredSession?.repeat ?? 'off',
     sleepAt: null,
     expanded: false,
+    restored: Boolean(restoredSession?.current),
 
     play: (entry, queue = [entry], startPositionMs = 0) => {
       // A speed left over from an earlier track made new songs run fast while
       // the clock looked normal. Every track starts at 1x again.
       const speed = 1;
-      set({ current: entry, queue, positionMs: startPositionMs, durationMs: 0, isPlaying: true, speed });
+      set({ current: entry, queue, positionMs: startPositionMs, durationMs: 0, isPlaying: true, speed, restored: false });
       if (getPlatform().kind === 'capacitor' && queue.some((item) => !item.uri.startsWith('content://'))) {
         void controls().then((api) => api.pause()).catch(() => undefined);
         set({ isPlaying: false });
@@ -247,7 +256,12 @@ export const usePlayerStore = create<PlayerState>()((set, get) => {
     },
 
     toggle: () => {
-      const wasPlaying = get().isPlaying;
+      const { current, queue, positionMs, restored, isPlaying: wasPlaying } = get();
+      if (restored && current) {
+        // No engine is open after a relaunch: start this track where it stopped.
+        get().play(current, queue.length > 0 ? queue : [current], positionMs);
+        return;
+      }
       set({ isPlaying: !wasPlaying });
       void controls().then((api) => wasPlaying ? api.pause() : api.play()).catch(() => set({ isPlaying: wasPlaying }));
     },
@@ -367,10 +381,13 @@ export const usePlayerStore = create<PlayerState>()((set, get) => {
 
     close: () => {
       void controls().then((api) => api.pause()).catch(() => undefined);
-      set({ current: null, isPlaying: false, positionMs: 0, durationMs: 0, expanded: false });
+      clearPlayerSnapshot();
+      set({ current: null, queue: [], isPlaying: false, positionMs: 0, durationMs: 0, expanded: false, restored: false });
     },
 
     syncPosition: (positionMs, durationMs, isPlaying) => {
+      // A restored session has no engine yet; nothing to sync until play().
+      if (get().restored) return;
       const { sleepAt } = get();
       // Some VBR files declare a duration shorter than the audio they contain.
       // When playback clearly runs past that declared end, grow the total so
@@ -424,4 +441,30 @@ export const usePlayerStore = create<PlayerState>()((set, get) => {
       }
     },
   };
+});
+
+/**
+ * Remembers the current track, queue and position so a relaunch does not lose
+ * the session. Writes are debounced: position ticks arrive every second, and
+ * only the settled value is worth keeping.
+ */
+let snapshotTimer: ReturnType<typeof setTimeout> | undefined;
+usePlayerStore.subscribe((state) => {
+  if (state.restored) return;
+  if (snapshotTimer) clearTimeout(snapshotTimer);
+  snapshotTimer = setTimeout(() => {
+    snapshotTimer = undefined;
+    if (!state.current) {
+      clearPlayerSnapshot();
+      return;
+    }
+    writePlayerSnapshot({
+      current: state.current,
+      queue: state.queue,
+      positionMs: state.positionMs,
+      speed: state.speed,
+      shuffle: state.shuffle,
+      repeat: state.repeat,
+    });
+  }, 1500);
 });
