@@ -354,7 +354,7 @@ export function SettingsModule({
                 <Globe2 size={15} aria-hidden="true" className="text-[var(--muted)]" /> Find cover art and lyrics online
               </p>
               <p className="mt-1 text-xs leading-relaxed text-[var(--muted)]">
-                When you search for a cover or a lyric sheet, OG asks iTunes and LRCLIB. Turning this off keeps the
+                When you search for a cover or a lyric sheet, OG asks iTunes, Deezer, LRCLIB and lyrics.ovh. Turning this off keeps the
                 library completely offline: saved artwork and lyrics still open as normal.
               </p>
             </div>

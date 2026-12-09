@@ -11,9 +11,12 @@ export interface CoverArtResult {
   artworkUrl: string;
   /** Small preview for the results grid. */
   thumbnailUrl: string;
+  /** Which catalog the cover came from, shown under the tile. */
+  source?: string;
 }
 
 const ITUNES_ENDPOINT = 'https://itunes.apple.com/search';
+const DEEZER_ALBUM_SEARCH = 'https://api.deezer.com/search/album';
 
 export type CoverArtTarget = 'music' | 'movie';
 
@@ -85,10 +88,45 @@ export function parseCoverArtResults(payload: unknown, target: CoverArtTarget): 
   return results;
 }
 
-/** Live search. Throws LookupDisabledError when online lookups are off. */
-export async function searchCoverArt(query: string, target: CoverArtTarget = 'music'): Promise<CoverArtResult[]> {
-  const term = query.trim();
-  if (!term) return [];
+/** Deezer's open album search: a second catalog with covers iTunes misses. */
+export function deezerCoverSearchEndpoint(query: string): string {
+  return `${DEEZER_ALBUM_SEARCH}?q=${encodeURIComponent(query.trim())}&limit=10`;
+}
+
+interface DeezerAlbum {
+  id?: number;
+  title?: string;
+  cover_xl?: string;
+  cover_big?: string;
+  artist?: { name?: string };
+}
+
+/** Parses Deezer's album rows; entries without a cover are dropped. */
+export function parseDeezerResults(payload: unknown): CoverArtResult[] {
+  const entries = payload && typeof payload === 'object' && Array.isArray((payload as { data?: unknown }).data)
+    ? ((payload as { data: unknown[] }).data)
+    : [];
+  const results: CoverArtResult[] = [];
+  for (const raw of entries) {
+    if (!raw || typeof raw !== 'object') continue;
+    const entry = raw as DeezerAlbum;
+    const artwork = entry.cover_xl || entry.cover_big;
+    if (typeof artwork !== 'string' || !/^https:\/\//i.test(artwork)) continue;
+    const title = entry.title?.trim() || 'Untitled';
+    const subtitle = entry.artist?.name?.trim() || '';
+    results.push({
+      id: `deezer-${entry.id ?? artwork}`,
+      title,
+      subtitle,
+      artworkUrl: artwork,
+      thumbnailUrl: entry.cover_big || artwork,
+      source: 'Deezer',
+    });
+  }
+  return results;
+}
+
+async function searchItunes(term: string, target: CoverArtTarget): Promise<CoverArtResult[]> {
   const text = await fetchRemoteText(coverArtSearchEndpoint(term, target));
   let payload: unknown;
   try {
@@ -96,7 +134,41 @@ export async function searchCoverArt(query: string, target: CoverArtTarget = 'mu
   } catch {
     throw new Error('The artwork service returned something unreadable.');
   }
-  return parseCoverArtResults(payload, target);
+  return parseCoverArtResults(payload, target).map((result) => ({ ...result, source: 'iTunes' }));
+}
+
+async function searchDeezer(term: string): Promise<CoverArtResult[]> {
+  const text = await fetchRemoteText(deezerCoverSearchEndpoint(term));
+  const payload = JSON.parse(text) as unknown;
+  return parseDeezerResults(payload);
+}
+
+/**
+ * Live search across every cover catalog OG knows. Providers run in parallel
+ * and a silent one never hides the others; the list alternates sources so the
+ * first row is not all iTunes.
+ */
+export async function searchCoverArt(query: string, target: CoverArtTarget = 'music'): Promise<CoverArtResult[]> {
+  const term = query.trim();
+  if (!term) return [];
+  const [itunes, deezer] = await Promise.all([
+    searchItunes(term, target).catch((error: unknown) => error),
+    target === 'music' ? searchDeezer(term).catch(() => []) : Promise.resolve([]),
+  ]);
+  const itunesResults = Array.isArray(itunes) ? itunes : [];
+  if (!Array.isArray(itunes) && deezer.length === 0) {
+    throw itunes instanceof Error ? itunes : new Error('The artwork services did not answer.');
+  }
+  const merged: CoverArtResult[] = [];
+  const seen = new Set<string>();
+  for (let index = 0; index < Math.max(itunesResults.length, deezer.length); index += 1) {
+    for (const result of [itunesResults[index], deezer[index]]) {
+      if (!result || seen.has(result.artworkUrl)) continue;
+      seen.add(result.artworkUrl);
+      merged.push(result);
+    }
+  }
+  return merged;
 }
 
 export function coverArtTargetFor(item: OgItem): CoverArtTarget {

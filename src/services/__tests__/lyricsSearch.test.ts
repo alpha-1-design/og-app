@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lyricsResultText, lyricsSearchEndpoint, lyricsSearchQuery, parseLyricsResults } from '../lyricsSearch';
+import { lyricsOvhEndpoint, lyricsResultText, lyricsSearchEndpoint, lyricsSearchQuery, parseLyricsResults, parseOvhLyrics } from '../lyricsSearch';
 
 describe('lyrics search', () => {
   it('queries LRCLIB with the title and artist', () => {
@@ -23,5 +23,19 @@ describe('lyrics search', () => {
 
   it('returns nothing for a non-list payload', () => {
     expect(parseLyricsResults({ message: 'nope' })).toEqual([]);
+  });
+
+  it('tags results with the catalog they came from', () => {
+    const [result] = parseLyricsResults([{ id: 1, trackName: 'Clocks', plainLyrics: 'Lights go out' }], 'lyrics.ovh');
+    expect(result.provider).toBe('lyrics.ovh');
+  });
+
+  it('builds the lyrics.ovh path and rejects its empty answers', () => {
+    expect(lyricsOvhEndpoint('Until I Found You', 'Stephen Sanchez'))
+      .toBe('https://api.lyrics.ovh/v1/Stephen%20Sanchez/Until%20I%20Found%20You');
+    expect(parseOvhLyrics({ lyrics: 'Georgia, wrap me up in all your arms\nI want you in my arms' }))
+      .toContain('Georgia');
+    expect(parseOvhLyrics({ lyrics: 'Sorry, we do not have lyrics for this song' })).toBeNull();
+    expect(parseOvhLyrics({ error: 'not found' })).toBeNull();
   });
 });

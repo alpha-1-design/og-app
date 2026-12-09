@@ -5,6 +5,7 @@ import {
   coverArtSearchQuery,
   hasCustomArtwork,
   parseCoverArtResults,
+  parseDeezerResults,
   withCustomArtwork,
   withoutCustomArtwork,
 } from '../coverArtLookup';
@@ -76,6 +77,18 @@ describe('cover art search', () => {
     );
     expect(result.title).toBe('Dune');
     expect(result.subtitle).toBe('Sci-Fi · 2021');
+  });
+
+  it('reads Deezer album rows as a second cover catalog', () => {
+    const results = parseDeezerResults({
+      data: [
+        { id: 42, title: 'Discovery', artist: { name: 'Daft Punk' }, cover_xl: 'https://cdn.deezer.com/a/1000x1000.jpg', cover_big: 'https://cdn.deezer.com/a/500x500.jpg' },
+        { id: 43, title: 'No art', artist: { name: 'Nobody' } },
+      ],
+    });
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({ title: 'Discovery', subtitle: 'Daft Punk', source: 'Deezer' });
+    expect(results[0].thumbnailUrl).toContain('500x500');
   });
 
   it('marks a chosen cover and can clear it again', () => {

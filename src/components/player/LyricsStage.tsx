@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { clsx } from 'clsx';
 import { Pause, Play, RotateCw, X } from 'lucide-react';
@@ -64,16 +64,26 @@ export function LyricsStage({
   const lineRefs = useRef<Array<HTMLButtonElement | null>>([]);
   useBackClose(onClose, open);
 
-  // Centre the current line. Scroll maths instead of scrollIntoView so the
-  // stage's own rotation cannot nudge the page behind it.
+  // Plain sheets have no timestamps. Spread their lines across the track so
+  // the board still follows the song instead of freezing on one screen.
+  const estimatedLine = !synced && lines.length > 0 && durationMs > 0
+    ? Math.min(lines.length - 1, Math.floor((Math.max(0, positionMs) / durationMs) * lines.length))
+    : -1;
+  const followLine = synced ? activeLine : estimatedLine;
+
+  // Centre the current line. Measured against the scroller's own box: the
+  // buttons' offsetParent is the rotated wrapper, so offsetTop pointed at the
+  // wrong origin and the board barely moved.
   useLayoutEffect(() => {
-    if (!open || !synced || activeLine < 0) return;
+    if (!open || followLine < 0) return;
     const scroller = scrollerRef.current;
-    const line = lineRefs.current[activeLine];
+    const line = lineRefs.current[followLine];
     if (!scroller || !line) return;
-    const target = line.offsetTop - scroller.clientHeight / 2 + line.offsetHeight / 2;
-    scroller.scrollTo({ top: Math.max(0, target), behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
-  }, [activeLine, open, synced, sideways]);
+    const scrollerBox = scroller.getBoundingClientRect();
+    const lineBox = line.getBoundingClientRect();
+    const top = lineBox.top - scrollerBox.top + scroller.scrollTop - scroller.clientHeight / 2 + lineBox.height / 2;
+    scroller.scrollTo({ top: Math.max(0, top), behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+  }, [followLine, open, sideways]);
 
   useEffect(() => {
     if (!open) setSideways(false);
@@ -88,10 +98,26 @@ export function LyricsStage({
     };
   }, [open]);
 
-  if (!open) return null;
-
   const progress = durationMs > 0 ? Math.min(1, Math.max(0, positionMs / durationMs)) : 0;
   const stageStyle = { '--stage-accent': accent, '--stage-glow': glow, '--stage-depth': depth } as CSSProperties;
+  const stars = useMemo(() => {
+    let seed = 7;
+    for (const char of `${title}|${artist}`) seed = (seed * 33 + char.charCodeAt(0)) >>> 0;
+    const random = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    return Array.from({ length: 64 }, () => ({
+      left: random() * 100,
+      top: random() * 100,
+      size: 0.8 + random() * 1.9,
+      delay: random() * 6,
+      duration: 2.6 + random() * 4.2,
+      opacity: 0.22 + random() * 0.55,
+    }));
+  }, [artist, title]);
+
+  if (!open) return null;
 
   return createPortal(
     <div
@@ -116,7 +142,26 @@ export function LyricsStage({
           className="og-lyric-blob og-lyric-blob-c"
           style={{ background: `radial-gradient(circle at 50% 50%, ${depth}, transparent 68%)` }}
         />
+        {/* A colour wash that does not depend on the cover palette: some
+            covers are almost black, and the stage must never go flat. */}
+        <div className="og-lyric-aurora absolute inset-0" />
         <div className="absolute inset-0 bg-[radial-gradient(120%_90%_at_50%_50%,transparent_30%,rgba(4,5,6,0.72)_100%)]" />
+        {stars.map((star, index) => (
+          <span
+            key={index}
+            aria-hidden="true"
+            className="og-star"
+            style={{
+              left: `${star.left}%`,
+              top: `${star.top}%`,
+              width: star.size,
+              height: star.size,
+              opacity: star.opacity,
+              animationDelay: `${star.delay}s`,
+              animationDuration: `${star.duration}s`,
+            }}
+          />
+        ))}
       </div>
 
       <div className="relative flex h-full flex-col">
@@ -177,6 +222,7 @@ export function LyricsStage({
                 ) : (
                   lines.map((line, index) => {
                     const active = synced && index === activeLine;
+                    const estimated = !synced && index === followLine;
                     const timed = typeof line.atMs === 'number';
                     const seekable = Boolean(synced && timed && onSeek);
                     return (
@@ -195,9 +241,11 @@ export function LyricsStage({
                           !line.text && 'text-white/25',
                           active
                             ? 'og-lyric-active text-white'
-                            : line.text
-                              ? 'text-white/32 hover:text-white/60'
-                              : '',
+                            : estimated
+                              ? 'translate-y-[-2px] scale-[1.03] text-white/70'
+                              : line.text
+                                ? 'text-white/32 hover:text-white/60'
+                                : '',
                           seekable ? 'cursor-pointer' : 'cursor-default',
                         )}
                       >

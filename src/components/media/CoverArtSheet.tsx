@@ -47,7 +47,12 @@ export function CoverArtSheet({ item, onClose, onApplied, onSave }: CoverArtShee
     setError(null);
     setResults(null);
     try {
-      const found = await searchCoverArt(term, coverArtTargetFor(item));
+      let found = await searchCoverArt(term, coverArtTargetFor(item));
+      // Album tags are often wrong while the track title is right; retry once
+      // with the title before telling the user nothing exists.
+      if (found.length === 0 && item.title.trim() && item.title.trim().toLowerCase() !== term.toLowerCase()) {
+        found = await searchCoverArt(item.title, coverArtTargetFor(item));
+      }
       if (requestId.current !== id) return;
       setResults(found);
       if (found.length === 0) setNotice('No artwork found. Try the album name or fewer words.');
@@ -201,6 +206,7 @@ export function CoverArtSheet({ item, onClose, onApplied, onSave }: CoverArtShee
                   <span className="block p-2">
                     <span className="block truncate text-[11px] font-medium">{result.title}</span>
                     {result.subtitle && <span className="block truncate text-[10px] text-[var(--muted)]">{result.subtitle}</span>}
+                    {result.source && <span className="block truncate text-[9px] uppercase tracking-wide text-[var(--muted-2)]">{result.source}</span>}
                   </span>
                 </button>
               </li>

@@ -335,15 +335,24 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
   );
 
   const activeLine = displayLyrics && lyricsSynced ? activeLyricLine(displayLyrics, positionMs) : -1;
+  // Plain sheets have no timestamps; walk them at the track's pace so the
+  // panel still follows the song instead of standing still.
+  const estimatedLine = displayLyrics && !lyricsSynced && displayLyrics.length > 0 && durationMs > 0
+    ? Math.min(displayLyrics.length - 1, Math.floor((Math.max(0, positionMs) / durationMs) * displayLyrics.length))
+    : -1;
+  const followLine = lyricsSynced ? activeLine : estimatedLine;
 
   // Timed lyrics follow playback: keep the current line centred in the panel.
   useEffect(() => {
-    if (activeLine < 0 || syncMode || !lyricsListRef.current) return;
+    if (followLine < 0 || syncMode || !lyricsListRef.current) return;
     const box = lyricsListRef.current;
-    const node = box.querySelector<HTMLElement>(`[data-lyric-index="${activeLine}"]`);
+    const node = box.querySelector<HTMLElement>(`[data-lyric-index="${followLine}"]`);
     if (!node) return;
-    box.scrollTo({ top: Math.max(0, node.offsetTop - box.clientHeight / 2 + node.clientHeight / 2), behavior: 'smooth' });
-  }, [activeLine, syncMode]);
+    const boxRect = box.getBoundingClientRect();
+    const nodeRect = node.getBoundingClientRect();
+    const top = nodeRect.top - boxRect.top + box.scrollTop - box.clientHeight / 2 + nodeRect.height / 2;
+    box.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+  }, [followLine, syncMode]);
 
   const openLyrics = () => {
     setOptionsOpen(false);
@@ -982,17 +991,22 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
                     </>
                   ) : (
                     <>
-                      <div ref={lyricsListRef} className="max-h-56 overflow-y-auto">
+                      <div
+                        ref={lyricsListRef}
+                        className="og-lyrics-panel max-h-56 overflow-y-auto rounded-xl px-2 py-3"
+                      >
                         {(displayLyrics ?? []).map((line, index) => (
                           <p
                             key={`${line.atMs}-${index}`}
                             data-lyric-index={index}
                             className={clsx(
-                              'py-0.5 text-sm',
+                              'py-0.5 text-sm transition-colors',
                               line.text
                                 ? lyricsSynced && index === activeLine
                                   ? 'font-semibold text-[var(--accent-ink)]'
-                                  : 'text-[var(--muted)]'
+                                  : !lyricsSynced && index === estimatedLine
+                                    ? 'font-medium text-[var(--text)]'
+                                    : 'text-[var(--muted)]'
                                 : 'py-2 text-center text-xs text-[var(--muted)]',
                             )}
                           >
@@ -1000,6 +1014,11 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
                           </p>
                         ))}
                       </div>
+                      {!lyricsSynced && displayLyrics && displayLyrics.length > 1 && durationMs > 0 && (
+                        <p className="mt-2 text-[11px] text-[var(--muted-2)]">
+                          This sheet has no timestamps, so the line is estimated from the track. Nudge timing below or sync the lines by hand.
+                        </p>
+                      )}
                       {lyricsSynced && (
                         <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[var(--muted)]">
                           <span>Timing</span>

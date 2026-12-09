@@ -48,6 +48,8 @@ describe('MusicModule', () => {
       audioItem('3', 'Come Together', 'Abbey Road', 'The Beatles', 10, 'Rock'),
     ];
     const root = render(<MusicModule items={items} />);
+    // Songs is the default flat list; album headings live in the Albums view.
+    click(findButton(root, 'albums'));
 
     expect(findHeading(root, 'Kind of Blue')).not.toBeNull();
     expect(findText(root, '2 tracks')).not.toBeNull();

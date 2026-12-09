@@ -21,7 +21,7 @@ interface LyricsSearchSheetProps {
 }
 
 /**
- * Search LRCLIB from inside OG, read the match list, and keep the one that is
+ * Search every lyrics catalog from inside OG, read the match list, and keep the one that is
  * right. Synced sheets are marked, so it is obvious which ones will scroll
  * with the music.
  */
@@ -40,7 +40,7 @@ export function LyricsSearchSheet({ title, artist, onClose, onApply }: LyricsSea
     setError(null);
     setResults(null);
     try {
-      const found = await searchLyricsOnline(term);
+      const found = await searchLyricsOnline(term, artist);
       if (requestId.current !== id) return;
       setResults(found);
     } catch (cause) {
@@ -154,6 +154,7 @@ export function LyricsSearchSheet({ title, artist, onClose, onApply }: LyricsSea
                     <span className="mt-0.5 block truncate text-[11px] text-[var(--muted-2)]">
                       {(result.synced ?? result.plain ?? '').split('\n').find((line) => line.trim())?.slice(0, 90) ?? ''}
                     </span>
+                    <span className="mt-0.5 block text-[9px] uppercase tracking-wide text-[var(--muted-2)]">{result.provider}</span>
                   </span>
                   <span className="flex shrink-0 flex-col items-end gap-1">
                     <span
@@ -178,7 +179,7 @@ export function LyricsSearchSheet({ title, artist, onClose, onApply }: LyricsSea
         )}
         {searching && <Loader2 size={0} className="hidden" aria-hidden="true" />}
         <p className="mt-4 px-3 text-[11px] leading-relaxed text-[var(--muted-2)]">
-          Lyrics are fetched from LRCLIB only when you search, then saved on this device. OG never uploads your files.
+          Lyrics come from LRCLIB and lyrics.ovh only when you search, then are saved on this device. OG never uploads your files.
         </p>
       </div>
     </Sheet>

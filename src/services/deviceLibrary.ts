@@ -7,10 +7,10 @@ import type { OgItem } from '../types/OgItem';
 const SAVE_CHUNK = 400;
 const AUTO_SCAN_KEY = 'og.autoScanAt';
 // Cold starts used to rescan the whole device because the "last scanned" mark
-// lived in sessionStorage, which Android clears when the process dies. Half an
-// hour between automatic scans keeps a reopened app instant; the explicit
-// "Refresh" buttons still scan on demand.
-const AUTO_SCAN_INTERVAL_MS = 30 * 60_000;
+// lived in sessionStorage, which Android clears when the process dies. Two
+// minutes is short enough that a download or a new recording shows up when the
+// user comes back, and a rescan only writes new or changed rows.
+const AUTO_SCAN_INTERVAL_MS = 2 * 60_000;
 
 function readAutoScanAt(): number {
   for (const store of [window.sessionStorage, window.localStorage]) {

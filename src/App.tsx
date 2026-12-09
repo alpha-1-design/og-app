@@ -45,20 +45,41 @@ export default function App() {
   useEffect(() => {
     if (status !== 'unlocked' || !lockEnabled) return;
     preloadPlaybackControls();
-    // The library is already in storage from the last session; only re-read it
-    // when a scan actually ran, so unlocking does not rebuild every item (and
-    // every search/artwork cache) for nothing.
-    void autoDiscoverLibrary()
-      .then((scanned) => (scanned > 0 ? useLibraryStore.getState().refresh() : undefined))
-      .catch(() => undefined);
+    let disposed = false;
+    let removeResume: (() => void) | undefined;
+    // New downloads must appear without the user knowing a scan button exists.
+    // The scan runs on unlock and again whenever the app comes back to the
+    // front, and the store is re-read even when the scan found nothing, so a
+    // slow first pass cannot leave the screen showing an older snapshot.
+    const discover = () =>
+      autoDiscoverLibrary()
+        .then(() => useLibraryStore.getState().refresh())
+        .catch(() => undefined);
+    void discover();
+    if (getPlatform().kind === 'capacitor') {
+      void import('./platform/capacitor/appEvents')
+        .then(({ appEvents }) => appEvents.addListener('appStateChange', (event) => {
+          if (event.isActive) void discover();
+        }))
+        .then((handle) => {
+          if (disposed) void handle.remove();
+          else removeResume = () => void handle.remove();
+        })
+        .catch(() => undefined);
+    }
     // Escalation: three or more failed unlock attempts shorten the idle window to a quarter (min 1 minute).
     const baseMs = appConfig.auth.autoLockMinutes * 60_000;
     const intervalMs = failedUnlockAttempts >= 3 ? Math.max(60_000, baseMs / 4) : baseMs;
-    return startAutoLock(
+    const stopLock = startAutoLock(
       intervalMs,
       () => useAuthStore.getState().status === 'unlocked',
       () => useAuthStore.getState().logout(),
     );
+    return () => {
+      disposed = true;
+      removeResume?.();
+      stopLock();
+    };
   }, [status, failedUnlockAttempts, lockEnabled]);
 
   return (

@@ -35,7 +35,7 @@ import { playlistTracks } from '../../services/playlists';
 import type { Playlist } from '../../types/Playlist';
 
 type MusicSort = 'recent' | 'title' | 'artist' | 'album' | 'duration' | 'played';
-type MusicView = 'albums' | 'artists' | 'folders';
+type MusicView = 'songs' | 'albums' | 'artists' | 'folders';
 type DeleteMode = 'device-media' | 'device-file' | 'library';
 
 const MUSIC_ACTIVE_CHIP = 'border-[var(--accent-music)] bg-[var(--accent-music-soft)] text-[var(--text)]';
@@ -104,7 +104,9 @@ export function MusicModule({
   const equalizerLabel = useEqualizerStore((state) => describeEqualizer(state.settings));
   const [playlistsOpen, setPlaylistsOpen] = useState(false);
   const [addToPlaylistItem, setAddToPlaylistItem] = useState<OgItem | null>(null);
-  const [view, setView] = useState<MusicView>('albums');
+  // Songs first: an album grid made it look as if only the first few dozen
+  // tracks existed when a library was large.
+  const [view, setView] = useState<MusicView>('songs');
   const [playlistId, setPlaylistId] = useState('');
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
@@ -201,13 +203,18 @@ export function MusicModule({
   const groups = useMemo(() => {
     const map = new Map<string, OgItem[]>();
     const keyFor = (item: OgItem) =>
-      view === 'artists'
+      view === 'songs'
+        ? 'all'
+        : view === 'artists'
         ? metadataText(item, 'artist', 'artists') ?? 'Unknown artist'
         : view === 'folders'
           ? folderKey(item)
           : albumKey(item);
     filtered.forEach((item) => map.set(keyFor(item), [...(map.get(keyFor(item)) ?? []), item]));
     return [...map.entries()].map(([key, tracks]) => {
+      if (view === 'songs') {
+        return { key, artist: '', album: 'All songs', tracks };
+      }
       if (view === 'artists') {
         const artist = key || 'Unknown artist';
         return { key, artist: `${tracks.length} ${tracks.length === 1 ? 'track' : 'tracks'}`, album: artist, tracks };
@@ -218,6 +225,7 @@ export function MusicModule({
       const [artist, album] = key.split('\u0000');
       return { key, artist, album, tracks };
     }).sort((a, b) => {
+      if (view === 'songs') return 0;
       if (view !== 'albums') return a.album.localeCompare(b.album) || a.artist.localeCompare(b.artist);
       if (sort === 'artist') return a.artist.localeCompare(b.artist) || a.album.localeCompare(b.album);
       if (sort === 'album' || sort === 'title') return a.album.localeCompare(b.album) || a.artist.localeCompare(b.artist);
@@ -352,7 +360,7 @@ export function MusicModule({
                 {audio.length} {audio.length === 1 ? 'track' : 'tracks'}
               </p>
               <p className="truncate text-xs text-[var(--muted)]">
-                {groups.length} {view === 'albums' ? (groups.length === 1 ? 'album' : 'albums') : view === 'artists' ? (groups.length === 1 ? 'artist' : 'artists') : (groups.length === 1 ? 'folder' : 'folders')}
+                {view === 'songs' ? `${filtered.length} shown` : `${groups.length} ${view === 'albums' ? (groups.length === 1 ? 'album' : 'albums') : view === 'artists' ? (groups.length === 1 ? 'artist' : 'artists') : (groups.length === 1 ? 'folder' : 'folders')}`}
                 {activePlaylist ? ` · ${activePlaylist.name}` : ''}
               </p>
             </div>
@@ -418,7 +426,7 @@ export function MusicModule({
                 onCreate={createOrganization}
                 onRemove={deleteOrganization}
               />
-              {(['albums', 'artists', 'folders'] as MusicView[]).map((option) => (
+              {(['songs', 'albums', 'artists', 'folders'] as MusicView[]).map((option) => (
                 <button
                   key={option}
                   type="button"
@@ -586,7 +594,7 @@ export function MusicModule({
           </div>
         ) : (
           <div className="space-y-7">
-            {groups.length > 0 && (
+            {view !== 'songs' && groups.length > 0 && (
               <section
                 aria-label="Featured album"
                 className="relative isolate overflow-hidden rounded-2xl bg-[var(--surface-2)] p-4 sm:p-6"

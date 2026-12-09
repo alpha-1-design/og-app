@@ -226,3 +226,34 @@ hand-off.
 - Verified: `npx tsc -b --noEmit`, `npm run lint`, `npm run test:run`,
   `npm run build`. New Java is CI-compile-only; sleep fade and series advance were
   not heard on a device.
+
+## Catalog search, lyric motion and automatic discovery (2026-12-09, round 5)
+
+Tester feedback: link lookups found only one catalog, the lyrics stage looked
+flat and froze on one screen, the music list looked capped, and new files needed
+a manual rescan.
+
+- **Two catalogs per lookup.** Lyrics search now queries LRCLIB and lyrics.ovh in
+  parallel (`services/lyricsSearch.ts`); a failing provider never hides the other,
+  results carry their source, and the automatic lookup in `resolveLyrics` asks
+  lyrics.ovh when LRCLIB has nothing. Cover search queries iTunes **and** Deezer
+  (`services/coverArtLookup.ts`), interleaves the two lists, shows the source on
+  each tile, and retries once with the track title when the album query returns
+  nothing.
+- **Lyrics stage alive.** Added a fixed aurora wash (independent of the cover, so
+  a near-black cover cannot leave a blank stage), 64 seeded twinkling stars, and
+  fixed the auto-scroll origin bug: lines were measured against the rotated
+  wrapper, not the scroller, so the board barely moved. Plain (untimed) sheets
+  now advance one line at a time with the track instead of standing still, and
+  the inline player panel does the same with an honest "estimated" note.
+- **Music starts on Songs.** The list opens as one flat, complete track list
+  (`MusicView = 'songs'` default) with an "N shown" count; Albums / Artists /
+  Folders are still one tap away. This removes the "only 20 songs" impression
+  that the album grid could give on a 1000-track library.
+- **Discovery without a rescan.** The automatic scan runs on unlock and again on
+  every return to the foreground (throttled to 2 minutes instead of 30), and the
+  library store is re-read even when nothing changed, so new downloads and
+  recordings appear by themselves.
+- Verified: `npx tsc -b --noEmit`, `npm run lint`, `npm run test:run`,
+  `npm run build`. The star field, the scroll motion and the second catalogs were
+  not seen on a device.

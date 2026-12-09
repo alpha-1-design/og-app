@@ -1,3 +1,5 @@
+import { fetchOvhLyrics } from './lyricsSearch';
+
 export interface LyricLine {
   atMs: number;
   text: string;
@@ -327,6 +329,10 @@ export async function resolveLyrics(input: ResolveLyricsInput): Promise<Resolved
   if (input.allowOnline === false) return null;
   const online = usableLyricsText(await fetchLrclib(input.title, input.artist, input.durationMs));
   if (online) return { text: online, source: 'online' };
+  // LRCLIB's community catalog misses many non-Western releases; ask the
+  // second catalog before giving up, so “no lyrics” is rarer.
+  const ovh = usableLyricsText(await fetchOvhLyrics(input.title, input.artist).catch(() => null));
+  if (ovh) return { text: ovh, source: 'online' };
   return null;
 }
 

@@ -141,9 +141,11 @@ describe('resolveLyrics', () => {
   });
 
   it('returns null when every source is empty', async () => {
+    // LRCLIB exact (404), LRCLIB search (empty), then the second catalog.
     const fetchSpy = vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(new Response('not found', { status: 404 }))
-      .mockResolvedValueOnce(new Response('[]', { status: 200 }));
+      .mockResolvedValueOnce(new Response('[]', { status: 200 }))
+      .mockResolvedValueOnce(new Response('{"error":"No lyrics found"}', { status: 404 }));
     const resolved = await resolveLyrics({
       uri: 'u',
       title: 't',
