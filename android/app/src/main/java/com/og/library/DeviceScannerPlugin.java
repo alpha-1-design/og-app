@@ -550,7 +550,7 @@ public class DeviceScannerPlugin extends Plugin {
     private static String normalizeVolumeState(String state) {
         if (Environment.MEDIA_MOUNTED.equals(state)) return "mounted";
         if (Environment.MEDIA_UNMOUNTED.equals(state) || Environment.MEDIA_REMOVED.equals(state)
-            || Environment.MEDIA_NO_MEDIA.equals(state) || Environment.MEDIA_EJECTING.equals(state)) return "unmounted";
+            || Environment.MEDIA_BAD_REMOVAL.equals(state) || Environment.MEDIA_EJECTING.equals(state)) return "unmounted";
         return "unreadable";
     }
 

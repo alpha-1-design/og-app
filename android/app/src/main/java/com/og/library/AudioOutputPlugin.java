@@ -1,6 +1,7 @@
 package com.og.library;
 
 import android.content.Context;
+import android.media.AudioDeviceCallback;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.os.Build;
@@ -60,10 +61,9 @@ public class AudioOutputPlugin extends Plugin {
 
     private String currentProfile() {
         if (manager == null) return "speaker";
-        AudioDeviceInfo[] devices = manager.getDevices(AudioDeviceInfo.GET_DEVICES_OUTPUTS);
+        AudioDeviceInfo[] devices = manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS);
         boolean wired = false;
         for (AudioDeviceInfo device : devices) {
-            if (!device.isConnected()) continue;
             int type = device.getType();
             if (type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) {
                 return "bluetooth";
@@ -86,7 +86,7 @@ public class AudioOutputPlugin extends Plugin {
         notifyListeners("outputChanged", event);
     }
 
-    private class AudioDeviceCallbackBridge extends AudioManager.AudioDeviceCallback {
+    private class AudioDeviceCallbackBridge extends AudioDeviceCallback {
         @Override
         public void onAudioDevicesAdded(AudioDeviceInfo[] addedDevices) {
             emitIfChanged();
