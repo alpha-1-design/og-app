@@ -234,7 +234,11 @@ public class NativeMediaPlayerPlugin extends Plugin implements MediaPlaybackEven
     @PluginMethod
     public void getSpectrum(PluginCall call) {
         JSArray levels = new JSArray();
-        for (float level : PlaybackService.spectrum()) levels.put(level);
+        try {
+            for (float level : PlaybackService.spectrum()) levels.put(level);
+        } catch (Exception ignored) {
+            // A spectrum snapshot is a nicety; an empty frame is safe.
+        }
         JSObject result = new JSObject();
         result.put("levels", levels);
         call.resolve(result);
