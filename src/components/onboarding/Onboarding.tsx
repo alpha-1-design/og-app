@@ -1,16 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, Fingerprint, Lock, ShieldCheck, Sparkles, Library } from 'lucide-react';
+import { ArrowRight, Fingerprint, FolderOpen, Lock, ShieldCheck, Sparkles, Library } from 'lucide-react';
 import { useAuthStore } from '../../store/useAuthStore';
+import { getPlatform } from '../../platform/runtime';
 import { MIN_PASSPHRASE_LENGTH } from '../../services/auth/policy';
 import { changeView } from '../../services/viewTransition';
 import { GateBackdrop } from './GateBackdrop';
 import { BrandMark } from '../BrandMark';
 
-type Step = 'welcome' | 'passphrase' | 'biometrics';
+type Step = 'welcome' | 'access' | 'passphrase' | 'biometrics';
 
 const HIGHLIGHTS = [
   { icon: Library, title: 'Everything in one place', body: 'Notes, files, music and movies indexed on this device.' },
-  { icon: ShieldCheck, title: 'Private by default', body: 'No account, no cloud, no telemetry. Ever.' },
+  { icon: ShieldCheck, title: 'Private by default', body: 'No account, no telemetry. Online lookups are opt-in.' },
   { icon: Sparkles, title: 'Made to feel calm', body: 'A quiet, considered home for your library.' },
 ];
 
@@ -31,6 +32,7 @@ export function Onboarding() {
   const [confirmation, setConfirmation] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const nativeAccess = getPlatform().kind === 'capacitor';
 
   useEffect(() => {
     void refreshBiometricAvailability();
@@ -64,6 +66,14 @@ export function Onboarding() {
     setError(null);
     if (biometricAvailable) changeView(() => setStep('biometrics'));
     else void finish(false);
+  };
+
+  const openAccess = async () => {
+    try {
+      await getPlatform().privacy.openPermissionSettings?.('app');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Android settings could not be opened.');
+    }
   };
 
   const goBack = () => changeView(() => setStep('welcome'), 'back');
@@ -107,12 +117,62 @@ export function Onboarding() {
             <div className="mt-auto pt-10">
               <button
                 type="button"
-                onClick={() => changeView(() => setStep('passphrase'))}
+                onClick={() => changeView(() => setStep(nativeAccess ? 'access' : 'passphrase'))}
                 className="og-glass-btn flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl text-[15px] font-semibold text-[var(--bg)] transition-transform active:scale-[0.99]"
               >
                 Get started <ArrowRight size={17} aria-hidden="true" />
               </button>
               <p className="mt-3 text-center text-xs text-[var(--muted-2)]">Takes less than a minute.</p>
+            </div>
+          </div>
+        )}
+
+        {step === 'access' && (
+          <div className="og-gate-name flex flex-1 flex-col motion-safe:animate-[og-rise-in_300ms_ease-out]">
+            <span className="og-glass-soft mt-10 grid size-12 place-items-center rounded-2xl border text-[var(--accent-ink)]">
+              <FolderOpen size={21} aria-hidden="true" />
+            </span>
+            <h1 className="mt-5 text-[26px] font-semibold leading-tight tracking-[-0.03em]">Choose what OG can see</h1>
+            <p className="mt-2 text-sm leading-relaxed text-[var(--muted)]">
+              Android will ask when OG first scans your device. The choice belongs to Android, and OG works with what you allow.
+            </p>
+
+            <ul className="mt-6 space-y-3 text-sm">
+              <li className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
+                <p className="font-medium">Allow all</p>
+                <p className="mt-0.5 text-xs leading-relaxed text-[var(--muted)]">Finds music, films, photos, downloads and files on the SD card.</p>
+              </li>
+              <li className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
+                <p className="font-medium">Allow limited</p>
+                <p className="mt-0.5 text-xs leading-relaxed text-[var(--muted)]">Shows only the media you pick. OG can rescan those later.</p>
+              </li>
+              <li className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
+                <p className="font-medium">Don&apos;t allow</p>
+                <p className="mt-0.5 text-xs leading-relaxed text-[var(--muted)]">Notes still work. Files stay hidden until you change access in Android settings.</p>
+              </li>
+            </ul>
+
+            <p className="mt-4 text-xs leading-relaxed text-[var(--muted-2)]">
+              You can change this any time in Settings → Device access. OG never asks for your location or contacts.
+            </p>
+            {error && <p role="alert" className="mt-3 text-sm text-[var(--danger)]">{error}</p>}
+
+            <div className="mt-auto pt-8">
+              <button
+                type="button"
+                onClick={() => changeView(() => setStep('passphrase'))}
+                className="og-glass-btn min-h-[52px] w-full rounded-2xl text-[15px] font-semibold text-[var(--bg)]"
+              >
+                Continue <ArrowRight size={17} aria-hidden="true" className="inline align-[-3px]" />
+              </button>
+              {typeof getPlatform().privacy.openPermissionSettings === 'function' && (
+                <button type="button" onClick={() => void openAccess()} className="mt-2 min-h-11 w-full rounded-2xl text-sm font-medium text-[var(--muted)]">
+                  Open Android settings
+                </button>
+              )}
+              <button type="button" onClick={goBack} className="min-h-11 w-full rounded-2xl text-sm font-medium text-[var(--muted)]">
+                Back
+              </button>
             </div>
           </div>
         )}

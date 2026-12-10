@@ -38,6 +38,27 @@ describe('useAppearanceStore', () => {
     expect(restored.getState().theme).toBe('oled');
   });
 
+  it('restores a saved cover style without losing the theme', async () => {
+    const database = memoryDatabase();
+    const appearance = createAppearanceStore(database);
+    await appearance.getState().load();
+    await appearance.getState().saveTheme('oled');
+    await appearance.getState().saveCoverStyle('riso');
+
+    const restored = createAppearanceStore(database);
+    await restored.getState().load();
+    expect(restored.getState().theme).toBe('oled');
+    expect(restored.getState().coverStyle).toBe('riso');
+  });
+
+  it('uses the default cover style for older appearance records', async () => {
+    const database = memoryDatabase();
+    await database.put('app-settings', { id: 'appearance', theme: 'light' });
+    const appearance = createAppearanceStore(database);
+    await appearance.getState().load();
+    expect(appearance.getState().coverStyle).toBe('galaxy');
+  });
+
   it('answers the saved theme from the mirror before the database is read', async () => {
     await createAppearanceStore(memoryDatabase()).getState().saveTheme('dark');
     expect(localStorage.getItem(THEME_MIRROR_KEY)).toBe('dark');

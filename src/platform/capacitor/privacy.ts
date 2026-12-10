@@ -6,6 +6,7 @@ interface NativePrivacyPlugin {
   isSecure(): Promise<{ enabled: boolean }>;
   exposureWarnings(): Promise<ExposureWarnings>;
   listPermissions(): Promise<{ permissions: string[] }>;
+  openPermissionSettings(options: { target: 'app' | 'allFiles' }): Promise<void>;
 }
 
 const native = registerPlugin<NativePrivacyPlugin>('Privacy');
@@ -27,5 +28,9 @@ export class CapacitorPrivacy implements PrivacyApi {
   async listDeclaredPermissions(): Promise<string[]> {
     const result = await native.listPermissions();
     return result.permissions;
+  }
+
+  async openPermissionSettings(target: 'app' | 'allFiles'): Promise<void> {
+    await native.openPermissionSettings({ target });
   }
 }

@@ -76,7 +76,17 @@ interface NativeMediaPlayerPlugin {
   setQueue(options: { queue?: string; queueToken?: string }): Promise<void>;
   readEmbeddedLyrics(options: { uri: string }): Promise<{ text: string }>;
   listTracks(): Promise<{ tracks: MediaTrackInfo[] }>;
-  setEqualizer(options: { enabled: boolean; gains: number[] }): Promise<void>;
+  setEqualizer(options: {
+    enabled: boolean;
+    gains: number[];
+    bassBoost: number;
+    virtualizer: number;
+    loudness: number;
+    reverb: string;
+    output: string;
+    headroomDb?: number;
+  }): Promise<void>;
+  getSpectrum(): Promise<{ levels: number[] }>;
   setSleepFade(options: { delayMs: number }): Promise<void>;
   selectTrack(options: { type: string; groupId: string; trackIndex: number }): Promise<void>;
   clearTrackOverride(options: { type: string }): Promise<void>;
@@ -266,12 +276,40 @@ export const mediaPlayer = {
     await nativeMediaPlayer.setSleepFade({ delayMs: Math.max(0, Math.round(delayMs)) });
   },
 
-  /** Applies the five-band curve to the running audio session. */
-  async setEqualizer(settings: { enabled: boolean; gains: number[] }): Promise<void> {
+  /** Applies the curve and effects to the running audio session. */
+  async setEqualizer(settings: {
+    enabled: boolean;
+    gains: number[];
+    bassBoost: number;
+    virtualizer: number;
+    loudness: number;
+    reverb: string;
+    output: string;
+    headroomDb?: number;
+  }): Promise<void> {
     await nativeMediaPlayer.setEqualizer({
       enabled: settings.enabled === true,
-      gains: settings.gains.slice(0, 5).map((gain) => (Number.isFinite(gain) ? gain : 0)),
+      gains: settings.gains.slice(0, 10).map((gain) => (Number.isFinite(gain) ? gain : 0)),
+      bassBoost: Math.max(0, Math.min(100, Math.round(settings.bassBoost || 0))),
+      virtualizer: Math.max(0, Math.min(100, Math.round(settings.virtualizer || 0))),
+      loudness: Math.max(0, Math.min(100, Math.round(settings.loudness || 0))),
+      reverb: settings.reverb || 'off',
+      output: settings.output || 'auto',
+      headroomDb: Number.isFinite(settings.headroomDb) ? settings.headroomDb : 0,
     });
+  },
+
+  /** Live 64-bin output spectrum for the equalizer. */
+  async getSpectrum(): Promise<number[]> {
+    try {
+      const result = await nativeMediaPlayer.getSpectrum();
+      return Array.from({ length: 64 }, (_, index) => {
+        const value = Number(result.levels?.[index] ?? 0);
+        return Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
+      });
+    } catch {
+      return Array.from({ length: 64 }, () => 0);
+    }
   },
 
   async selectTrack(type: 'audio' | 'text' | 'video', groupId: string, trackIndex: number): Promise<void> {

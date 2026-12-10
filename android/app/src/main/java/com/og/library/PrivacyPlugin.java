@@ -1,9 +1,12 @@
 package com.og.library;
 
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Build;
 import android.provider.Settings;
 import android.view.WindowManager;
 
@@ -103,6 +106,31 @@ public class PrivacyPlugin extends Plugin {
             call.resolve(result);
         } catch (PackageManager.NameNotFoundException exception) {
             call.reject("Could not read the app's declared permissions.", exception);
+        }
+    }
+
+    @PluginMethod
+    public void openPermissionSettings(PluginCall call) {
+        Context context = getContext();
+        String target = call.getString("target");
+        Intent intent;
+        if ("allFiles".equals(target) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            intent = new Intent(
+                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Uri.parse("package:" + context.getPackageName())
+            );
+        } else {
+            intent = new Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:" + context.getPackageName())
+            );
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            context.startActivity(intent);
+            call.resolve();
+        } catch (Exception exception) {
+            call.reject("Could not open Android settings.", exception);
         }
     }
 }

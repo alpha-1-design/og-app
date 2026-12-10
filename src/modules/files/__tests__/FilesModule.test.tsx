@@ -254,7 +254,7 @@ describe('FilesModule', () => {
     act(() => [...container.querySelectorAll('button')].find((button) => button.textContent === 'Duplicates')?.click());
     expect(container.textContent).toContain('2 identical photos');
     expect(container.textContent).not.toContain('same-size-different-content.jpg');
-    expect(container.textContent).toContain('File names and sizes are never used as proof.');
+    expect(container.textContent).toContain(`SHA-256 · ${hash}`);
 
     const checkboxes = container.querySelectorAll<HTMLInputElement>('input[type="checkbox"][aria-label$="for removal"]');
     act(() => checkboxes[0].click());

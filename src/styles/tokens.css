@@ -3,6 +3,7 @@
 :root {
   /* ---- type ---- */
   --font-ui: "DM Sans Variable", "DM Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "Patrick Hand", "DM Sans Variable", "DM Sans", cursive;
   --font-serif: "Noto Serif", Georgia, "Times New Roman", serif;
   --font-mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
 
@@ -95,6 +96,10 @@
   --accent-music: #6f9e96;
   --accent-movies: #b78f5a;
   --accent-photos: #82966d;
+  /* Folder cards borrow the bright folder cue from a desktop file manager;
+     this is surface-local, not the OG brand accent. */
+  --folder-icon: #3b9dff;
+  --folder-icon-soft: rgba(59, 157, 255, 0.14);
 
   --accent-notes-soft: color-mix(in srgb, var(--accent-notes) 14%, transparent);
   --accent-files-soft: color-mix(in srgb, var(--accent-files) 14%, transparent);
@@ -182,6 +187,8 @@
   --bg-glow-b: rgba(96, 128, 180, 0.05);
   --surface-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0) 46%);
   --edge-light: rgba(255, 255, 255, 0.8);
+  --folder-icon: #1976d2;
+  --folder-icon-soft: rgba(25, 118, 210, 0.12);
   --success: #16a34a;
   --warning: #d97706;
   --danger: #dc2626;
@@ -230,6 +237,8 @@
   --bg-glow-b: rgba(96, 128, 180, 0.05);
   --surface-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0) 46%);
   --edge-light: rgba(255, 255, 255, 0.05);
+  --folder-icon: #4aa8ff;
+  --folder-icon-soft: rgba(74, 168, 255, 0.13);
   --success: #4ade80;
   --warning: #fbbf24;
   --danger: #f87171;

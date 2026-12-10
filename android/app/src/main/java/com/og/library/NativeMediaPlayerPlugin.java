@@ -197,12 +197,12 @@ public class NativeMediaPlayerPlugin extends Plugin implements MediaPlaybackEven
         call.resolve();
     }
 
-    /** Applies the five-band curve the Settings/player equalizer sends. */
+    /** Applies the curve and effects the player sound studio sends. */
     @PluginMethod
     public void setEqualizer(PluginCall call) {
         Boolean enabled = call.getBoolean("enabled", false);
         JSArray gainsArray = call.getArray("gains");
-        double[] gains = new double[]{0, 0, 0, 0, 0};
+        double[] gains = new double[]{0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
         try {
             if (gainsArray != null) {
                 for (int index = 0; index < gains.length && index < gainsArray.length(); index++) {
@@ -213,8 +213,31 @@ public class NativeMediaPlayerPlugin extends Plugin implements MediaPlaybackEven
         } catch (Exception ignored) {
             // A malformed curve still leaves a flat, safe equalizer.
         }
-        PlaybackService.setEqualizer(Boolean.TRUE.equals(enabled), gains);
+        Integer bass = call.getInt("bassBoost", 0);
+        Integer space = call.getInt("virtualizer", 0);
+        Integer loud = call.getInt("loudness", 0);
+        Double headroom = call.getDouble("headroomDb", 0d);
+        short room = PlaybackService.reverbPresetFor(call.getString("reverb"));
+        PlaybackService.setEqualizer(
+            Boolean.TRUE.equals(enabled),
+            gains,
+            bass == null ? 0 : bass,
+            space == null ? 0 : space,
+            loud == null ? 0 : loud,
+            room,
+            headroom == null ? 0d : headroom
+        );
         call.resolve();
+    }
+
+    /** Latest 0–1 output levels from the Android Visualizer, for the sound studio. */
+    @PluginMethod
+    public void getSpectrum(PluginCall call) {
+        JSArray levels = new JSArray();
+        for (float level : PlaybackService.spectrum()) levels.put(level);
+        JSObject result = new JSObject();
+        result.put("levels", levels);
+        call.resolve(result);
     }
 
     @PluginMethod

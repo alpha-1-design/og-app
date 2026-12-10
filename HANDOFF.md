@@ -257,3 +257,153 @@ a manual rescan.
 - Verified: `npx tsc -b --noEmit`, `npm run lint`, `npm run test:run`,
   `npm run build`. The star field, the scroll motion and the second catalogs were
   not seen on a device.
+
+## Whole-device coherence pass (2026-12-10)
+
+Tester feedback: the app felt half-finished, hid SD/storage, wrapped Movies
+facets, had bare folders, flat type, too much helper copy, and boring generated
+covers. This round addressed those surfaces before the equalizer rebuild.
+
+- **Storage is first-class.** New typed `StorageVolumeInfo` contract
+  (`src/types/StorageVolume.ts`), native `DeviceScanner.listStorageVolumes()`
+  with internal/SD/allowed-folder kinds and states, TS bridge with web/older-native
+  fallback, one-read-per-session volume store, and migration from legacy
+  `metadata.volume` values. Files, Music, Movies and Home now show real location
+  filters/counts; media detail lines carry a friendly location label.
+- **One filter rail.** Movies now puts locations, watch status, Series, genres,
+  organizations and Select in one horizontal scroller instead of wrapped rows.
+  Files/Music/Movies share `LocationChips`.
+- **Folders look like folders.** Replaced the outline with `FolderBrowser`:
+  storage sections, large folder cards, big folder icon, item count, two sample
+  rows and breadcrumb navigation. Lark-style card structure, not just colour.
+- **Less noise.** Removed self-evident helper/instruction copy from the folder
+  view, Files grid, duplicate review, Home, Music charts and organization manager.
+  Kept status, error, permission, legal and recovery copy.
+- **Typography.** Bundled Patrick Hand locally for section-label headings only
+  (`og-section-label`); body copy stays DM Sans. Folder storage labels, Home,
+  Music, Movies, Search, Settings and media detail section labels use it.
+- **Generated cover art.** `services/coverArt.ts` now renders eight deterministic,
+  fully local SVG styles — Galaxy (default), Black hole, Moon, Nebula, Aurora,
+  Grid, Riso and Signal. Files now uses generated art for every item without a
+  real thumbnail, so the old `AUDIO` icon tiles are gone. Settings → Cover art is
+  a single row that opens its own page with large previews; the choice persists
+  in appearance settings and applies across Files, Music, Movies and the player.
+  Real device artwork and stored covers always win. No network requests added.
+- Files changed: `src/services/coverArt.ts`, `src/store/useAppearanceStore.ts`,
+  `src/modules/settings/SettingsModule.tsx`, `src/modules/media/MediaArtwork.tsx`,
+  `src/modules/files/FilesModule.tsx`, `src/modules/files/FolderBrowser.tsx`,
+  `src/modules/home/HomeModule.tsx`, `src/modules/music/MusicModule.tsx`,
+  `src/modules/movies/MoviesModule.tsx`, `src/components/player/PlayerSurface.tsx`,
+  `src/components/player/TrackQueueActions.tsx`, `src/styles/{tokens,globals}.css`,
+  plus the new storage types/services/store/filter component and their tests.
+- Added `android.content.Context` import to `DeviceScannerPlugin.java`; Java is
+  CI-compile-only here and the new volume listing/thumbnail behaviour is
+  DEVICE-UNVERIFIED until tested on a phone.
+- Verified: `npx tsc -b --noEmit`, `npm run lint`, `npm run test:run`
+  (522/522 across 89 files), `npm run build`, plus 360×800 Playwright captures in
+  `outputs/og-review/`. Pre-existing Vite `__dirname` warning and test `act(...)`
+  warnings remain; no functional failure.
+
+## C3 equalizer rebuild + permission shortcuts (2026-12-10)
+
+- **Premium UX research.** Compared Lark Player screenshots the tester sent on
+  Telegram (10 vertical bands, numeric gain values, handwritten labels, large
+  preset cards, device chip) with Poweramp, Poweramp Equalizer, Wavelet and
+  Equalizer314. Their common patterns: more bands, visible per-band values,
+  per-output presets, a live spectrum, and visual preset cards instead of a bare
+  slider list.
+- **Ten-band Lark-style equalizer.** `EQ_FREQUENCIES` is now
+  31/63/125/250/500/1k/2k/4k/8k/16k. `EqualizerSheet` shows draggable vertical
+  bands with live values, frequency labels, a faint live spectrum, and a two-column
+  grid of icon preset cards: Custom, Save sound, HipHop, Rock, Electronic,
+  Heavy metal, R&B, Folk, Bass booster, Vocal booster, Treble booster, Warm,
+  Jazz, Classical, Cinema, Acoustic, Effects and Output. Old five-band settings
+  migrate by nearest frequency. Effects and Output open inline panels; custom
+  presets save/load/delete in place.
+- **Per-output memory.** `outputPresets` remembers a chosen sound per
+  Auto/Headphones/Speaker/Bluetooth and restores it when that output is selected.
+  A/B bypass, custom presets, bass/space/loudness, reverb and output trims all
+  survive the redesign.
+- **Live spectrum.** Web Audio gained an `AnalyserNode`; Android gained a
+  `Visualizer` attached to the ExoPlayer audio session, exposed through
+  `NativeMediaPlayer.getSpectrum()`. The sheet polls it every 90 ms. Both paths
+  fail soft to zeros.
+- **Android permission change path.** Runtime permission choices made during
+  onboarding/scanning are Android-owned and can already be changed in Android
+  Settings, but OG offered no shortcut. Added `PrivacyApi.openPermissionSettings`
+  plus `PrivacyPlugin.openPermissionSettings` and Settings → Device access with
+  "Media access" (app permission screen) and "All files access" (special app
+  access). Web/Tauri have no entry; the section is native-only.
+- Files changed: `src/services/equalizer.ts`, `src/services/spectrum.ts`,
+  `src/store/useEqualizerStore.ts`, `src/components/player/EqualizerSheet.tsx`,
+  `src/platform/{index,runtime}.ts`, `src/platform/web/equalizer.ts`,
+  `src/platform/capacitor/{privacy,mediaPlayer}.ts`,
+  `src/modules/settings/SettingsModule.tsx`,
+  `android/.../PlaybackService.java`, `android/.../NativeMediaPlayerPlugin.java`,
+  `android/.../PrivacyPlugin.java`, and their tests.
+- Verified: `npx tsc -b --noEmit`, `npm run lint`, `npx vitest run`
+  (530/530 across 90 files), `npm run build`, and 360×800 captures
+  `70-c3-sound-studio.png`, `72-c3-sound-studio-effects.png`,
+  `73-c3-sound-studio-output.png`. Java changes are CI-compile targets only:
+  Android Visualizer, effect chain and permission screens remain DEVICE-UNVERIFIED
+  without a phone/SDK here. Pre-existing Vite/test warnings unchanged.
+
+## Storage lifecycle, SD transfer, output switching and headroom (2026-12-10)
+
+- **SD lifecycle is now event-driven.** `DeviceScannerPlugin` registers a
+  non-exported `BroadcastReceiver` for media mounted/unmounted/removed/ejected
+  actions and emits `storageVolumesChanged`. The web bridge exposes
+  `deviceScanner.onStorageVolumesChanged`; `App.tsx` refreshes volume chips and,
+  when a card returns while unlocked, calls `autoDiscoverLibrary(true)` so the
+  routine scan cooldown cannot swallow a hot-plug event. Library records are
+  kept when a card leaves; the UI marks the volume "Not inserted · indexed items kept".
+- **Real cross-volume storage.** `listStorageVolumes()` now adds `StatFs`
+  total/free/used bytes per physical volume. `StorageVolumeInfo`,
+  `normalizeStorageVolumes()`, `buildVolumeUsage()` and `volumeUsedPercent()`
+  carry those numbers through. Settings → Storage shows a row for Internal
+  storage and each SD card with real device capacity plus OG's indexed size,
+  then a "What is taking the space" breakdown, largest items, trash cleanup,
+  and a refresh button. Web builds honestly say capacity is unavailable and
+  show only indexed sizes.
+- **Copy and move to SD card.** Added SAF writable-folder selection and
+  `DeviceScanner.copyToFolder()` with native streaming, sanitised filenames,
+  duplicate avoidance and per-file errors. Files details, the long-press action
+  sheet, and multi-select now offer "Copy to SD". A guarded "Move to SD" flow
+  copies first, then deletes originals only for confirmed copies; any failed
+  deletion is reported without claiming the move completed. Originals are never
+  deleted when a copy fails.
+- **Onboarding permission framing.** Native onboarding now inserts a
+  "Choose what OG can see" step before passphrase setup. It explains Allow all,
+  Allow limited and Don't allow, links to Settings → Device access, and says
+  Android owns the final choice. Privacy copy was corrected: online lookup now
+  defaults OFF and the onboarding promise reads "No account, no telemetry.
+  Online lookups are opt-in." Existing opt-ins still work; new installs are offline.
+- **Automatic output switching.** New `AudioOutputPlugin` uses Android's
+  `AudioDeviceCallback` to report headphones/Bluetooth/speaker changes. `App.tsx`
+  restores the remembered equalizer sound for the new output through
+  `useEqualizerStore.applyDetectedOutput()`. The Output panel now states that a
+  remembered sound is restored automatically.
+- **Headroom protection and spectrum polish.** Equalizer settings gained
+  `autoHeadroom` (default on), `peakBoostDb()`, `headroomDb()` and
+  `clippingRisk()`. Web Audio adds a preamp `GainNode`; Android
+  `PlaybackService.setEqualizer()` accepts `headroomDb` and keeps the trim
+  separate from ducking and sleep fades. The Effects panel shows a live guard
+  state and switch. Web spectrum now builds its analyser on demand even when
+  EQ is off and uses log-ish bin mapping with lighter smoothing.
+- Files changed: `DeviceScannerPlugin.java`, `AudioOutputPlugin.java`,
+  `MainActivity.java`, `NativeMediaPlayerPlugin.java`, `PlaybackService.java`,
+  `src/App.tsx`, `src/components/onboarding/Onboarding.tsx`,
+  `src/components/settings/StorageSection.tsx`,
+  `src/components/player/EqualizerSheet.tsx`,
+  `src/modules/files/FilesModule.tsx`, `src/modules/settings/SettingsModule.tsx`,
+  `src/platform/capacitor/{deviceScanner,mediaPlayer}.ts`,
+  `src/platform/capacitor/audioOutput.ts`, `src/platform/web/equalizer.ts`,
+  `src/services/{equalizer,storageUsage,deviceLibrary,useLookupStore}.ts`,
+  `src/store/{useEqualizerStore,useStorageVolumesStore}.ts`, and new tests.
+- Verified: `npx tsc -b --noEmit`, `npm run lint`, `npx vitest run`
+  (536/536 across 92 files), `npm run build`, and 360×800 captures including
+  `80-storage-overview.png` and `72b-headroom-effects.png`. All new Java paths
+  (hot-plug receiver, SAF write/copy, audio-device callback, effects/headroom)
+  are DEVICE-UNVERIFIED: no Android SDK/emulator is available in this
+  environment. Pre-existing Vite `__dirname`, chunk-size, dynamic-import and
+  test `act(...)` warnings remain non-fatal.

@@ -53,6 +53,7 @@ import { AudioBars } from './AudioBars';
 import { LyricsStage } from './LyricsStage';
 import { WaveformTimeline } from './WaveformTimeline';
 import { artworkForItem } from '../../services/coverArt';
+import { useAppearanceStore } from '../../store/useAppearanceStore';
 import { fallbackPalette, paletteForArtwork, type ArtworkPalette } from '../../services/artworkPalette';
 import { fallbackWaveform, loadWaveformResult } from '../../services/waveform';
 
@@ -128,7 +129,11 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
   const currentItem = useLibraryStore((state) =>
     state.items.find((item) => item.id === current?.id),
   );
-  const artworkUrl = useMemo(() => currentItem ? artworkForItem(currentItem) : null, [currentItem]);
+  const coverStyle = useAppearanceStore((state) => state.coverStyle);
+  const artworkUrl = useMemo(
+    () => currentItem ? artworkForItem(currentItem, coverStyle) : null,
+    [coverStyle, currentItem],
+  );
   const paletteSeed = current?.id || current?.title || 'og-player';
 
   const [palette, setPalette] = useState<ArtworkPalette>(() => fallbackPalette(paletteSeed));

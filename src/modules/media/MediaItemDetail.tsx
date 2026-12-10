@@ -110,7 +110,7 @@ export function MediaItemDetail({
     <Sheet labelledBy="media-detail-title" size="screen" onClose={onClose}>
       <div className="px-5 pb-6 pt-3 sm:px-6">
         <div className="mb-5 flex items-center justify-between">
-          <p className="text-xs font-semibold uppercase tracking-[0.16em]" style={{ color: accent }}>
+          <p className="og-section-label text-sm" style={{ color: accent }}>
             {kind === 'audio' ? 'Track' : 'Film'}
           </p>
           <button

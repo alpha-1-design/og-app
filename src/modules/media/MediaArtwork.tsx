@@ -6,6 +6,7 @@ import { deviceScanner } from '../../platform/capacitor/deviceScanner';
 import { mediaArtwork } from './metadata';
 import { generateCoverDataUrl } from '../../services/coverArt';
 import { rememberArtwork } from '../../services/artworkPersistence';
+import { useAppearanceStore } from '../../store/useAppearanceStore';
 
 interface MediaArtworkProps {
   item: OgItem;
@@ -115,12 +116,13 @@ function titleHue(title: string): number {
 
 export function MediaArtwork({ item, shape = 'square' }: MediaArtworkProps) {
   const declared = mediaArtwork(item);
+  const coverStyle = useAppearanceStore((state) => state.coverStyle);
   const isTile = shape === 'tile';
   const isBanner = shape === 'banner';
   const [deviceArtwork, setDeviceArtwork] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const Icon = item.kind === 'video' ? Clapperboard : item.kind === 'image' ? ImageIcon : item.kind === 'document' ? FileText : Music2;
-  const generated = item.kind === 'audio' || item.kind === 'video' ? generateCoverDataUrl(item) : null;
+  const generated = generateCoverDataUrl(item, coverStyle);
   const artwork = declared ?? deviceArtwork ?? generated;
   const hue = titleHue(item.title || item.id);
 

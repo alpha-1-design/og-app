@@ -72,6 +72,8 @@ export interface PrivacyApi {
   getExposureWarnings?(): Promise<ExposureWarnings>;
   /** Permissions declared by this app, straight from the package manager. */
   listDeclaredPermissions?(): Promise<string[]>;
+  /** Opens Android settings so a limited or denied choice can be changed later. */
+  openPermissionSettings?(target: 'app' | 'allFiles'): Promise<void>;
 }
 
 export interface NotificationsApi {

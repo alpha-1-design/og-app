@@ -24,7 +24,6 @@ import {
   CopyCheck,
   Check,
   CheckCheck,
-  ChevronRight,
   FileUp,
   Pencil,
   Trash2,
@@ -76,6 +75,10 @@ import { TextViewer } from './TextViewer';
 import { EpubReader } from './EpubReader';
 import { FileInfoSheet } from './FileInfoSheet';
 import { WallpaperSheet } from './WallpaperSheet';
+import { LocationChips } from '../../components/filters/LocationChips';
+import { FolderBrowser } from './FolderBrowser';
+import { buildFolderTree, matchesFolder, volumeIdOf, volumesForItems } from '../../services/storageVolumes';
+import { useStorageVolumesStore } from '../../store/useStorageVolumesStore';
 
 type FileFilter = 'all' | 'image' | 'video' | 'audio' | 'document' | 'archive' | 'folders' | 'hidden' | 'duplicates' | 'trash';
 type FileSort = 'recent' | 'name' | 'size';
@@ -161,6 +164,8 @@ export function FilesModule({
   const [scanning, setScanning] = useState(false);
   const [scanProgress, setScanProgress] = useState<number | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
+  const [copyingToSd, setCopyingToSd] = useState(false);
+  const [confirmMoveToSd, setConfirmMoveToSd] = useState<OgItem[] | null>(null);
   const [folderNotice, setFolderNotice] = useState<DocumentFolderScan | null>(null);
   const [allFilesAccess, setAllFilesAccess] = useState<boolean | null>(null);
   const [includeHiddenDuplicates, setIncludeHiddenDuplicates] = useState(false);
@@ -309,6 +314,7 @@ export function FilesModule({
   useBackClose(() => setMenuOpen(false), menuOpen);
   useBackClose(() => setConfirmSinglePhotoDelete(null), confirmSinglePhotoDelete !== null);
   useBackClose(() => setActionItem(null), actionItem !== null);
+  useBackClose(() => setConfirmMoveToSd(null), confirmMoveToSd !== null);
 
   const audit = (action: string, itemId: string, detail: string) =>
     void appendAudit(getPlatform().database, { action, itemId, detail }).catch(() => undefined);
@@ -349,10 +355,24 @@ export function FilesModule({
       item.kind !== 'note' && !item.flags.vault),
     [items],
   );
-  const storageVolumes = useMemo(() => [...new Set(allFiles
-    .filter((item) => !isOgTrashed(item))
-    .map((item) => String(item.metadata.volume ?? '').trim())
-    .filter(Boolean))].sort((a, b) => a.localeCompare(b)), [allFiles]);
+  const nativeVolumes = useStorageVolumesStore((state) => state.volumes);
+  const storageVolumes = useMemo(
+    () => volumesForItems(allFiles.filter((item) => !isOgTrashed(item)), nativeVolumes),
+    [allFiles, nativeVolumes],
+  );
+  const folderFiles = useMemo(
+    () => allFiles.filter((item) =>
+      !isOgTrashed(item)
+      && (volumeFilter === 'all' || volumeIdOf(item) === volumeFilter)),
+    [allFiles, volumeFilter],
+  );
+  const folderSections = useMemo(
+    () => storageVolumes.map((volume) => ({
+      volume,
+      nodes: buildFolderTree(folderFiles.filter((item) => volumeIdOf(item) === volume.id)),
+    })),
+    [folderFiles, storageVolumes],
+  );
   const files = useMemo(() => allFiles.filter((item) => !item.flags.hidden && !isOgTrashed(item)), [allFiles]);
   // Every folder the scan touched, app-private ones included (WhatsApp, Telegram…).
   const folderGroups = useMemo(() => {
@@ -386,8 +406,8 @@ export function FilesModule({
           : files;
     return source
       .filter((item) => ['all', 'hidden', 'duplicates', 'trash'].includes(filter) || item.kind === filter)
-      .filter((item) => folderFilter === 'all' || String(item.metadata.relativePath ?? '') === folderFilter)
-      .filter((item) => volumeFilter === 'all' || String(item.metadata.volume ?? '') === volumeFilter)
+      .filter((item) => matchesFolder(item, folderFilter === 'all' ? '' : folderFilter))
+      .filter((item) => volumeFilter === 'all' || volumeIdOf(item) === volumeFilter)
       .filter((item) => matchesSearch(item, normalizedQuery))
       .sort((left, right) => sort === 'name'
         ? left.title.localeCompare(right.title)
@@ -556,6 +576,88 @@ export function FilesModule({
       setScanError(getErrorMessage(error));
     } finally {
       setScanning(false);
+    }
+  };
+
+  /**
+   * Android cannot silently write to an SD card. SAF asks for one destination
+   * folder, then OG streams copies there and keeps the originals intact.
+   */
+  const copyItemsToSd = async (targets: OgItem[], move = false) => {
+    if (getPlatform().kind !== 'capacitor') {
+      setScanError('Copying to a memory card is available in the Android app.');
+      return;
+    }
+    const entries = targets.flatMap((item, sourceIndex) => {
+      const uri = item.sourcePath;
+      if (!uri) return [];
+      return [{
+        sourceIndex,
+        uri,
+        name: item.title || 'file',
+        mime: item.mime || 'application/octet-stream',
+      }];
+    });
+    const files = entries.map((entry) => ({ uri: entry.uri, name: entry.name, mime: entry.mime }));
+    if (files.length === 0) {
+      setScanError('Only files stored on this device can be copied to a card.');
+      return;
+    }
+    setCopyingToSd(true);
+    setScanError(null);
+    setRemovalMessage(null);
+    try {
+      const folder = await deviceScanner.chooseWritableFolder();
+      if (folder.cancelled || !folder.granted || !folder.folder) return;
+      const result = await deviceScanner.copyToFolder(files, folder.folder);
+      const copiedItems = result.copiedIndexes
+        .map((index) => targets[entries[index]?.sourceIndex ?? -1])
+        .filter((item): item is OgItem => Boolean(item));
+      let deleted = 0;
+      const undeleted: string[] = [];
+      if (move) {
+        for (const item of copiedItems) {
+          const uri = item.sourcePath;
+          if (!uri) continue;
+          try {
+            if (isMediaStorePath(item)) {
+              const response = await deviceScanner.requestMediaDelete({ uris: [uri] });
+              if (!response.deleted) throw new Error('Deletion canceled.');
+            } else if (!await deviceScanner.deleteFile(uri)) {
+              throw new Error('The original could not be deleted.');
+            }
+            await useLibraryStore.getState().removeItem(item.id);
+            deleted += 1;
+          } catch {
+            undeleted.push(item.title || 'file');
+          }
+        }
+      }
+      if (result.copied > 0) {
+        setSelectionIds(new Set());
+        setSelecting(false);
+        setSelectedId((current) => (current && copiedItems.some((item) => item.id === current) ? null : current));
+        const destination = folder.label || 'that folder';
+        if (move && deleted === copiedItems.length && copiedItems.length > 0) {
+          setRemovalMessage(`Moved ${deleted} file${deleted === 1 ? '' : 's'} to ${destination}.`);
+        } else if (move && deleted > 0) {
+          setRemovalMessage(`Copied ${result.copied} file${result.copied === 1 ? '' : 's'} to ${destination}; deleted ${deleted} original${deleted === 1 ? '' : 's'}. ${undeleted.length} original${undeleted.length === 1 ? '' : 's'} kept.`);
+        } else {
+          setRemovalMessage(`Copied ${result.copied} file${result.copied === 1 ? '' : 's'} to ${destination}. Originals kept.`);
+        }
+      }
+      if (undeleted.length > 0) {
+        setScanError(`Copies are safe, but these originals stayed put: ${undeleted.slice(0, 2).join(', ')}${undeleted.length > 2 ? ` (+${undeleted.length - 2} more)` : ''}`);
+      } else if (result.errors.length > 0) {
+        setScanError(`${result.errors.slice(0, 2).join(' · ')}${result.errors.length > 2 ? ` (+${result.errors.length - 2} more)` : ''}`);
+      } else if (result.copied === 0) {
+        setScanError('No files were copied.');
+      }
+      setConfirmMoveToSd(null);
+    } catch (error) {
+      setScanError(getErrorMessage(error));
+    } finally {
+      setCopyingToSd(false);
     }
   };
 
@@ -847,6 +949,26 @@ export function FilesModule({
             <Wallpaper aria-hidden size={15} /> Set as wallpaper
           </button>
         )}
+        {selectedItem.sourcePath && (
+          <button
+            type="button"
+            disabled={copyingToSd}
+            onClick={() => void copyItemsToSd([selectedItem])}
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--border)] px-3 text-sm disabled:opacity-50"
+          >
+            <FolderPlus aria-hidden size={15} /> {copyingToSd ? 'Copying…' : 'Copy to SD'}
+          </button>
+        )}
+        {selectedItem.sourcePath && canDeleteFromDevice(selectedItem) && (
+          <button
+            type="button"
+            disabled={copyingToSd}
+            onClick={() => setConfirmMoveToSd([selectedItem])}
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--border)] px-3 text-sm disabled:opacity-50"
+          >
+            Move to SD
+          </button>
+        )}
         <button type="button" onClick={() => useShareStore.getState().open(selectedItem)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--border)] px-3 text-sm">
           <FileUp aria-hidden size={15} /> Share
         </button>
@@ -1122,7 +1244,7 @@ export function FilesModule({
                   <button type="button" tabIndex={-1} aria-label="Close file options" onClick={() => setMenuOpen(false)} className="fixed inset-0 z-40 cursor-default" />
                   <div role="menu" aria-label="File options" className="absolute right-0 top-full z-50 mt-2 w-72 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-xl">
                     <div className="flex flex-col gap-3">
-                      {storageVolumes.length > 0 && (
+                      {storageVolumes.length > 1 && (
                         <label className="flex flex-col gap-1 text-xs font-medium text-[var(--muted)]">
                           <span>Media storage</span>
                           <select
@@ -1133,9 +1255,7 @@ export function FilesModule({
                           >
                             <option value="all">All storage locations</option>
                             {storageVolumes.map((volume) => (
-                              <option key={volume} value={volume}>
-                                {volume === 'external_primary' ? 'Internal/shared storage' : `Additional media volume (${volume})`}
-                              </option>
+                              <option key={volume.id} value={volume.id}>{volume.label}</option>
                             ))}
                           </select>
                         </label>
@@ -1211,6 +1331,12 @@ export function FilesModule({
           <div className={clsx('overflow-hidden transition-all duration-200', chipsHidden ? 'max-h-0 opacity-0' : 'max-h-16 opacity-100')}>
             <div className="chip-scroller -mx-1 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               <div role="group" aria-label="Filter files" className="flex w-max gap-2">
+                <LocationChips
+                  volumes={storageVolumes}
+                  activeId={volumeFilter}
+                  onChange={setVolumeFilter}
+                  accentClass="border-[var(--accent-files)] bg-[var(--accent-files-soft)] text-[var(--text)]"
+                />
                 {FILTERS.map(({ id, label }) => (
                   <button
                     key={id}
@@ -1286,6 +1412,15 @@ export function FilesModule({
               className="grid size-11 shrink-0 place-items-center rounded-lg text-[var(--muted)] disabled:opacity-40"
             >
               <FileUp aria-hidden size={18} />
+            </button>
+            <button
+              type="button"
+              aria-label="Copy selected to SD card"
+              disabled={selectedFiles.length === 0 || copyingToSd}
+              onClick={() => void copyItemsToSd(selectedFiles)}
+              className="grid size-11 shrink-0 place-items-center rounded-lg text-[var(--muted)] disabled:opacity-40"
+            >
+              <FolderPlus aria-hidden size={18} />
             </button>
             <button
               type="button"
@@ -1392,9 +1527,6 @@ export function FilesModule({
             </div>
           )}
           {visibleFiles.length > 0 && (
-            <p className="mb-2 text-xs text-[var(--muted)]">Private on this device.</p>
-          )}
-          {visibleFiles.length > 0 && (
             <div className="mb-4 flex items-center justify-between text-xs text-[var(--muted)]">
               <span>{visibleFiles.length} {visibleFiles.length === 1 ? 'file' : 'files'}{filter === 'image' ? ' · Photos' : ''}{filter === 'trash' ? ' · OG Trash (original files unchanged)' : ''}</span>
               {selectedItem && <button type="button" onClick={() => setSelectedId(null)} className="min-h-11 px-2 text-sm text-[var(--accent-ink)] lg:hidden">Close details</button>}
@@ -1437,60 +1569,33 @@ export function FilesModule({
             </div>
           ) : filter === 'folders' ? (
             <section aria-label="Device folders" className="space-y-3">
-              <p className="text-sm text-[var(--muted)]">
-                Folders OG can read on shared storage, including WhatsApp, Telegram, Downloads and the document folders you allow. Other apps' private folders (Android/data/…) are blocked by Android itself.
-              </p>
-              {folderGroups.length === 0 ? (
-                <div className="flex min-h-48 flex-col items-center justify-center text-center">
-                  <FolderOpen aria-hidden size={24} className="mb-3 text-[var(--muted)]" />
-                  <h2 className="font-medium">No folders found yet</h2>
-                  <p className="mt-1 text-sm text-[var(--muted)]">Allow a folder such as Download, Books or Documents and OG indexes what is inside it, subfolders included.</p>
-                  {onAddDocumentFolder && allFilesAccess !== true && (
-                    <button
-                      type="button"
-                      onClick={() => void addDocumentFolder()}
-                      disabled={scanning}
-                      className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-lg bg-[var(--accent-files)] px-4 text-sm font-semibold text-white disabled:opacity-60"
-                    >
-                      <FolderPlus aria-hidden size={17} /> Allow a folder
-                    </button>
-                  )}
+              {onAddDocumentFolder && allFilesAccess !== true && (
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => void addDocumentFolder()}
+                    disabled={scanning}
+                    className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg bg-[var(--accent-files)] px-4 text-sm font-semibold text-white disabled:opacity-60"
+                  >
+                    <FolderPlus aria-hidden size={17} /> Allow a folder
+                  </button>
                 </div>
-              ) : (
-                <ul className="divide-y divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
-                  {folderGroups.map((folder) => (
-                    <li key={folder.path}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setFolderFilter(folder.path);
-                          setFilter('all');
-                        }}
-                        className="flex min-h-14 w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-[var(--hover)] focus-visible:outline focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--focus-ring-color)]"
-                      >
-                        <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-[var(--accent-files-soft)] text-[var(--accent-files)]">
-                          <FolderOpen aria-hidden size={18} />
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-medium">{folder.name}</span>
-                          <span className="block truncate text-xs text-[var(--muted)]">{folder.path}</span>
-                        </span>
-                        <span className="shrink-0 text-xs tabular-nums text-[var(--muted)]">{folder.count}</span>
-                        <ChevronRight aria-hidden size={16} className="shrink-0 text-[var(--muted)]" />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
               )}
+              <FolderBrowser
+                sections={folderSections}
+                files={folderFiles}
+                path={folderFilter === 'all' ? '' : folderFilter}
+                onNavigate={(path) => setFolderFilter(path || 'all')}
+                onOpenFile={(item) => {
+                  setSelectedId(item.id);
+                  setFilter('all');
+                }}
+              />
             </section>
           ) : filter === 'duplicates' ? (
             <section aria-label="Exact duplicate photos" className="space-y-4">
               <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 text-sm text-[var(--muted)]">
-                <div className="flex items-start gap-3">
-                  <CopyCheck aria-hidden size={20} className="mt-0.5 shrink-0 text-[var(--accent-files)]" />
-                  <p>Only photos with matching full SHA-256 content hashes are grouped. File names and sizes are never used as proof. Review each copy; Android will ask again before removal.</p>
-                </div>
-                <label className="mt-3 flex min-h-11 items-center gap-2 text-[var(--text)]">
+                <label className="flex min-h-11 items-center gap-2 text-[var(--text)]">
                   <input
                     type="checkbox"
                     checked={includeHiddenDuplicates}
@@ -1508,7 +1613,6 @@ export function FilesModule({
                 <div className="flex min-h-48 flex-col items-center justify-center text-center">
                   <CopyCheck aria-hidden size={24} className="mb-3 text-[var(--muted)]" />
                   <h2 className="font-medium">No exact duplicate photos found</h2>
-                  <p className="mt-1 text-sm text-[var(--muted)]">We checked accessible photos with complete SHA-256 fingerprints.</p>
                 </div>
               ) : (
                 <>
@@ -1569,9 +1673,7 @@ export function FilesModule({
               <FileText aria-hidden size={24} className="mb-3 text-[var(--accent-files)]" />
               <h2 className="font-medium">No documents indexed yet</h2>
               <p className="mt-1 text-sm text-[var(--muted)]">
-                {allFilesAccess === true
-                  ? 'All files access is on, so shared storage is indexed automatically. Refresh the library to scan again.'
-                  : 'PDFs and office files appear here automatically after a folder is allowed once. OG refreshes them on every launch.'}
+                {allFilesAccess === true ? 'Refresh to scan again.' : 'Allow a folder to add documents.'}
               </p>
               {onAddDocumentFolder && allFilesAccess !== true && (
                 <button
@@ -1599,9 +1701,7 @@ export function FilesModule({
               ? 'grid grid-cols-2 gap-2 min-[520px]:grid-cols-3 md:grid-cols-5 xl:grid-cols-6'
               : 'flex flex-col gap-2')}>
               {shownFiles.map((item) => {
-                const Icon = KIND_ICON[item.kind];
                 const selected = selecting ? selectionIds.has(item.id) : selectedId === item.id;
-                const previewable = item.kind === 'image' || item.kind === 'video' || item.mime === 'application/pdf';
                 return (
                   <li
                     key={item.id}
@@ -1646,18 +1746,9 @@ export function FilesModule({
                     >
                       {view === 'grid' ? (
                         <>
-                          {previewable ? (
-                            <span className="absolute inset-0 block">
-                              <MediaArtwork item={item} shape="square" />
-                            </span>
-                          ) : (
-                            <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-[var(--accent-files-soft)] text-[var(--accent-files)]">
-                              <Icon aria-hidden size={26} strokeWidth={1.5} />
-                              <span className="px-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--muted)]">
-                                {KIND_LABEL[item.kind]}
-                              </span>
-                            </span>
-                          )}
+                          <span className="absolute inset-0 block">
+                            <MediaArtwork item={item} shape="square" />
+                          </span>
                           <span className="absolute right-1 top-1 rounded bg-black/55 px-1 py-0.5 text-[10px] font-medium leading-4 text-white">
                             {formatSize(item.size)}
                           </span>
@@ -1682,15 +1773,9 @@ export function FilesModule({
                         </>
                       ) : (
                         <>
-                          {previewable ? (
-                            <span className="block h-11 w-11 shrink-0 overflow-hidden rounded-lg">
-                              <MediaArtwork item={item} shape="square" />
-                            </span>
-                          ) : (
-                            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-files-soft)] text-[var(--accent-files)]">
-                              <Icon aria-hidden size={21} strokeWidth={1.6} />
-                            </span>
-                          )}
+                          <span className="block h-11 w-11 shrink-0 overflow-hidden rounded-lg">
+                            <MediaArtwork item={item} shape="square" />
+                          </span>
                           {selecting && (
                             <span
                               aria-hidden="true"
@@ -1805,6 +1890,32 @@ export function FilesModule({
                 className="flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left text-sm hover:bg-[var(--hover)]"
               >
                 <FileUp aria-hidden size={17} className="text-[var(--muted)]" /> Share
+              </button>
+            )}
+            {actionItem.sourcePath && (
+              <button
+                type="button"
+                onClick={() => {
+                  const target = actionItem;
+                  setActionItem(null);
+                  void copyItemsToSd([target]);
+                }}
+                className="flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left text-sm hover:bg-[var(--hover)]"
+              >
+                <FolderPlus aria-hidden size={17} className="text-[var(--muted)]" /> Copy to SD card
+              </button>
+            )}
+            {actionItem.sourcePath && canDeleteFromDevice(actionItem) && (
+              <button
+                type="button"
+                onClick={() => {
+                  const target = actionItem;
+                  setActionItem(null);
+                  setConfirmMoveToSd([target]);
+                }}
+                className="flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left text-sm hover:bg-[var(--hover)]"
+              >
+                <FolderPlus aria-hidden size={17} className="text-[var(--muted)]" /> Move to SD card
               </button>
             )}
             <button
@@ -1982,6 +2093,23 @@ export function FilesModule({
               </div>
             ))}
           </div>
+        </div>
+      )}
+      {confirmMoveToSd && (
+        <div className="fixed inset-0 z-[60] bg-[var(--scrim)]" role="presentation" onClick={() => setConfirmMoveToSd(null)}>
+          <section role="dialog" aria-modal="true" aria-labelledby="move-sd-title" className="absolute inset-x-4 bottom-[calc(var(--safe-area-bottom)+16px)] mx-auto max-w-lg rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xl" onClick={(event) => event.stopPropagation()}>
+            <h2 id="move-sd-title" className="text-lg font-semibold">Move {confirmMoveToSd.length === 1 ? 'this file' : `${confirmMoveToSd.length} files`} to SD?</h2>
+            <p className="mt-2 text-sm text-[var(--muted)]">
+              You will choose a folder on the card. OG copies the files there, then deletes the originals only when every copy is confirmed.
+            </p>
+            <p className="mt-2 text-sm font-medium text-[var(--danger)]">Check the copies before relying on them.</p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" onClick={() => setConfirmMoveToSd(null)} className="min-h-11 rounded-lg border border-[var(--border)] px-4 text-sm">Cancel</button>
+              <button type="button" disabled={copyingToSd} onClick={() => void copyItemsToSd(confirmMoveToSd, true)} className="min-h-11 rounded-lg bg-[var(--accent-files)] px-4 text-sm font-semibold text-white disabled:opacity-50">
+                {copyingToSd ? 'Moving…' : 'Copy, then delete originals'}
+              </button>
+            </div>
+          </section>
         </div>
       )}
       {confirmSinglePhotoDelete && (

@@ -15,6 +15,9 @@ import { MediaOrganizationBar } from '../media/MediaOrganizationBar';
 import { useMediaOrganizations } from '../media/useMediaOrganizations';
 import { useMediaOrganizationStore, type MediaOrganizationState } from '../../store/useMediaOrganizationStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
+import { LocationChips } from '../../components/filters/LocationChips';
+import { volumeIdOf, volumesForItems } from '../../services/storageVolumes';
+import { useStorageVolumesStore } from '../../store/useStorageVolumesStore';
 import { deviceScanner } from '../../platform/capacitor/deviceScanner';
 import { getPlatform } from '../../platform/runtime';
 import { VideoTrimSheet } from './VideoTrimSheet';
@@ -231,6 +234,7 @@ export function MoviesModule({
   const scrollRef = useRef<HTMLElement | null>(null);
   const [showSeries, setShowSeries] = useState(false);
   const [organizationId, setOrganizationId] = useState('');
+  const [volumeFilter, setVolumeFilter] = useState('all');
   const [sort, setSort] = useState<MovieSort>('recent');
   const [selected, setSelected] = useState<OgItem | null>(null);
   const [scanning, setScanning] = useState(false);
@@ -252,7 +256,12 @@ export function MoviesModule({
   useBackClose(cancelDelete, deleteTarget !== null);
   const { organizations, create: createOrganization, remove: removeOrganization } = useMediaOrganizations(organizationStore);
   const organizationError = useStore(organizationStore, (state) => state.error);
-  const movies = useMemo(() => visibleMovies(items), [items]);
+  const nativeVolumes = useStorageVolumesStore((state) => state.volumes);
+  const movies = useMemo(
+    () => visibleMovies(items).filter((item) => volumeFilter === 'all' || volumeIdOf(item) === volumeFilter),
+    [items, volumeFilter],
+  );
+  const storageVolumes = useMemo(() => volumesForItems(movies, nativeVolumes), [movies, nativeVolumes]);
   const genres = useMemo(
     () => [...new Set(movies.flatMap((item) => metadataList(item, 'genres', 'genre')))].sort((a, b) => a.localeCompare(b)),
     [movies],
@@ -334,6 +343,7 @@ export function MoviesModule({
     setGenre('');
     setViewing('all');
     setOrganizationId('');
+    setVolumeFilter('all');
   };
   const updateItem = onUpdateItem ?? ((item: OgItem) => useLibraryStore.getState().upsertItem(item));
   const toggleWatchlist = (item: OgItem) => {
@@ -462,7 +472,13 @@ export function MoviesModule({
             </label>
           </div>
           <div className="chip-scroller -mx-1 mb-3 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            <div role="group" aria-label="Filter movies by watch status" className="flex w-max gap-2">
+            <div role="group" aria-label="Filter movies" className="flex w-max gap-2">
+              <LocationChips
+                volumes={storageVolumes}
+                activeId={volumeFilter}
+                onChange={setVolumeFilter}
+                accentClass="border-[var(--accent-movies)] bg-[var(--accent-movies-soft)] text-[var(--text)]"
+              />
               {([
                 ['all', 'All'],
                 ['progress', 'In progress'],
@@ -480,31 +496,18 @@ export function MoviesModule({
                   {label}
                 </button>
               ))}
-              <button
-                type="button"
-                aria-pressed={selectionMode}
-                onClick={() => (selectionMode ? exitSelection() : setSelectionMode(true))}
-                className={`min-h-11 shrink-0 rounded-full border px-3 text-sm ${selectionMode ? 'border-[var(--accent-movies)] bg-[var(--accent-movies-soft)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)]'}`}
-              >
-                {selectionMode ? 'Selecting' : 'Select'}
-              </button>
-            </div>
-          </div>
-          {episodeGroups.length > 0 && (
-            <div className="mb-3">
-              <button
-                type="button"
-                aria-pressed={showSeries}
-                onClick={() => setShowSeries((open) => !open)}
-                className={`min-h-11 shrink-0 rounded-full border px-3 text-sm ${showSeries ? 'border-[var(--accent-movies)] bg-[var(--accent-movies-soft)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)]'}`}
-              >
-                Series ({episodeGroups.length})
-              </button>
-            </div>
-          )}
-          {genres.length > 0 && (
-            <div role="group" aria-label="Filter movies by genre" className="flex flex-wrap gap-2 pb-1">
-              {[['', 'All genres'], ...genres.map((value) => [value, value])].map(([value, label]) => (
+              {episodeGroups.length > 0 && (
+                <button
+                  type="button"
+                  aria-pressed={showSeries}
+                  onClick={() => setShowSeries((open) => !open)}
+                  className={`min-h-11 shrink-0 rounded-full border px-3 text-sm ${showSeries ? 'border-[var(--accent-movies)] bg-[var(--accent-movies-soft)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)]'}`}
+                >
+                  Series ({episodeGroups.length})
+                </button>
+              )}
+              <span aria-hidden="true" className="mx-1 h-6 w-px shrink-0 bg-[var(--border)]" />
+              {genres.length > 0 && [['', 'All genres'], ...genres.map((value) => [value, value])].map(([value, label]) => (
                 <button
                   key={value || 'all'}
                   type="button"
@@ -515,15 +518,26 @@ export function MoviesModule({
                   {label}
                 </button>
               ))}
+              <span aria-hidden="true" className="mx-1 h-6 w-px shrink-0 bg-[var(--border)]" />
+              <MediaOrganizationBar
+                embedded
+                organizations={organizations}
+                activeId={organizationId}
+                onSelect={setOrganizationId}
+                onCreate={createOrganization}
+                onRemove={deleteOrganization}
+                activeChipClass="border-[var(--accent-movies)] bg-[var(--accent-movies-soft)] text-[var(--text)]"
+              />
+              <button
+                type="button"
+                aria-pressed={selectionMode}
+                onClick={() => (selectionMode ? exitSelection() : setSelectionMode(true))}
+                className={`min-h-11 shrink-0 rounded-full border px-3 text-sm ${selectionMode ? 'border-[var(--accent-movies)] bg-[var(--accent-movies-soft)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)]'}`}
+              >
+                {selectionMode ? 'Selecting' : 'Select'}
+              </button>
             </div>
-          )}
-          <MediaOrganizationBar
-            organizations={organizations}
-            activeId={organizationId}
-            onSelect={setOrganizationId}
-            onCreate={createOrganization}
-            onRemove={deleteOrganization}
-          />
+          </div>
           {organizationError && <p role="status" className="mt-2 text-xs text-[var(--danger)]">{organizationError}</p>}
         </div>
       </header>
@@ -592,7 +606,7 @@ export function MoviesModule({
                 </div>
                 <div className="absolute inset-0 -z-10 bg-gradient-to-t from-black/92 via-black/55 to-black/10" />
                 <div className="max-w-xl">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-white/60">{isInProgress(featuredMovie) ? 'Continue watching' : 'In your library'}</p>
+                  <p className="og-section-label text-sm text-white/70">{isInProgress(featuredMovie) ? 'Continue watching' : 'In your library'}</p>
                   <h2 className="mt-1 text-xl font-semibold text-white">{featuredMovie.title}</h2>
                   <p className="mt-1 text-sm text-white/70">{[mediaYear(featuredMovie), mediaDuration(featuredMovie) === undefined ? undefined : formatMediaTime(mediaDuration(featuredMovie)!), ...metadataList(featuredMovie, 'genres', 'genre').slice(0, 1)].filter(Boolean).join(' · ') || 'Video file'}</p>
                   <div className="mt-3 flex items-center gap-2">

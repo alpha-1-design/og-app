@@ -135,7 +135,7 @@ export function SearchModule({ items, loading = false, onOpen, className }: Sear
             />
             {recent.length > 0 && (
               <section aria-labelledby="recent-search-heading" className="space-y-3">
-                <h2 id="recent-search-heading" className="text-base font-semibold">
+                <h2 id="recent-search-heading" className="og-section-label text-base">
                   Recently added
                 </h2>
                 <ul className="og-stagger divide-y divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
@@ -156,7 +156,7 @@ export function SearchModule({ items, loading = false, onOpen, className }: Sear
           <div className="space-y-6">
             {groups.map(({ kind, count, items: groupItems }) => (
               <section key={kind} aria-label={`${KIND_LABELS[kind]} results`}>
-                <h2 className="mb-2 font-mono text-xs font-medium uppercase tracking-wide text-[var(--muted)]">
+                <h2 className="og-section-label mb-2 text-sm text-[var(--muted)]">
                   {KIND_LABELS[kind]} · {count}
                 </h2>
                 <ul className="divide-y divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">

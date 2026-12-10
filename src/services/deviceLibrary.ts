@@ -199,12 +199,13 @@ export function scanDeviceLibrary(): Promise<number> {
  * Document folders still need one-time Android permission, but after that the
  * user never has to press "scan" again.
  */
-export function autoDiscoverLibrary(): Promise<number> {
+export function autoDiscoverLibrary(force = false): Promise<number> {
   if (getPlatform().kind !== 'capacitor') return Promise.resolve(0);
   // A scan already running (e.g. the Files screen opening) is the refresh; join it.
   if (scanInFlight) return scanInFlight;
   const now = Date.now();
-  if (now - readAutoScanAt() < AUTO_SCAN_INTERVAL_MS) return Promise.resolve(0);
+  // SD-card mount events must not be swallowed by the routine cooldown.
+  if (!force && now - readAutoScanAt() < AUTO_SCAN_INTERVAL_MS) return Promise.resolve(0);
   writeAutoScanAt(now);
   return scanDeviceLibrary();
 }

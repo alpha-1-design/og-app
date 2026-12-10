@@ -1,6 +1,14 @@
 @import 'tailwindcss';
 @import './tokens.css';
 
+@font-face {
+  font-family: 'Patrick Hand';
+  src: url('../assets/fonts/PatrickHand-Regular.ttf') format('truetype');
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
 /* The shell owns the frame, so native scrollbars would double the chrome and
    clip the rounded edges on touch devices. Scrolling still works normally. */
 * {
@@ -321,6 +329,14 @@
 }
 
 @layer utilities {
+  /* Section labels use the display face; body copy stays on the UI face. */
+  .og-section-label {
+    font-family: var(--font-display);
+    font-weight: 400;
+    line-height: 1.2;
+    letter-spacing: 0;
+  }
+
   /* Horizontal chip rails scroll without a visible desktop scrollbar. */
   .no-scrollbar {
     scrollbar-width: none;

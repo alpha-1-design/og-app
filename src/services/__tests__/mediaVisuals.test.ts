@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { OgItem } from '../../types/OgItem';
-import { artworkForItem, generateCoverDataUrl, hasStoredArtwork } from '../coverArt';
+import {
+  artworkForItem,
+  COVER_STYLES,
+  generateCoverDataUrl,
+  generateCoverSvg,
+  hasStoredArtwork,
+  type CoverArtStyle,
+} from '../coverArt';
 import { fallbackPalette } from '../artworkPalette';
 import { fallbackWaveform, loadWaveformResult, WAVEFORM_BARS } from '../waveform';
 
@@ -33,6 +40,20 @@ describe('generated cover art', () => {
 
   it('gives different tracks different artwork', () => {
     expect(generateCoverDataUrl(track({ id: 'one' }))).not.toBe(generateCoverDataUrl(track({ id: 'two' })));
+  });
+
+  it('renders a distinct local style for every cover option', () => {
+    const svgs = COVER_STYLES.map((style) => generateCoverSvg(track(), style));
+    const rendered = (style: CoverArtStyle) => generateCoverSvg(track(), style);
+    expect(new Set(svgs).size).toBe(COVER_STYLES.length);
+    expect(rendered('galaxy')).toContain('radialGradient id="core"');
+    expect(rendered('blackhole')).toContain('linearGradient id="disk"');
+    expect(rendered('moon')).toContain('circle cx="300" cy="260" r="166"');
+    expect(rendered('nebula')).toContain('radialGradient id="cloudA"');
+    expect(rendered('aurora')).toContain('radialGradient id="glow"');
+    expect(rendered('grid')).toContain('linearGradient id="sky"');
+    expect(rendered('riso')).toContain('pattern id="dots"');
+    expect(rendered('signal')).toContain('<rect x="34"');
   });
 
   it('only marks stored artwork as saved artwork', () => {

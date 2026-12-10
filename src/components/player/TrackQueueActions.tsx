@@ -4,6 +4,7 @@ import { Heart, ImagePlus, ListEnd, ListMinus, ListPlus, ListStart, MoreVertical
 import type { OgItem } from '../../types/OgItem';
 import { entryFrom, usePlayerStore } from '../../store/usePlayerStore';
 import { generateCoverDataUrl, hasStoredArtwork } from '../../services/coverArt';
+import { useAppearanceStore } from '../../store/useAppearanceStore';
 
 interface TrackQueueActionsProps {
   item: OgItem;
@@ -23,6 +24,7 @@ export function TrackQueueActions({ item, onUpdateItem, onAddToPlaylist, onRemov
   const buttonRef = useRef<HTMLButtonElement>(null);
   const [saving, setSaving] = useState(false);
   const enqueue = usePlayerStore((state) => state.enqueue);
+  const coverStyle = useAppearanceStore((state) => state.coverStyle);
   const liked = item.metadata.favorite === true;
 
   const close = () => setOpen(false);
@@ -54,7 +56,7 @@ export function TrackQueueActions({ item, onUpdateItem, onAddToPlaylist, onRemov
     try {
       await onUpdateItem({
         ...item,
-        metadata: { ...item.metadata, artwork: generateCoverDataUrl(item) },
+        metadata: { ...item.metadata, artwork: generateCoverDataUrl(item, coverStyle) },
       });
     } finally {
       setSaving(false);

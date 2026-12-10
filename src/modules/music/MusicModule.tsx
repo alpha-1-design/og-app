@@ -16,6 +16,10 @@ import { useMediaOrganizations } from '../media/useMediaOrganizations';
 import { useMediaOrganizationStore, type MediaOrganizationState } from '../../store/useMediaOrganizationStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { entryFrom, usePlayerStore } from '../../store/usePlayerStore';
+import { LocationChips } from '../../components/filters/LocationChips';
+import { volumeIdOf, volumesForItems } from '../../services/storageVolumes';
+import { useStorageVolumesStore } from '../../store/useStorageVolumesStore';
+import { useAppearanceStore } from '../../store/useAppearanceStore';
 import { AudioBars } from '../../components/player/AudioBars';
 import { TrackQueueActions } from '../../components/player/TrackQueueActions';
 import { artworkForItem } from '../../services/coverArt';
@@ -117,6 +121,7 @@ export function MusicModule({
   const [genre, setGenre] = useState('');
   const [smart, setSmart] = useState<SmartPlaylistId | ''>('');
   const [organizationId, setOrganizationId] = useState('');
+  const [volumeFilter, setVolumeFilter] = useState('all');
   const [sort, setSort] = useState<MusicSort>('recent');
   const [selected, setSelected] = useState<OgItem | null>(null);
   const [scanning, setScanning] = useState(false);
@@ -154,7 +159,12 @@ export function MusicModule({
   };
   const { organizations, create: createOrganization, remove: removeOrganization } = useMediaOrganizations(organizationStore);
   const organizationError = useStore(organizationStore, (state) => state.error);
-  const allAudio = useMemo(() => visibleAudio(items), [items]);
+  const nativeVolumes = useStorageVolumesStore((state) => state.volumes);
+  const allAudio = useMemo(
+    () => visibleAudio(items).filter((item) => volumeFilter === 'all' || volumeIdOf(item) === volumeFilter),
+    [items, volumeFilter],
+  );
+  const storageVolumes = useMemo(() => volumesForItems(allAudio, nativeVolumes), [allAudio, nativeVolumes]);
   const voiceNotes = useMemo(() => allAudio.filter(isVoiceNote), [allAudio]);
   const songs = useMemo(() => allAudio.filter((item) => !isVoiceNote(item)), [allAudio]);
   const audio = voiceNoteView ? voiceNotes : songs;
@@ -288,8 +298,9 @@ export function MusicModule({
     ));
     await removeOrganization(id);
   };
+  const coverStyle = useAppearanceStore((state) => state.coverStyle);
   const feature = groups[0]?.tracks[0];
-  const featuredArtwork = useMemo(() => (feature ? artworkForItem(feature) : null), [feature]);
+  const featuredArtwork = useMemo(() => (feature ? artworkForItem(feature, coverStyle) : null), [coverStyle, feature]);
   const [musicPalette, setMusicPalette] = useState<ArtworkPalette>(() => fallbackPalette('og-music'));
 
   useEffect(() => {
@@ -414,6 +425,12 @@ export function MusicModule({
           </div>
           <div className="chip-scroller -mx-1 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             <div role="group" aria-label="Music filters" className="flex w-max gap-2">
+              <LocationChips
+                volumes={storageVolumes}
+                activeId={volumeFilter}
+                onChange={setVolumeFilter}
+                accentClass={MUSIC_ACTIVE_CHIP}
+              />
               <MediaOrganizationBar
                 embedded
                 organizations={organizations}
@@ -619,7 +636,7 @@ export function MusicModule({
                     <MediaArtwork item={groups[0].tracks[0]} />
                   </div>
                   <div className="min-w-0">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-[var(--accent-music)]">In your library</p>
+                    <p className="og-section-label text-sm text-[var(--accent-music)]">In your library</p>
                     <h2 className="mt-1 truncate text-xl font-semibold sm:text-2xl">{groups[0].album || 'Songs'}</h2>
                     <p className="truncate text-sm text-[var(--muted)]">{groups[0].artist ? `${groups[0].artist} · ` : ''}{groups[0].tracks.length} {groups[0].tracks.length === 1 ? 'track' : 'tracks'}</p>
                     <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -802,9 +819,8 @@ export function MusicModule({
         <Sheet labelledBy="top-charts-title" onClose={() => setChartsOpen(false)} size="full">
           <div className="flex items-start justify-between gap-3 px-5 pb-3 pt-4 sm:px-6">
             <div className="min-w-0">
-              <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Your listening</p>
-              <h2 id="top-charts-title" className="mt-0.5 text-xl font-semibold">Top charts</h2>
-              <p className="mt-1 text-sm text-[var(--muted)]">Most played tracks on this device.</p>
+              <p className="og-section-label text-sm text-[var(--muted)]">Your listening</p>
+              <h2 id="top-charts-title" className="og-section-label mt-0.5 text-xl">Top charts</h2>
             </div>
             <button type="button" aria-label="Close top charts" onClick={() => setChartsOpen(false)} className="grid size-11 shrink-0 place-items-center rounded-xl text-[var(--muted)] hover:bg-[var(--hover)]">
               <X size={18} />

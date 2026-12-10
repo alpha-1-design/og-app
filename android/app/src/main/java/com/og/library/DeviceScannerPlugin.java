@@ -3,12 +3,15 @@ package com.og.library;
 import android.Manifest;
 import android.app.PendingIntent;
 import android.app.WallpaperManager;
+import android.content.BroadcastReceiver;
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.ContentResolver;
 import android.content.ContentUris;
 import android.content.ContentValues;
 import android.content.ClipData;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.graphics.Bitmap;
@@ -24,6 +27,9 @@ import android.graphics.pdf.PdfRenderer;
 import android.os.Build;
 import android.os.Environment;
 import android.os.ParcelFileDescriptor;
+import android.os.StatFs;
+import android.os.storage.StorageManager;
+import android.os.storage.StorageVolume;
 import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.provider.Settings;
@@ -55,6 +61,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.zip.ZipEntry;
@@ -62,10 +69,12 @@ import java.util.zip.ZipInputStream;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -86,6 +95,9 @@ import org.json.JSONObject;
 public class DeviceScannerPlugin extends Plugin {
     private static final String FOLDERS_PREFS = "device_scanner";
     private static final String FOLDERS_KEY = "document_trees";
+    private static final String SAVE_FOLDER_KEY = "save_folder";
+    /** Filled by listStorageVolumes so scanned items can carry a human label, never a UUID. */
+    private static final Map<String, String> volumeLabels = new HashMap<>();
     private static final String COLUMN_TITLE = "title";
     private static final String COLUMN_ARTIST = "artist";
     private static final String COLUMN_ALBUM = "album";
@@ -135,6 +147,23 @@ public class DeviceScannerPlugin extends Plugin {
     private String pendingDeleteCallbackId;
     private List<String> pendingDeleteIds = Collections.emptyList();
     private ActivityResultLauncher<IntentSenderRequest> deleteRequestLauncher;
+    private boolean storageReceiverRegistered;
+    /** Tells the web layer when a removable volume appears or disappears. */
+    private final BroadcastReceiver storageReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            String action = intent == null ? null : intent.getAction();
+            if (action == null) return;
+            JSObject event = new JSObject();
+            boolean mounted = Intent.ACTION_MEDIA_MOUNTED.equals(action);
+            event.put("event", mounted ? "mounted" : "unmounted");
+            event.put("action", action);
+            if (intent.getData() != null && intent.getData().getPath() != null) {
+                event.put("path", intent.getData().getPath());
+            }
+            notifyListeners("storageVolumesChanged", event);
+        }
+    };
 
     @Override
     public void load() {
@@ -142,6 +171,45 @@ public class DeviceScannerPlugin extends Plugin {
             new ActivityResultContracts.StartIntentSenderForResult(),
             result -> completeMediaDelete(result.getResultCode())
         );
+        registerStorageReceiver();
+    }
+
+    @Override
+    public void handleOnDestroy() {
+        unregisterStorageReceiver();
+        super.handleOnDestroy();
+    }
+
+    private void registerStorageReceiver() {
+        if (storageReceiverRegistered) return;
+        IntentFilter filter = new IntentFilter();
+        filter.addAction(Intent.ACTION_MEDIA_MOUNTED);
+        filter.addAction(Intent.ACTION_MEDIA_UNMOUNTED);
+        filter.addAction(Intent.ACTION_MEDIA_REMOVED);
+        filter.addAction(Intent.ACTION_MEDIA_BAD_REMOVAL);
+        filter.addAction("android.intent.action.MEDIA_EJECTING");
+        filter.addDataScheme("file");
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                getContext().registerReceiver(storageReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                getContext().registerReceiver(storageReceiver, filter);
+            }
+            storageReceiverRegistered = true;
+        } catch (RuntimeException ignored) {
+            // Volume events are a convenience; listStorageVolumes still works.
+        }
+    }
+
+    private void unregisterStorageReceiver() {
+        if (!storageReceiverRegistered) return;
+        try {
+            getContext().unregisterReceiver(storageReceiver);
+        } catch (RuntimeException ignored) {
+            // Already unregistered by Android.
+        } finally {
+            storageReceiverRegistered = false;
+        }
     }
 
     @PluginMethod
@@ -213,6 +281,159 @@ public class DeviceScannerPlugin extends Plugin {
         }
     }
 
+    /** Picks a folder OG may write to, typically a folder on an SD card. */
+    @PluginMethod
+    public void chooseWritableFolder(PluginCall call) {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+            | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        startActivityForResult(call, intent, "writableFolderResult");
+    }
+
+    @ActivityCallback
+    private void writableFolderResult(PluginCall call, ActivityResult result) {
+        JSObject response = new JSObject();
+        response.put("granted", false);
+        Uri treeUri = result.getResultCode() == android.app.Activity.RESULT_OK && result.getData() != null
+            ? result.getData().getData()
+            : null;
+        if (treeUri == null) {
+            response.put("cancelled", true);
+            call.resolve(response);
+            return;
+        }
+        int flags = result.getData().getFlags()
+            & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        if ((flags & Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == 0) {
+            response.put("error", "Android did not grant write access to that folder.");
+            call.resolve(response);
+            return;
+        }
+        try {
+            getContext().getContentResolver().takePersistableUriPermission(treeUri, flags);
+            folderPreferences().edit().putString(SAVE_FOLDER_KEY, treeUri.toString()).apply();
+            response.put("granted", true);
+            response.put("folder", treeUri.toString());
+            response.put("label", folderLabel(treeUri));
+            call.resolve(response);
+        } catch (SecurityException exception) {
+            call.reject("Save folder access could not be persisted", exception);
+        }
+    }
+
+    /** Streams selected library files into a SAF folder without loading them into JS. */
+    @PluginMethod
+    public void copyToFolder(PluginCall call) {
+        String folder = call.getString("folder");
+        JSArray files = call.getArray("files");
+        if (folder == null || !folder.startsWith("content://") || files == null || files.length() == 0) {
+            call.reject("A writable folder and at least one file are required.");
+            return;
+        }
+        scanner.execute(() -> {
+            int copied = 0;
+            long bytes = 0;
+            JSArray copiedIndexes = new JSArray();
+            JSArray errors = new JSArray();
+            for (int index = 0; index < files.length(); index++) {
+                String name = "file";
+                try {
+                    JSONObject file = files.getJSONObject(index);
+                    String uri = file.optString("uri", "");
+                    name = file.optString("name", "file");
+                    String mime = file.optString("mime", "application/octet-stream");
+                    if (uri.isEmpty()) throw new IOException("No readable device location.");
+                    String displayName = uniqueDisplayName(folder, sanitizeFileName(name));
+                    Uri treeUri = Uri.parse(folder);
+                    Uri parent = DocumentsContract.buildDocumentUriUsingTree(
+                        treeUri, DocumentsContract.getTreeDocumentId(treeUri));
+                    Uri target = DocumentsContract.createDocument(
+                        getContext().getContentResolver(), parent, mime, displayName);
+                    if (target == null) throw new IOException("Android could not create the file.");
+                    try (InputStream input = openSource(uri);
+                         OutputStream output = getContext().getContentResolver().openOutputStream(target, "w")) {
+                        if (input == null || output == null) throw new IOException("Android could not open that file.");
+                        byte[] buffer = new byte[64 * 1024];
+                        int read;
+                        while ((read = input.read(buffer)) != -1) {
+                            output.write(buffer, 0, read);
+                            bytes += read;
+                        }
+                    }
+                    copied++;
+                    copiedIndexes.put(index);
+                } catch (Exception exception) {
+                    String message = exception.getMessage();
+                    errors.put(name + ": " + (message == null ? "copy failed" : message));
+                }
+            }
+            JSObject result = new JSObject();
+            result.put("copied", copied);
+            result.put("bytes", bytes);
+            result.put("copiedIndexes", copiedIndexes);
+            result.put("errors", errors);
+            call.resolve(result);
+        });
+    }
+
+    private InputStream openSource(String source) throws IOException {
+        if (source.startsWith("content://")) {
+            InputStream stream = getContext().getContentResolver().openInputStream(Uri.parse(source));
+            if (stream == null) throw new IOException("Android could not read that file.");
+            return stream;
+        }
+        String path = source.startsWith("file://") ? Uri.parse(source).getPath() : source;
+        if (path == null || !path.startsWith("/")) throw new IOException("That file has no readable device location.");
+        return new FileInputStream(path);
+    }
+
+    private static String sanitizeFileName(String name) {
+        String safe = name == null ? "" : name.trim();
+        safe = safe.replace('\\', '_').replace('/', '_').replace('\r', ' ').replace('\n', ' ').replace('\t', ' ');
+        return TextUtils.isEmpty(safe) ? "OG file" : safe;
+    }
+
+    /** Avoid silently overwriting a file the user already keeps in that folder. */
+    private String uniqueDisplayName(String folder, String name) {
+        Set<String> existing = new HashSet<>();
+        try {
+            Uri treeUri = Uri.parse(folder);
+            Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(
+                treeUri, DocumentsContract.getTreeDocumentId(treeUri));
+            Cursor cursor = getContext().getContentResolver().query(
+                children,
+                new String[]{DocumentsContract.Document.COLUMN_DISPLAY_NAME},
+                null, null, null);
+            if (cursor != null) {
+                try {
+                    int column = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME);
+                    while (column >= 0 && cursor.moveToNext()) {
+                        String found = cursor.getString(column);
+                        if (found != null) existing.add(found.toLowerCase(Locale.ROOT));
+                    }
+                } finally {
+                    cursor.close();
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // A provider may hide its child list; createDocument still reports conflicts.
+        }
+        if (!existing.contains(name.toLowerCase(Locale.ROOT))) return name;
+        String base = name;
+        String extension = "";
+        int dot = name.lastIndexOf('.');
+        if (dot > 0 && dot < name.length() - 1) {
+            base = name.substring(0, dot);
+            extension = name.substring(dot);
+        }
+        for (int attempt = 2; attempt <= 99; attempt++) {
+            String candidate = base + " (" + attempt + ")" + extension;
+            if (!existing.contains(candidate.toLowerCase(Locale.ROOT))) return candidate;
+        }
+        return base + " (" + System.currentTimeMillis() + ")" + extension;
+    }
+
     /** True on Android 11+ once the user granted "All files access" to OG. */
     private static boolean allFilesAccessGranted() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false;
@@ -228,6 +449,129 @@ public class DeviceScannerPlugin extends Plugin {
     }
 
     /** Sends the user to Android's "All files access" screen for OG. */
+    /** Friendly storage locations for the chip row. Never exposes a UUID as a label. */
+    @PluginMethod
+    public void listStorageVolumes(PluginCall call) {
+        JSArray volumes = new JSArray();
+        boolean found = false;
+        File primary = Environment.getExternalStorageDirectory();
+        String primaryPath = primary == null ? "" : primary.getAbsolutePath();
+        synchronized (volumeLabels) {
+            volumeLabels.clear();
+            volumeLabels.put("internal", "Internal storage");
+        }
+        try {
+            StorageManager manager = (StorageManager) getContext().getSystemService(Context.STORAGE_SERVICE);
+            if (manager != null) {
+                for (StorageVolume volume : manager.getStorageVolumes()) {
+                    File dir = volume.getDirectory();
+                    String path = dir == null ? "" : dir.getAbsolutePath();
+                    String name = dir == null ? "" : dir.getName();
+                    boolean isPrimary = volume.isPrimary() || (!path.isEmpty() && path.equals(primaryPath));
+                    String id = isPrimary ? "internal" : (name.isEmpty() ? path : name);
+                    String label = isPrimary ? "Internal storage" : friendlyVolumeLabel(volume, name);
+                    JSObject info = new JSObject();
+                    info.put("id", id);
+                    info.put("label", label);
+                    info.put("kind", isPrimary ? "internal" : "sd");
+                    info.put("state", normalizeVolumeState(volume.getState()));
+                    info.put("isPrimary", isPrimary);
+                    addCapacity(info, dir);
+                    if (!path.isEmpty()) info.put("rootPath", path);
+                    volumes.put(info);
+                    found = true;
+                    synchronized (volumeLabels) {
+                        if (!name.isEmpty()) volumeLabels.put(name, label);
+                        volumeLabels.put(id, label);
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            // StorageVolume is best effort; the fallback below keeps the app usable.
+        }
+        if (!found) {
+            JSObject info = new JSObject();
+            info.put("id", "internal");
+            info.put("label", "Internal storage");
+            info.put("kind", "internal");
+            info.put("state", "mounted");
+            info.put("isPrimary", true);
+            addCapacity(info, primary);
+            if (!primaryPath.isEmpty()) info.put("rootPath", primaryPath);
+            volumes.put(info);
+        }
+        Set<String> folders = new HashSet<>(folderPreferences().getStringSet(FOLDERS_KEY, Collections.emptySet()));
+        for (String folder : folders) {
+            try {
+                Uri uri = Uri.parse(folder);
+                JSObject info = new JSObject();
+                info.put("id", "allowed-folder:" + folder);
+                info.put("label", folderLabel(uri));
+                info.put("kind", "allowed-folder");
+                info.put("state", "mounted");
+                info.put("isPrimary", false);
+                info.put("rootPath", folder);
+                volumes.put(info);
+            } catch (RuntimeException ignored) {
+                // A revoked grant is still listed by the UI as a stale item shell.
+            }
+        }
+        JSObject response = new JSObject();
+        response.put("volumes", volumes);
+        call.resolve(response);
+    }
+
+    private String friendlyVolumeLabel(StorageVolume volume, String fallback) {
+        try {
+            String description = volume.getDescription(getContext());
+            if (description != null && !description.trim().isEmpty()) return description.trim();
+        } catch (RuntimeException ignored) {
+            // Some devices hide the description; fall back to a plain label.
+        }
+        return fallback == null || fallback.trim().isEmpty() ? "SD card" : "SD card";
+    }
+
+    /** Real used/free space, not just the size of OG's index. */
+    private static void addCapacity(JSObject info, File directory) {
+        if (directory == null) return;
+        try {
+            StatFs stat = new StatFs(directory.getAbsolutePath());
+            long total = stat.getTotalBytes();
+            long free = stat.getAvailableBytes();
+            if (total <= 0) return;
+            info.put("totalBytes", total);
+            info.put("freeBytes", free);
+            info.put("usedBytes", Math.max(0, total - free));
+        } catch (RuntimeException ignored) {
+            // Some volumes refuse StatFs without all-files access.
+        }
+    }
+
+    private static String normalizeVolumeState(String state) {
+        if (Environment.MEDIA_MOUNTED.equals(state)) return "mounted";
+        if (Environment.MEDIA_UNMOUNTED.equals(state) || Environment.MEDIA_REMOVED.equals(state)
+            || Environment.MEDIA_NO_MEDIA.equals(state) || Environment.MEDIA_EJECTING.equals(state)) return "unmounted";
+        return "unreadable";
+    }
+
+    /** Tags a scan result with a stable id and a human label for the location chips. */
+    private static void putVolumeMetadata(JSObject metadata, String volume) {
+        String raw = volume == null ? "" : volume.trim();
+        boolean internal = raw.isEmpty() || "primary".equals(raw)
+            || "external_primary".equals(raw) || raw.startsWith("external_primary/");
+        String id = internal ? "internal" : raw;
+        String label = internal ? "Internal storage" : "SD card";
+        if (!internal) {
+            synchronized (volumeLabels) {
+                String known = volumeLabels.get(id);
+                if (known != null) label = known;
+            }
+        }
+        metadata.put("volumeId", id);
+        metadata.put("volumeKind", internal ? "internal" : "sd");
+        metadata.put("volumeLabel", label);
+    }
+
     @PluginMethod
     public void requestAllFilesAccess(PluginCall call) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
@@ -340,6 +684,7 @@ public class DeviceScannerPlugin extends Plugin {
             JSObject metadata = new JSObject();
             metadata.put("source", "fileSystem");
             metadata.put("volume", volumeName(root));
+            putVolumeMetadata(metadata, volumeName(root));
             metadata.put("relativePath", relativePath);
             metadata.put("createdAtSource", "lastModifiedFallback");
             long modifiedAt = child.lastModified();
@@ -1863,6 +2208,7 @@ public class DeviceScannerPlugin extends Plugin {
                     metadata.put("createdAtSource", createdAtSource);
                     String volumeName = collection.getLastPathSegment();
                     metadata.put("volume", volumeName);
+                    putVolumeMetadata(metadata, volumeName);
                     if (!relativePath.isEmpty()) metadata.put("relativePath", relativePath);
                     if (!title.equals(displayName)) metadata.put("fileName", displayName);
                     if (!artist.isEmpty() && !artist.equalsIgnoreCase("<unknown>")) metadata.put("artist", artist);
@@ -2100,6 +2446,7 @@ public class DeviceScannerPlugin extends Plugin {
                     metadata.put("source", "mediaStoreFiles");
                     metadata.put("createdAtSource", addedAt > 0 ? "dateAdded" : "dateModifiedFallback");
                     metadata.put("volume", collection.getLastPathSegment());
+                    putVolumeMetadata(metadata, collection.getLastPathSegment());
                     if (!relativePath.isEmpty()) metadata.put("relativePath", relativePath);
                     String hiddenReason = hiddenReason(displayName, relativePath, null);
                     if (hiddenReason != null) metadata.put("hiddenReason", hiddenReason);
@@ -2130,6 +2477,9 @@ public class DeviceScannerPlugin extends Plugin {
     private JSObject documentMetadata(Uri treeUri, String documentId, long documentFlags, String hiddenReason) {
         JSObject metadata = new JSObject();
         metadata.put("source", "documentTree");
+        metadata.put("volumeId", "allowed-folder");
+        metadata.put("volumeKind", "allowed-folder");
+        metadata.put("volumeLabel", "Allowed folders");
         metadata.put("folderUri", treeUri.toString());
         metadata.put("documentId", documentId);
         metadata.put("createdAtSource", "lastModifiedFallback");

@@ -107,13 +107,9 @@ export function MediaOrganizationBar({
     <Sheet labelledBy="organization-title" onClose={() => setDialogOpen(false)} size="compact">
       <div className="p-5 sm:p-6">
         <div className="mb-4 flex items-center justify-between gap-3">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Make it yours</p>
-            <h2 id="organization-title" className="text-xl font-semibold">Spaces & categories</h2>
-          </div>
+          <h2 id="organization-title" className="og-section-label text-xl">Spaces & categories</h2>
           <button type="button" aria-label="Close organization manager" onClick={() => setDialogOpen(false)} className="flex size-11 items-center justify-center rounded-xl text-[var(--muted)] hover:bg-[var(--hover)]">×</button>
         </div>
-        <p className="mb-5 text-sm text-[var(--muted)]">Personal labels, stored on this device. They only organize your library.</p>
         <form onSubmit={(event) => void createOrganization(event)} className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
           <label className="sr-only" htmlFor="organization-name">Name</label>
           <input autoFocus id="organization-name" value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Weekend listening" className="min-h-12 min-w-0 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)]" />
@@ -157,8 +153,7 @@ export function MediaOrganizationBar({
 
   return (
     <div className="mt-4">
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-xs font-medium text-[var(--muted)]">Your organization</p>
+      <div className="flex justify-end">
         <button type="button" onClick={() => setDialogOpen(true)} className="min-h-11 shrink-0 rounded-lg px-3 text-sm font-medium text-[var(--accent-ink)] hover:bg-[var(--hover)]">
           Manage
         </button>

@@ -54,8 +54,13 @@ export function formatMediaTimestamp(value: unknown): string | undefined {
 
 /** Where the audio came from, in the user's own terms where possible. */
 export function mediaSource(item: OgItem): string | undefined {
+  const volumeLabel = metadataText(item, 'volumeLabel');
+  const storedVolume = metadataText(item, 'volume');
+  const location = volumeLabel
+    ?? (storedVolume === 'external_primary' ? 'Internal storage' : storedVolume ? 'SD card' : undefined);
+  const withLocation = (detail?: string) => [location, detail].filter(Boolean).join(' · ') || undefined;
   const explicit = metadataText(item, 'downloadedFrom', 'source', 'origin', 'provider', 'sourceApp');
-  if (explicit) return explicit;
+  if (explicit) return withLocation(explicit);
   const folder = metadataText(item, 'relativePath', 'folder', 'folderName');
   if (folder) {
     const rawParts = folder.split(/[\\/]/).filter(Boolean);
@@ -72,11 +77,11 @@ export function mediaSource(item: OgItem): string | undefined {
           : /music/i.test(head)
             ? 'Music library'
             : head;
-    return parts.length > 1 ? `${label} · ${parts.slice(1).join(' / ')}` : label;
+    return withLocation(parts.length > 1 ? `${label} · ${parts.slice(1).join(' / ')}` : label);
   }
-  if (item.sourceDevice === 'android') return 'This device';
-  if (item.sourceDevice === 'local') return 'Added locally';
-  return item.sourceDevice || undefined;
+  if (item.sourceDevice === 'android') return withLocation('This device');
+  if (item.sourceDevice === 'local') return withLocation('Added locally');
+  return withLocation(item.sourceDevice || undefined);
 }
 
 /** Compact "source · added at" line for dense mobile rows. */

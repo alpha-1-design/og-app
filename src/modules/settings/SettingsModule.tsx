@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ChevronRight, Fingerprint, Globe2, Lock, Monitor, Moon, Sun, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Fingerprint, Globe2, Lock, Monitor, Moon, Palette, Sun, type LucideIcon } from 'lucide-react';
 import { useTheme, type Theme } from '../../hooks/useTheme';
 import { useAppearanceStore } from '../../store/useAppearanceStore';
 import { useLookupStore } from '../../store/useLookupStore';
@@ -10,6 +10,8 @@ import { useLibraryStore } from '../../store/useLibraryStore';
 import { type ExposureWarnings } from '../../platform';
 import { getPlatform } from '../../platform/runtime';
 import { buildExposureWarnings, describePermission, NETWORK_PATHS } from '../../services/privacyAudit';
+import { COVER_STYLES, COVER_STYLE_LABELS, generateCoverDataUrl } from '../../services/coverArt';
+import type { OgItem } from '../../types/OgItem';
 import { ProfileAvatar } from '../../components/profile/ProfileAvatar';
 import { Switch } from '../../components/ui/Switch';
 import { StorageSection } from '../../components/settings/StorageSection';
@@ -24,9 +26,25 @@ const THEME_OPTIONS: { id: Theme; label: string; icon: LucideIcon; preview: stri
   { id: 'oled', label: 'OLED night', icon: Monitor, preview: 'linear-gradient(135deg, #050606 0 58%, #141815 58%)' },
 ];
 
+const COVER_PREVIEW: OgItem = {
+  id: 'cover-style-preview',
+  kind: 'audio',
+  title: 'Night Drive',
+  mime: 'audio/mpeg',
+  size: 1,
+  blobKey: null,
+  sourceDevice: 'preview',
+  createdAt: 0,
+  modifiedAt: 0,
+  tags: [],
+  collections: [],
+  flags: { pinned: false, hidden: false, vault: false },
+  metadata: {},
+};
+
 function SectionHeading({ id, title }: { id: string; title: string }) {
   return (
-    <h2 id={id} className="text-[13px] font-semibold uppercase tracking-[0.14em] text-[var(--muted-2)]">
+    <h2 id={id} className="og-section-label text-sm text-[var(--muted-2)]">
       {title}
     </h2>
   );
@@ -44,6 +62,8 @@ export function SettingsModule({
   const { theme, setTheme } = useTheme();
   const saving = useAppearanceStore((state) => state.saving);
   const appearanceError = useAppearanceStore((state) => state.error);
+  const coverStyle = useAppearanceStore((state) => state.coverStyle);
+  const setCoverStyle = useAppearanceStore((state) => state.saveCoverStyle);
   const profile = useProfileStore((state) => state.profile);
   const blockScreenshots = usePrivacyStore((state) => state.privacy.blockScreenshots);
   const setBlockScreenshots = usePrivacyStore((state) => state.setBlockScreenshots);
@@ -70,6 +90,8 @@ export function SettingsModule({
   const [warnings, setWarnings] = useState<ExposureWarnings | null>(null);
   const [permissions, setPermissions] = useState<string[]>([]);
   const [auditError, setAuditError] = useState<string | null>(null);
+  const [coverArtOpen, setCoverArtOpen] = useState(false);
+  const [permissionError, setPermissionError] = useState<string | null>(null);
 
   useEffect(() => {
     void refreshBiometricAvailability();
@@ -78,6 +100,15 @@ export function SettingsModule({
   useEffect(() => {
     void loadLookup();
   }, [loadLookup]);
+
+  const openAccess = async (target: 'app' | 'allFiles') => {
+    setPermissionError(null);
+    try {
+      await getPlatform().privacy.openPermissionSettings?.(target);
+    } catch (cause) {
+      setPermissionError(cause instanceof Error ? cause.message : 'Android settings could not be opened.');
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -136,6 +167,52 @@ export function SettingsModule({
     setLockError('That passphrase does not match this device.');
   };
 
+  if (coverArtOpen) {
+    return (
+      <div className="og-stagger mx-auto flex h-full w-full max-w-3xl flex-col gap-6 overflow-y-auto px-4 py-6 pb-[calc(var(--space-16)+var(--space-10)+var(--safe-area-bottom))] text-[var(--text)] sm:px-6">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setCoverArtOpen(false)}
+            aria-label="Back to settings"
+            className="grid size-11 shrink-0 place-items-center rounded-xl border border-[var(--border)] text-[var(--text-2)] transition-colors hover:bg-[var(--hover)]"
+          >
+            <ArrowLeft size={18} aria-hidden="true" />
+          </button>
+          <div className="min-w-0">
+            <h1 className="text-lg font-semibold">Cover art</h1>
+            <p className="text-xs text-[var(--muted)]">{COVER_STYLE_LABELS[coverStyle]}</p>
+          </div>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          {COVER_STYLES.map((style) => (
+            <button
+              key={style}
+              type="button"
+              aria-pressed={coverStyle === style}
+              onClick={() => void setCoverStyle(style).catch(() => undefined)}
+              className={`overflow-hidden rounded-2xl border text-left transition-colors ${
+                coverStyle === style
+                  ? 'border-[var(--accent-ink)] ring-1 ring-[var(--accent-ink)]'
+                  : 'border-[var(--border)] hover:border-[var(--border-2)]'
+              }`}
+            >
+              <img src={generateCoverDataUrl(COVER_PREVIEW, style)} alt="" aria-hidden="true" className="block aspect-[4/3] w-full object-cover" />
+              <span className="flex items-center px-3 py-2.5 text-sm font-medium">
+                {COVER_STYLE_LABELS[style]}
+                {saving && coverStyle === style && <span className="ml-auto text-[10px] text-[var(--muted)]">…</span>}
+              </span>
+            </button>
+          ))}
+        </div>
+        {appearanceError && (
+          <p role="alert" className="text-sm text-[var(--danger)]">{appearanceError}</p>
+        )}
+      </div>
+    );
+  }
+
   const exposureEntries = warnings ? buildExposureWarnings(warnings) : [];
   const needsAttention = exposureEntries.filter((entry) => entry.level === 'caution');
 
@@ -185,6 +262,58 @@ export function SettingsModule({
           </p>
         )}
       </section>
+
+      <button
+        type="button"
+        onClick={() => setCoverArtOpen(true)}
+        className="flex w-full items-center gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3.5 text-left transition-colors hover:bg-[var(--hover)]"
+      >
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--surface-2)] text-[var(--muted)]">
+          <Palette aria-hidden="true" size={18} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-medium">Cover art</span>
+          <span className="block truncate text-xs text-[var(--muted)]">{COVER_STYLE_LABELS[coverStyle]}</span>
+        </span>
+        <ChevronRight size={17} className="shrink-0 text-[var(--muted-2)]" aria-hidden="true" />
+      </button>
+
+      {typeof getPlatform().privacy.openPermissionSettings === 'function' && (
+        <section aria-labelledby="access-heading" className="space-y-3">
+          <SectionHeading id="access-heading" title="Device access" />
+          <div className="divide-y divide-[var(--border)] overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
+            <button
+              type="button"
+              onClick={() => void openAccess('app')}
+              className="flex w-full min-h-16 items-center justify-between gap-3 p-4 text-left transition-colors hover:bg-[var(--hover)]"
+            >
+              <span className="min-w-0">
+                <span className="block text-sm font-medium">Media access</span>
+                <span className="mt-1 block text-xs leading-relaxed text-[var(--muted)]">
+                  Change Android access for photos, videos, music and audio. Includes Allow all, Allow limited and Don&apos;t allow.
+                </span>
+              </span>
+              <ChevronRight size={17} className="shrink-0 text-[var(--muted-2)]" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => void openAccess('allFiles')}
+              className="flex w-full min-h-16 items-center justify-between gap-3 p-4 text-left transition-colors hover:bg-[var(--hover)]"
+            >
+              <span className="min-w-0">
+                <span className="block text-sm font-medium">All files access</span>
+                <span className="mt-1 block text-xs leading-relaxed text-[var(--muted)]">
+                  Open Android&apos;s All files access screen for documents, archives and folders outside your media library.
+                </span>
+              </span>
+              <ChevronRight size={17} className="shrink-0 text-[var(--muted-2)]" aria-hidden="true" />
+            </button>
+          </div>
+          {permissionError && (
+            <p role="alert" className="text-xs text-[var(--danger)]">{permissionError}</p>
+          )}
+        </section>
+      )}
 
       <section aria-labelledby="security-heading" className="space-y-3">
         <SectionHeading id="security-heading" title="Security" />
@@ -354,8 +483,8 @@ export function SettingsModule({
                 <Globe2 size={15} aria-hidden="true" className="text-[var(--muted)]" /> Find cover art and lyrics online
               </p>
               <p className="mt-1 text-xs leading-relaxed text-[var(--muted)]">
-                When you search for a cover or a lyric sheet, OG asks iTunes, Deezer, LRCLIB and lyrics.ovh. Turning this off keeps the
-                library completely offline: saved artwork and lyrics still open as normal.
+                Off until you turn it on. When enabled, OG asks iTunes, Deezer, LRCLIB and lyrics.ovh for covers or lyrics you search for.
+                Saved artwork and lyrics still open when it is off.
               </p>
             </div>
             <Switch

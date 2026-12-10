@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { appConfig } from '../config/appConfig';
 import type { DatabaseApi } from '../platform';
 import { getPlatform } from '../platform/runtime';
+import { COVER_STYLES, type CoverArtStyle } from '../services/coverArt';
 
 export const THEMES = ['light', 'dark', 'oled'] as const;
 export type Theme = (typeof THEMES)[number];
@@ -11,21 +12,28 @@ const APPEARANCE_ID = 'appearance';
 // OG is a dark-first app: the library, reader and player are all designed for
 // a dim room, and a first launch used to flash a warm light palette.
 const DEFAULT_THEME: Theme = 'dark';
+const DEFAULT_COVER_STYLE: CoverArtStyle = 'galaxy';
 
 /** Mirrored into localStorage so index.html can paint the right palette before the bundle runs. */
 export const THEME_MIRROR_KEY = 'og.theme';
 
 interface AppearanceState {
   theme: Theme;
+  coverStyle: CoverArtStyle;
   loading: boolean;
   saving: boolean;
   error: string | null;
   load: () => Promise<void>;
   saveTheme: (theme: Theme) => Promise<void>;
+  saveCoverStyle: (style: CoverArtStyle) => Promise<void>;
 }
 
 function isTheme(value: unknown): value is Theme {
   return typeof value === 'string' && (THEMES as readonly string[]).includes(value);
+}
+
+function isCoverStyle(value: unknown): value is CoverArtStyle {
+  return typeof value === 'string' && (COVER_STYLES as readonly string[]).includes(value);
 }
 
 function errorMessage(error: unknown): string {
@@ -57,9 +65,10 @@ export function writeMirroredTheme(theme: Theme): void {
 export function createAppearanceStore(database: DatabaseApi) {
   let loading: Promise<void> | null = null;
 
-  return create<AppearanceState>()((set) => ({
+  return create<AppearanceState>()((set, get) => ({
     // The mirror answers instantly, so the first React paint already matches.
     theme: readMirroredTheme() ?? configuredTheme(),
+    coverStyle: DEFAULT_COVER_STYLE,
     loading: false,
     saving: false,
     error: null,
@@ -76,8 +85,11 @@ export function createAppearanceStore(database: DatabaseApi) {
           if (!stored || typeof stored !== 'object' || !('theme' in stored) || !isTheme(stored.theme)) {
             throw new TypeError('Saved appearance settings are invalid.');
           }
+          const coverStyle = 'coverStyle' in stored && isCoverStyle(stored.coverStyle)
+            ? stored.coverStyle
+            : DEFAULT_COVER_STYLE;
           writeMirroredTheme(stored.theme);
-          set({ theme: stored.theme });
+          set({ theme: stored.theme, coverStyle });
         } catch (error) {
           set({ error: errorMessage(error) });
           throw error;
@@ -91,9 +103,29 @@ export function createAppearanceStore(database: DatabaseApi) {
     saveTheme: async (theme) => {
       set({ saving: true, error: null });
       try {
-        await database.put(APPEARANCE_STORE, { id: APPEARANCE_ID, theme });
+        await database.put(APPEARANCE_STORE, {
+          id: APPEARANCE_ID,
+          theme,
+          coverStyle: get().coverStyle,
+        });
         writeMirroredTheme(theme);
         set({ theme, error: null });
+      } catch (error) {
+        set({ error: errorMessage(error) });
+        throw error;
+      } finally {
+        set({ saving: false });
+      }
+    },
+    saveCoverStyle: async (coverStyle) => {
+      set({ saving: true, error: null });
+      try {
+        await database.put(APPEARANCE_STORE, {
+          id: APPEARANCE_ID,
+          theme: get().theme,
+          coverStyle,
+        });
+        set({ coverStyle, error: null });
       } catch (error) {
         set({ error: errorMessage(error) });
         throw error;

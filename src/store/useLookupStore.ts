@@ -18,9 +18,10 @@ interface LookupState {
 
 function readMirror(): boolean {
   try {
-    return localStorage.getItem(LOOKUP_MIRROR_KEY) !== 'off';
+    // Privacy by default: a lookup never leaves the device until it is enabled.
+    return localStorage.getItem(LOOKUP_MIRROR_KEY) === 'on';
   } catch {
-    return true;
+    return false;
   }
 }
 
@@ -32,7 +33,7 @@ function writeMirror(enabled: boolean): void {
   }
 }
 
-/** Synchronous answer for services outside React. Defaults to on. */
+/** Synchronous answer for services outside React. Defaults to off. */
 export function onlineLookupEnabled(): boolean {
   return readMirror();
 }
@@ -51,10 +52,11 @@ export function createLookupStore(database: DatabaseApi) {
       try {
         const stored = await database.get<unknown>(LOOKUP_STORE, LOOKUP_ID);
         if (stored === undefined) {
-          set({ loaded: true, error: null });
+          writeMirror(false);
+          set({ onlineLookup: false, loaded: true, error: null });
           return;
         }
-        const enabled = !(stored && typeof stored === 'object' && (stored as { onlineLookup?: unknown }).onlineLookup === false);
+        const enabled = Boolean(stored && typeof stored === 'object' && (stored as { onlineLookup?: unknown }).onlineLookup === true);
         writeMirror(enabled);
         set({ onlineLookup: enabled, loaded: true, error: null });
       } catch (error) {

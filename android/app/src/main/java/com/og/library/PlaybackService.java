@@ -16,7 +16,12 @@ import android.graphics.BitmapFactory;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
+import android.media.audiofx.BassBoost;
 import android.media.audiofx.Equalizer;
+import android.media.audiofx.LoudnessEnhancer;
+import android.media.audiofx.PresetReverb;
+import android.media.audiofx.Virtualizer;
+import android.media.audiofx.Visualizer;
 import android.net.Uri;
 import android.os.Binder;
 import android.os.Build;
@@ -111,12 +116,28 @@ public class PlaybackService extends Service {
     private Player.Listener playerListener;
     private Runnable stopIdle;
 
-    /** Android's own five-band equalizer, attached to the playback session. */
+    /** Android audio effects, all attached to the same playback session. */
     private Equalizer equalizer;
+    private BassBoost bassBoost;
+    private Virtualizer virtualizer;
+    private LoudnessEnhancer loudness;
+    private PresetReverb reverb;
+    private Visualizer visualizer;
+    private int visualizerSession;
+    private static final int SPECTRUM_BINS = 64;
+    private static final float[] spectrumLevels = new float[SPECTRUM_BINS];
+    private static final Object spectrumLock = new Object();
     private int equalizerSession;
     private static boolean equalizerEnabled;
-    private static double[] equalizerGains = {0, 0, 0, 0, 0};
-    private static final double[] EQUALIZER_BANDS = {60, 230, 910, 3600, 14000};
+    private static double[] equalizerGains = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    /** Output trim from the equalizer's auto-headroom, kept separate from sleep fades. */
+    private static float headroomGain = 1f;
+    private static boolean sleepFading;
+    private static int bassBoostStrength;
+    private static int virtualizerStrength;
+    private static int loudnessGain;
+    private static short reverbPreset = PresetReverb.PRESET_NONE;
+    private static final double[] EQUALIZER_BANDS = {31, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000};
 
     /** Headphones out, Bluetooth gone: pause immediately. */
     private final BroadcastReceiver becomingNoisy = new BroadcastReceiver() {
@@ -161,9 +182,9 @@ public class PlaybackService extends Service {
                 // playing into a conversation.
                 player.pause();
             } else if (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
-                player.setVolume(0.25f);
+                player.setVolume(0.25f * headroomGain);
             } else if (focusChange == AudioManager.AUDIOFOCUS_GAIN) {
-                player.setVolume(1f);
+                player.setVolume(headroomGain);
             }
         };
         createChannel();
@@ -289,6 +310,7 @@ public class PlaybackService extends Service {
         cancelStopIdle();
         handler.removeCallbacksAndMessages(null);
         releaseEqualizer();
+        releaseVisualizer();
         if (player != null) {
             player.removeListener(playerListener);
             try {
@@ -603,12 +625,18 @@ public class PlaybackService extends Service {
         try {
             int session = player.getAudioSessionId();
             if (session == 0) return;
+            applyVisualizer(session);
             if (equalizer == null || equalizerSession != session) {
                 releaseEqualizer();
                 equalizer = new Equalizer(0, session);
+                bassBoost = new BassBoost(0, session);
+                virtualizer = new Virtualizer(0, session);
+                loudness = new LoudnessEnhancer(session);
+                reverb = new PresetReverb(0, session);
                 equalizerSession = session;
             }
             equalizer.setEnabled(equalizerEnabled);
+            applySoundEffects(equalizerEnabled);
             if (!equalizerEnabled) return;
             short bands = equalizer.getNumberOfBands();
             short[] range = equalizer.getBandLevelRange();
@@ -622,6 +650,35 @@ public class PlaybackService extends Service {
         } catch (RuntimeException ignored) {
             // No audio effect engine on this device (or the session went away).
         }
+        if (!sleepFading) player.setVolume(headroomGain);
+    }
+
+    /** Applies the extra effects one by one: one unsupported effect must not kill the curve. */
+    private void applySoundEffects(boolean on) {
+        try {
+            if (bassBoost != null) {
+                bassBoost.setEnabled(on);
+                if (on) bassBoost.setStrength((short) Math.max(0, Math.min(1000, bassBoostStrength * 10)));
+            }
+        } catch (RuntimeException ignored) { }
+        try {
+            if (virtualizer != null) {
+                virtualizer.setEnabled(on);
+                if (on) virtualizer.setStrength((short) Math.max(0, Math.min(1000, virtualizerStrength * 10)));
+            }
+        } catch (RuntimeException ignored) { }
+        try {
+            if (loudness != null) {
+                loudness.setEnabled(on);
+                if (on) loudness.setTargetGain(Math.max(0, Math.min(2000, loudnessGain * 20)));
+            }
+        } catch (RuntimeException ignored) { }
+        try {
+            if (reverb != null) {
+                reverb.setEnabled(on);
+                if (on) reverb.setPreset(reverbPreset);
+            }
+        } catch (RuntimeException ignored) { }
     }
 
     /** Our five bands mapped onto whatever band count the device exposes. */
@@ -639,15 +696,95 @@ public class PlaybackService extends Service {
         return Math.max(-12, Math.min(12, best));
     }
 
-    private void releaseEqualizer() {
-        if (equalizer == null) return;
+    /** Attaches a Visualizer to the same session so the studio can show real output levels. */
+    private void applyVisualizer(int session) {
+        if (visualizer != null && visualizerSession == session) return;
+        releaseVisualizer();
         try {
-            equalizer.setEnabled(false);
-            equalizer.release();
+            visualizer = new Visualizer(session);
+            int[] range = Visualizer.getCaptureSizeRange();
+            visualizer.setCaptureSize(range[0]);
+            visualizer.setDataCaptureListener(new Visualizer.OnDataCaptureListener() {
+                @Override
+                public void onWaveFormDataCapture(Visualizer visualizer, byte[] waveform, int samplingRate) {
+                    // Frequency data is the useful half for the studio.
+                }
+
+                @Override
+                public void onFftDataCapture(Visualizer visualizer, byte[] fft, int samplingRate) {
+                    int bins = Math.max(1, fft.length / 2);
+                    float[] next = new float[SPECTRUM_BINS];
+                    for (int index = 0; index < SPECTRUM_BINS; index++) {
+                        int source = Math.min(bins - 1, index * bins / SPECTRUM_BINS) * 2;
+                        int magnitude = source < fft.length ? Math.abs(fft[source]) : 0;
+                        next[index] = Math.min(1f, magnitude / 128f);
+                    }
+                    synchronized (spectrumLock) {
+                        System.arraycopy(next, 0, spectrumLevels, 0, SPECTRUM_BINS);
+                    }
+                }
+            }, Visualizer.getMaxCaptureRate() / 2, false, true);
+            visualizer.setEnabled(true);
+            visualizerSession = session;
+        } catch (RuntimeException ignored) {
+            // Some devices or audio paths refuse the Visualizer; the EQ still works.
+        }
+    }
+
+    private void releaseVisualizer() {
+        try {
+            if (visualizer != null) {
+                visualizer.setEnabled(false);
+                visualizer.release();
+            }
+        } catch (RuntimeException ignored) {
+            // Already released by the framework.
+        }
+        visualizer = null;
+        visualizerSession = 0;
+        synchronized (spectrumLock) {
+            for (int index = 0; index < SPECTRUM_BINS; index++) spectrumLevels[index] = 0f;
+        }
+    }
+
+    static float[] spectrum() {
+        float[] copy = new float[SPECTRUM_BINS];
+        synchronized (spectrumLock) {
+            System.arraycopy(spectrumLevels, 0, copy, 0, SPECTRUM_BINS);
+        }
+        return copy;
+    }
+
+    private void releaseEqualizer() {
+        try {
+            if (equalizer != null) {
+                equalizer.setEnabled(false);
+                equalizer.release();
+            }
+            if (bassBoost != null) {
+                bassBoost.setEnabled(false);
+                bassBoost.release();
+            }
+            if (virtualizer != null) {
+                virtualizer.setEnabled(false);
+                virtualizer.release();
+            }
+            if (loudness != null) {
+                loudness.setEnabled(false);
+                loudness.release();
+            }
+            if (reverb != null) {
+                reverb.setEnabled(false);
+                reverb.release();
+            }
         } catch (RuntimeException ignored) {
             // Already released by the framework.
         }
         equalizer = null;
+        bassBoost = null;
+        virtualizer = null;
+        loudness = null;
+        reverb = null;
     }
 
     /**
@@ -664,8 +801,9 @@ public class PlaybackService extends Service {
     private void startSleepFade(long delayMs) {
         sleepFadeToken++;
         final int token = sleepFadeToken;
-        if (player != null) player.setVolume(1f);
+        if (player != null) player.setVolume(headroomGain);
         if (delayMs <= 0) return;
+        sleepFading = true;
         long fadeMs = Math.min(15_000L, delayMs);
         long startAt = Math.max(0L, delayMs - fadeMs);
         handler.postDelayed(() -> sleepFadeStep(token, fadeMs, fadeMs), startAt);
@@ -674,23 +812,37 @@ public class PlaybackService extends Service {
     private void sleepFadeStep(int token, long remainingMs, long fadeMs) {
         if (token != sleepFadeToken || player == null) return;
         if (remainingMs <= 0) {
-            player.setVolume(1f);
+            sleepFading = false;
+            player.setVolume(headroomGain);
             player.pause();
             return;
         }
         float volume = (float) Math.max(0.04, remainingMs / (double) fadeMs);
-        player.setVolume(Math.min(1f, volume));
+        player.setVolume(Math.min(1f, volume * headroomGain));
         handler.postDelayed(() -> sleepFadeStep(token, remainingMs - 500L, fadeMs), 500L);
     }
 
     /** Stops a fade in progress and puts the volume back. */
     private void cancelSleepFade() {
         sleepFadeToken++;
-        if (player != null) player.setVolume(1f);
+        sleepFading = false;
+        if (player != null) player.setVolume(headroomGain);
     }
 
-    /** Called by the JS bridge; the curve is remembered even with no session yet. */
-    static boolean setEqualizer(boolean enabled, double[] gains) {
+    /** Maps the JS reverb names onto Android's PresetReverb constants. */
+    static short reverbPresetFor(String name) {
+        if (name == null) return PresetReverb.PRESET_NONE;
+        switch (name) {
+            case "smallRoom": return PresetReverb.PRESET_SMALLROOM;
+            case "mediumRoom": return PresetReverb.PRESET_MEDIUMROOM;
+            case "largeRoom": return PresetReverb.PRESET_LARGEROOM;
+            case "hall": return PresetReverb.PRESET_LARGEHALL;
+            default: return PresetReverb.PRESET_NONE;
+        }
+    }
+
+    /** Called by the JS bridge; the sound is remembered even with no session yet. */
+    static boolean setEqualizer(boolean enabled, double[] gains, int bass, int space, int loud, short room, double trimDb) {
         equalizerEnabled = enabled;
         double[] next = new double[EQUALIZER_BANDS.length];
         for (int index = 0; index < next.length; index++) {
@@ -699,6 +851,12 @@ public class PlaybackService extends Service {
                 : 0;
         }
         equalizerGains = next;
+        bassBoostStrength = Math.max(0, Math.min(100, bass));
+        virtualizerStrength = Math.max(0, Math.min(100, space));
+        loudnessGain = Math.max(0, Math.min(100, loud));
+        reverbPreset = room;
+        double safeTrim = Double.isFinite(trimDb) ? Math.max(0, Math.min(12, trimDb)) : 0;
+        headroomGain = (float) Math.pow(10, -safeTrim / 20);
         PlaybackService svc = instance;
         if (svc == null || svc.player == null) return false;
         svc.handler.post(svc::applyEqualizer);

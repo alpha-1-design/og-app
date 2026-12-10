@@ -1,6 +1,8 @@
 import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { beginSystemTrip } from '../../services/auth/autoLock';
 import type { OgItem } from '../../types/OgItem';
+import { INTERNAL_VOLUME, type StorageVolumeInfo } from '../../types/StorageVolume';
+import { normalizeStorageVolumes } from '../../services/storageVolumes';
 import { getPlatform } from '../runtime';
 
 /** Result of one trip through Android's folder picker. */
@@ -16,6 +18,15 @@ export interface DocumentFolderChoice {
   error: string | null;
 }
 
+/** Result of one SAF folder pick for writing copies. */
+export interface SaveFolderChoice {
+  cancelled: boolean;
+  granted: boolean;
+  folder: string | null;
+  label: string | null;
+  error: string | null;
+}
+
 interface NativeDeviceScannerPlugin {
   shareFile(options: { uri: string; title: string; mime: string }): Promise<void>;
   shareFiles(options: { uris: string[]; mime: string }): Promise<void>;
@@ -26,6 +37,7 @@ interface NativeDeviceScannerPlugin {
   setWallpaper(options: { uri: string; target: string }): Promise<void>;
   setLiveWallpaper(options: { uris: string[] }): Promise<void>;
   scanMedia(): Promise<{ items: OgItem[] }>;
+  listStorageVolumes(): Promise<{ volumes?: unknown[] }>;
   chooseDocumentFolder(): Promise<{
     added?: boolean;
     granted?: boolean;
@@ -34,6 +46,17 @@ interface NativeDeviceScannerPlugin {
     label?: string;
     error?: string;
   }>;
+  chooseWritableFolder(): Promise<{
+    granted?: boolean;
+    cancelled?: boolean;
+    folder?: string;
+    label?: string;
+    error?: string;
+  }>;
+  copyToFolder(options: {
+    folder: string;
+    files: Array<{ uri: string; name: string; mime: string }>;
+  }): Promise<{ copied?: number; bytes?: number; copiedIndexes?: number[]; errors?: string[] }>;
   scanDocuments(): Promise<{ items: OgItem[]; warnings?: string[] }>;
   hasAllFilesAccess(): Promise<{ granted?: boolean; supported?: boolean }>;
   requestAllFilesAccess(): Promise<{ granted?: boolean; supported?: boolean }>;
@@ -47,8 +70,8 @@ interface NativeDeviceScannerPlugin {
   getArtwork(options: { uri: string }): Promise<{ dataUrl: string | null }>;
   getThumbnail(options: { uri: string; mime: string; maxPx?: number }): Promise<{ dataUrl: string | null }>;
   addListener(
-    eventName: 'scanProgress',
-    listener: (event: { phase?: string; count?: number }) => void,
+    eventName: 'scanProgress' | 'storageVolumesChanged',
+    listener: (event: { phase?: string; count?: number; event?: string; path?: string; action?: string }) => void,
   ): Promise<PluginListenerHandle>;
 }
 
@@ -68,7 +91,16 @@ interface DeviceScannerPlugin {
   /** Copies photos into an OG slideshow and opens Android's live wallpaper preview. */
   setLiveWallpaper(uris: string[]): Promise<void>;
   scanMedia(): Promise<{ items: OgItem[] }>;
+  /** Friendly device storage locations; never raw UUIDs as labels. */
+  listStorageVolumes(): Promise<StorageVolumeInfo[]>;
   chooseDocumentFolder(): Promise<DocumentFolderChoice>;
+  /** SAF folder picker that requests persistent write access for copies. */
+  chooseWritableFolder(): Promise<SaveFolderChoice>;
+  /** Copies device files into that folder; originals are never removed. */
+  copyToFolder(
+    files: Array<{ uri: string; name: string; mime: string }>,
+    folder: string,
+  ): Promise<{ copied: number; bytes: number; copiedIndexes: number[]; errors: string[] }>;
   /** Every readable file in the granted folders, plus why some were skipped. */
   scanDocuments(): Promise<{ items: OgItem[]; warnings: string[] }>;
   /** True when Android's "All files access" is granted (Android 11+). */
@@ -93,6 +125,8 @@ interface DeviceScannerPlugin {
   getThumbnail(uri: string, mime: string, maxPx?: number): Promise<string | null>;
   /** Live count of indexed items while a scan runs; returns an unsubscribe. */
   onScanProgress(listener: (progress: { phase: string; count: number }) => void): () => void;
+  /** Android SD-card mount/unmount notices; returns an unsubscribe. */
+  onStorageVolumesChanged(listener: (event: { event: 'mounted' | 'unmounted'; path: string }) => void): () => void;
 }
 
 // Formats other gallery and file apps commonly refuse. OG claims them so a
@@ -206,6 +240,16 @@ export const deviceScanner: DeviceScannerPlugin = {
     const result = await nativeDeviceScanner.scanMedia();
     return { ...result, items: classifyUnknownItems(result.items) };
   },
+  async listStorageVolumes() {
+    if (getPlatform().kind !== 'capacitor') return [INTERNAL_VOLUME];
+    try {
+      const result = await nativeDeviceScanner.listStorageVolumes();
+      return normalizeStorageVolumes(result);
+    } catch {
+      // An older native build without the method still gets an honest internal chip.
+      return [INTERNAL_VOLUME];
+    }
+  },
   async chooseDocumentFolder() {
     // Android hides the WebView while the picker is open; without a trip the
     // return from a slow browse relocks the app and orphans the grant.
@@ -223,6 +267,36 @@ export const deviceScanner: DeviceScannerPlugin = {
     } finally {
       endTrip();
     }
+  },
+  async chooseWritableFolder() {
+    const endTrip = beginSystemTrip();
+    try {
+      const result = await nativeDeviceScanner.chooseWritableFolder();
+      return {
+        cancelled: result.cancelled === true,
+        granted: result.granted === true,
+        folder: result.folder ?? null,
+        label: result.label ?? null,
+        error: result.error ?? null,
+      };
+    } finally {
+      endTrip();
+    }
+  },
+  async copyToFolder(files, folder) {
+    if (!folder.startsWith('content://')) throw new Error('Choose a writable folder first.');
+    const readable = files.filter((file) =>
+      file.uri.startsWith('content://') || file.uri.startsWith('file://') || file.uri.startsWith('/'));
+    if (readable.length === 0) throw new Error('These files have no readable device location.');
+    const result = await nativeDeviceScanner.copyToFolder({ folder, files: readable });
+    return {
+      copied: Number(result.copied ?? 0),
+      bytes: Number(result.bytes ?? 0),
+      copiedIndexes: Array.isArray(result.copiedIndexes)
+        ? result.copiedIndexes.filter((index): index is number => Number.isInteger(index))
+        : [],
+      errors: Array.isArray(result.errors) ? result.errors.filter((error) => typeof error === 'string') : [],
+    };
   },
   async scanDocuments() {
     const result = await nativeDeviceScanner.scanDocuments();
@@ -369,6 +443,30 @@ export const deviceScanner: DeviceScannerPlugin = {
       })
       .catch(() => {
         // Progress is a nicety: a device without the event still scans fine.
+      });
+    return () => {
+      active = false;
+      void handle?.remove();
+    };
+  },
+  onStorageVolumesChanged(listener: (event: { event: 'mounted' | 'unmounted'; path: string }) => void): () => void {
+    let handle: PluginListenerHandle | null = null;
+    let active = true;
+    void nativeDeviceScanner
+      .addListener('storageVolumesChanged', (nativeEvent) => {
+        if (!active) return;
+        const event = nativeEvent.event === 'mounted' ? 'mounted' : 'unmounted';
+        listener({
+          event,
+          path: typeof nativeEvent.path === 'string' ? nativeEvent.path : '',
+        });
+      })
+      .then((registered) => {
+        handle = registered;
+        if (!active) void registered.remove();
+      })
+      .catch(() => {
+        // Older native builds simply have no hot-plug events.
       });
     return () => {
       active = false;

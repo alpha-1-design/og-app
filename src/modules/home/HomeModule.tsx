@@ -11,10 +11,13 @@ import {
   StickyNote,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
+import { useMemo } from 'react';
 import type { Module } from '../../store/useOgStore';
 import type { ItemKind, OgItem } from '../../types/OgItem';
 import { mediaDuration } from '../media/metadata';
 import { MediaArtwork } from '../media/MediaArtwork';
+import { countByVolume, volumesForItems } from '../../services/storageVolumes';
+import { useStorageVolumesStore } from '../../store/useStorageVolumesStore';
 
 interface HomeModuleProps {
   items: OgItem[];
@@ -112,6 +115,11 @@ export function HomeModule({ items, onNavigate, onOpenStickyNotes, onPlay, onOpe
     .sort((a, b) => Number(b.metadata.lastPlayedAt) - Number(a.metadata.lastPlayedAt))
     .slice(0, 6);
   const totalSize = visibleItems.reduce((total, item) => total + Math.max(0, item.size), 0);
+  const nativeVolumes = useStorageVolumesStore((state) => state.volumes);
+  const locationCounts = useMemo(
+    () => countByVolume(visibleItems, volumesForItems(visibleItems, nativeVolumes)),
+    [visibleItems, nativeVolumes],
+  );
   const sectionCounts = new Map(
     LIBRARY_SECTIONS.map(({ kind }) => [kind, visibleItems.filter((item) => item.kind === kind).length]),
   );
@@ -151,10 +159,7 @@ export function HomeModule({ items, onNavigate, onOpenStickyNotes, onPlay, onOpe
       {stickyNotes.length > 0 && (
         <section aria-labelledby="sticky-board-title" className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
           <div className="mb-3 flex items-center justify-between gap-3">
-            <div>
-              <h2 id="sticky-board-title" className="text-sm font-semibold">Sticky board</h2>
-              <p className="text-xs text-[var(--muted)]">Pinned, filed and ready when you are.</p>
-            </div>
+            <h2 id="sticky-board-title" className="og-section-label text-sm">Sticky board</h2>
             {onOpenStickyNotes && (
               <button type="button" onClick={onOpenStickyNotes} className="min-h-11 rounded-xl px-3 text-sm font-medium text-[var(--accent-ink)] hover:bg-[var(--hover)]">
                 Open
@@ -205,9 +210,6 @@ export function HomeModule({ items, onNavigate, onOpenStickyNotes, onPlay, onOpe
             <h2 id="empty-heading" className="mt-4 text-lg font-semibold tracking-[-0.02em]">
               Your library is empty
             </h2>
-            <p className="mt-1.5 max-w-[22rem] text-sm leading-relaxed text-[var(--muted)]">
-              Bring in the media already on this phone. Nothing leaves the device.
-            </p>
             <button
               type="button"
               onClick={() => onNavigate('files')}
@@ -222,12 +224,9 @@ export function HomeModule({ items, onNavigate, onOpenStickyNotes, onPlay, onOpe
           aria-labelledby="library-heading"
           className="flex items-center justify-between gap-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-4"
         >
-          <div className="min-w-0">
-            <h2 id="library-heading" className="text-sm font-semibold">
-              Your library
-            </h2>
-            <p className="mt-0.5 text-xs text-[var(--muted)]">On this device</p>
-          </div>
+          <h2 id="library-heading" className="og-section-label text-sm">
+            Your library
+          </h2>
           <div className="shrink-0 text-right">
             <p className="font-mono text-xl font-medium leading-none tabular-nums">{visibleItems.length}</p>
             <p className="mt-1 font-mono text-xs text-[var(--muted)] tabular-nums">{formatSize(totalSize)}</p>
@@ -235,9 +234,27 @@ export function HomeModule({ items, onNavigate, onOpenStickyNotes, onPlay, onOpe
         </section>
       )}
 
+      {!isEmpty && locationCounts.length > 0 && (
+        <section aria-label="Library by storage location" className="no-scrollbar -mx-1 flex shrink-0 gap-2 overflow-x-auto px-1 pb-1">
+          {locationCounts.map((volume) => (
+            <button
+              key={volume.id}
+              type="button"
+              onClick={() => onNavigate(volume.kind === 'internal' || volume.kind === 'sd' ? 'files' : 'files')}
+              className="min-h-14 shrink-0 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-left hover:bg-[var(--hover)]"
+            >
+              <span className="block max-w-36 truncate text-xs font-medium">{volume.label}</span>
+              <span className="mt-0.5 block font-mono text-xs tabular-nums text-[var(--muted)]">
+                {volume.count} items
+              </span>
+            </button>
+          ))}
+        </section>
+      )}
+
       {continueWatching.length > 0 && (
         <section aria-labelledby="continue-heading" className="space-y-3">
-          <h2 id="continue-heading" className="text-base font-semibold">
+          <h2 id="continue-heading" className="og-section-label text-base">
             Continue watching
           </h2>
           <div className="no-scrollbar flex gap-3 overflow-x-auto pb-1">
@@ -267,7 +284,7 @@ export function HomeModule({ items, onNavigate, onOpenStickyNotes, onPlay, onOpe
       {recentlyPlayed.length > 0 && (
         <section aria-labelledby="played-heading" className="space-y-3">
           <div className="flex items-center justify-between">
-            <h2 id="played-heading" className="text-base font-semibold">
+            <h2 id="played-heading" className="og-section-label text-base">
               Recently played
             </h2>
             <button
@@ -304,7 +321,7 @@ export function HomeModule({ items, onNavigate, onOpenStickyNotes, onPlay, onOpe
       )}
 
       <section aria-labelledby="sections-heading" className="space-y-3">
-        <h2 id="sections-heading" className="text-base font-semibold">
+        <h2 id="sections-heading" className="og-section-label text-base">
           Explore
         </h2>
         <nav aria-label="Library sections">
@@ -374,7 +391,7 @@ export function HomeModule({ items, onNavigate, onOpenStickyNotes, onPlay, onOpe
       {recentItems.length > 0 && (
         <section aria-labelledby="recent-heading" className="space-y-3">
           <div className="flex items-center justify-between">
-            <h2 id="recent-heading" className="text-base font-semibold">
+            <h2 id="recent-heading" className="og-section-label text-base">
               Recent
             </h2>
             <button

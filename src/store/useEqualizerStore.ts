@@ -4,10 +4,24 @@ import { getPlatform } from '../platform/runtime';
 import { mediaPlayer } from '../platform/capacitor/mediaPlayer';
 import {
   DEFAULT_EQUALIZER,
+  engineSettings,
   normalizeEqualizerSettings,
+  upsertCustomPreset,
   withBand,
+  withBands,
+  withBypass,
+  withEffect,
+  withOutput,
   withPreset,
+  withReverb,
+  applyCustomPreset,
+  removeCustomPreset,
+  forgetOutputPreset,
+  rememberOutputPreset,
+  markCustom,
   type EqualizerSettings,
+  type OutputProfile,
+  type ReverbPreset,
 } from '../services/equalizer';
 
 const SETTINGS_STORE = 'app-settings';
@@ -22,21 +36,40 @@ interface EqualizerState {
   setEnabled: (enabled: boolean) => Promise<void>;
   setPreset: (preset: string) => Promise<void>;
   setBand: (band: number, gain: number) => Promise<void>;
+  setBands: (gains: number[]) => Promise<void>;
+  setEffect: (effect: 'bassBoost' | 'virtualizer' | 'loudness', value: number) => Promise<void>;
+  setReverb: (reverb: ReverbPreset) => Promise<void>;
+  setOutput: (output: OutputProfile) => Promise<void>;
+  setAutoHeadroom: (enabled: boolean) => Promise<void>;
+  applyDetectedOutput: (profile: OutputProfile) => Promise<void>;
+  setBypass: (bypass: boolean) => Promise<void>;
+  saveCustomPreset: (label: string) => Promise<void>;
+  loadCustomPreset: (id: string) => Promise<void>;
+  deleteCustomPreset: (id: string) => Promise<void>;
+  rememberOutput: () => Promise<void>;
+  forgetOutput: () => Promise<void>;
+  markCustom: () => Promise<void>;
 }
 
-/** Sends the current curve to whichever engine is playing. */
+/** Sends the current sound to whichever engine is playing. */
 async function applyEqualizer(settings: EqualizerSettings): Promise<void> {
+  const engine = engineSettings(settings);
   if (getPlatform().kind === 'capacitor') {
-    // No session yet is not an error: the service applies the curve when it starts.
-    await mediaPlayer.setEqualizer(settings).catch(() => undefined);
+    // No session yet is not an error: the service applies the sound when it starts.
+    await mediaPlayer.setEqualizer(engine).catch(() => undefined);
     return;
   }
   const { applyWebEqualizer } = await import('../platform/web/equalizer');
-  await applyWebEqualizer(settings);
+  await applyWebEqualizer(engine);
 }
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+function newPresetId(): string {
+  const random = globalThis.crypto?.randomUUID?.();
+  return random ? `custom-${random}` : `custom-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
 export function createEqualizerStore(database: DatabaseApi) {
@@ -69,7 +102,7 @@ export function createEqualizerStore(database: DatabaseApi) {
         }
       },
       setEnabled: async (enabled) => {
-        const settings = { ...get().settings, enabled };
+        const settings = { ...get().settings, enabled, bypass: enabled ? false : get().settings.bypass };
         // Enabling builds the web graph inside the tap that asked for it.
         await applyEqualizer(settings);
         await save(settings);
@@ -79,6 +112,62 @@ export function createEqualizerStore(database: DatabaseApi) {
       },
       setBand: async (band, gain) => {
         await save(withBand(get().settings, band, gain));
+      },
+      setBands: async (gains) => {
+        await save(withBands(get().settings, gains));
+      },
+      setEffect: async (effect, value) => {
+        await save(withEffect(get().settings, effect, value));
+      },
+      setReverb: async (reverb) => {
+        await save(withReverb(get().settings, reverb));
+      },
+      setOutput: async (output) => {
+        await save(withOutput(get().settings, output));
+      },
+      setAutoHeadroom: async (enabled) => {
+        await save({ ...get().settings, autoHeadroom: enabled });
+      },
+      applyDetectedOutput: async (profile) => {
+        const current = get().settings;
+        // Only a remembered sound is worth overwriting the current curve.
+        if (current.output === profile && !current.outputPresets?.[profile]) return;
+        await save(withOutput(current, profile));
+      },
+      setBypass: async (bypass) => {
+        const settings = withBypass(get().settings, bypass);
+        set({ settings });
+        await applyEqualizer(settings);
+      },
+      saveCustomPreset: async (label) => {
+        const current = get().settings;
+        const preset = {
+          id: newPresetId(),
+          label,
+          gains: current.gains,
+          bassBoost: current.bassBoost,
+          virtualizer: current.virtualizer,
+          loudness: current.loudness,
+          reverb: current.reverb,
+        };
+        await save(upsertCustomPreset(current, preset));
+      },
+      loadCustomPreset: async (id) => {
+        await save(applyCustomPreset(get().settings, id));
+      },
+      deleteCustomPreset: async (id) => {
+        await save(removeCustomPreset(get().settings, id));
+      },
+      rememberOutput: async () => {
+        const current = get().settings;
+        await save(rememberOutputPreset(current, current.output));
+      },
+      forgetOutput: async () => {
+        const current = get().settings;
+        await save(forgetOutputPreset(current, current.output));
+      },
+      markCustom: async () => {
+        await save(markCustom(get().settings));
       },
     };
   });

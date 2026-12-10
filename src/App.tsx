@@ -3,10 +3,13 @@ import { appConfig } from './config/appConfig';
 import { startAutoLock } from './services/auth/autoLock';
 import { autoDiscoverLibrary } from './services/deviceLibrary';
 import { getPlatform } from './platform/runtime';
+import { deviceScanner } from './platform/capacitor/deviceScanner';
 import { preloadPlaybackControls } from './store/usePlayerStore';
 import { useAuthStore } from './store/useAuthStore';
+import { useEqualizerStore } from './store/useEqualizerStore';
 import { useLibraryStore } from './store/useLibraryStore';
 import { usePrivacyStore } from './store/usePrivacyStore';
+import { useStorageVolumesStore } from './store/useStorageVolumesStore';
 import { LockScreen } from './components/LockScreen';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { IncomingMedia } from './components/IncomingMedia';
@@ -30,6 +33,46 @@ export default function App() {
       .load()
       .catch(() => undefined)
       .finally(() => setPrivacyReady(true));
+  }, []);
+
+  useEffect(() => {
+    void useStorageVolumesStore.getState().load().catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    if (getPlatform().kind !== 'capacitor') return;
+    // A returning SD card is a real library event: refresh the chips first,
+    // then rescan even if the routine auto-scan cooldown has not elapsed.
+    return deviceScanner.onStorageVolumesChanged((event) => {
+      void useStorageVolumesStore.getState().refresh().catch(() => undefined);
+      if (event.event === 'mounted' && useAuthStore.getState().status === 'unlocked') {
+        void autoDiscoverLibrary(true)
+          .then(() => useLibraryStore.getState().refresh())
+          .catch(() => undefined);
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    if (getPlatform().kind !== 'capacitor') return;
+    let disposed = false;
+    let removeListener: (() => void) | undefined;
+    void import('./platform/capacitor/audioOutput')
+      .then(({ audioOutput }) => {
+        if (disposed) return;
+        removeListener = audioOutput.onChanged((profile) => {
+          void (async () => {
+            const store = useEqualizerStore.getState();
+            if (!store.loaded) await store.load();
+            await useEqualizerStore.getState().applyDetectedOutput(profile);
+          })().catch(() => undefined);
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      disposed = true;
+      removeListener?.();
+    };
   }, []);
 
   useEffect(() => {
