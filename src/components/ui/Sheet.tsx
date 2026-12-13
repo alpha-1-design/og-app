@@ -161,7 +161,7 @@ export function Sheet({ labelledBy, onClose, children, size = 'full', panelClass
       <div
         aria-hidden="true"
         onClick={onClose}
-        className="absolute inset-0 bg-[var(--scrim)] motion-safe:animate-[og-fade-in_200ms_ease-out]"
+        className="absolute inset-0 bg-[var(--scrim)] motion-safe:animate-[og-fade-in_120ms_ease-out]"
         style={dragging ? { opacity: Math.max(0.15, 1 - dragProgress * 0.55) } : undefined}
       />
       <div
@@ -174,7 +174,7 @@ export function Sheet({ labelledBy, onClose, children, size = 'full', panelClass
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
-        className={`relative flex w-full flex-col overflow-hidden border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] outline-none motion-safe:animate-[og-sheet-in_300ms_cubic-bezier(0.32,0.72,0,1)] ${
+        className={`relative flex w-full flex-col overflow-hidden border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] outline-none motion-safe:animate-[og-sheet-in_260ms_cubic-bezier(0.32,0.72,0,1)] ${
           size === 'screen'
             ? 'h-[100dvh] max-h-none rounded-none border-0 pb-0 pl-[var(--safe-area-left)] pr-[var(--safe-area-right)] pt-[var(--safe-area-top)] shadow-none sm:h-auto sm:p-0 sm:max-h-[92dvh] sm:max-w-2xl sm:rounded-[20px] sm:border sm:shadow-2xl'
             : `max-h-[92dvh] rounded-t-[28px] shadow-2xl sm:rounded-[20px] ${size === 'full' ? 'sm:max-w-2xl' : 'sm:max-w-md'}`

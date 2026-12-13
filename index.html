@@ -8,6 +8,37 @@
     <link rel="icon" type="image/png" sizes="192x192" href="/favicon.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>OG</title>
+    <style>
+      /* First paint the browser can do without the bundle. A cold start used to
+         show an empty page for a few seconds while the app booted; this shows
+         the mark in the saved theme and is removed on the first React paint
+         (src/main.tsx). */
+      #boot-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: grid;
+        place-items: center;
+        background: var(--og-boot-bg, #121311);
+        color: var(--og-boot-fg, #f3f1ea);
+        transition: opacity 220ms ease;
+      }
+      #boot-splash span {
+        font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+        font-size: clamp(34px, 13vw, 72px);
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        line-height: 1;
+        animation: og-boot-pulse 1.6s ease-in-out infinite;
+      }
+      @keyframes og-boot-pulse {
+        0%, 100% { opacity: 0.45; }
+        50% { opacity: 1; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #boot-splash span { animation: none; opacity: 0.85; }
+      }
+    </style>
     <script>
       /* First paint. The saved theme lives in the database, which is only readable
          after the bundle runs, so a cold start used to paint the other palette for
@@ -24,6 +55,8 @@
           root.setAttribute('data-theme', theme);
           root.style.colorScheme = theme === 'light' ? 'light' : 'dark';
           root.style.backgroundColor = background;
+          root.style.setProperty('--og-boot-bg', background);
+          root.style.setProperty('--og-boot-fg', theme === 'light' ? '#2b2a26' : '#f3f1ea');
           var meta = document.querySelector('meta[name="theme-color"]');
           if (meta) meta.setAttribute('content', background);
         } catch (error) {
@@ -33,6 +66,7 @@
     </script>
   </head>
   <body>
+    <div id="boot-splash" aria-hidden="true"><span>OG</span></div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

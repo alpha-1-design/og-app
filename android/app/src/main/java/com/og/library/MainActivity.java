@@ -45,6 +45,17 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        // Android can freeze the WebView while OG is in the background and hand
+        // the activity a blank surface on return. Ask for a frame at once so the
+        // last screen reappears instead of a few seconds of nothing.
+        if (getBridge() != null && getBridge().getWebView() != null) {
+            getBridge().getWebView().postInvalidateOnAnimation();
+        }
+    }
+
+    @Override
     public void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         AlarmService.handleNotificationIntent(this, intent);

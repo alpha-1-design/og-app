@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { clsx } from 'clsx';
 import { Pause, Play, RotateCw, X } from 'lucide-react';
@@ -64,26 +64,47 @@ export function LyricsStage({
   const lineRefs = useRef<Array<HTMLButtonElement | null>>([]);
   useBackClose(onClose, open);
 
-  // Plain sheets have no timestamps. Spread their lines across the track so
-  // the board still follows the song instead of freezing on one screen.
-  const estimatedLine = !synced && lines.length > 0 && durationMs > 0
+  // A sheet can be labelled synced but hold no usable timestamps (plain text
+  // saved as lyrics, a manual sync pass that only touched the first line).
+  // Treat that as untimed so the board still walks the song instead of
+  // standing still on one line forever.
+  const timedSheet = synced && lines.some((line) => typeof line.atMs === 'number' && line.atMs > 0);
+  const estimatedLine = !timedSheet && lines.length > 0 && durationMs > 0
     ? Math.min(lines.length - 1, Math.floor((Math.max(0, positionMs) / durationMs) * lines.length))
     : -1;
-  const followLine = synced ? activeLine : estimatedLine;
+  const followLine = timedSheet ? activeLine : estimatedLine;
+  const followRef = useRef(followLine);
+  followRef.current = followLine;
 
   // Centre the current line. Measured against the scroller's own box: the
   // buttons' offsetParent is the rotated wrapper, so offsetTop pointed at the
   // wrong origin and the board barely moved.
-  useLayoutEffect(() => {
-    if (!open || followLine < 0) return;
+  const centreLine = useCallback((behavior: ScrollBehavior) => {
+    const index = followRef.current;
     const scroller = scrollerRef.current;
-    const line = lineRefs.current[followLine];
-    if (!scroller || !line) return;
+    if (index < 0 || !scroller) return;
+    const line = lineRefs.current[index];
+    if (!line) return;
     const scrollerBox = scroller.getBoundingClientRect();
     const lineBox = line.getBoundingClientRect();
     const top = lineBox.top - scrollerBox.top + scroller.scrollTop - scroller.clientHeight / 2 + lineBox.height / 2;
-    scroller.scrollTo({ top: Math.max(0, top), behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
-  }, [followLine, open, sideways]);
+    const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+    scroller.scrollTo({ top: Math.min(max, Math.max(0, top)), behavior });
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    centreLine(prefersReducedMotion() ? 'auto' : 'smooth');
+  }, [centreLine, followLine, lines.length, open, sideways]);
+
+  // The portal has no measurable layout until after the first paint, so the
+  // line is centred again one frame later. Without this the board could open
+  // at the top of the sheet and stay there.
+  useEffect(() => {
+    if (!open) return undefined;
+    const frame = window.requestAnimationFrame(() => centreLine('auto'));
+    return () => window.cancelAnimationFrame(frame);
+  }, [centreLine, open]);
 
   useEffect(() => {
     if (!open) setSideways(false);
@@ -190,19 +211,25 @@ export function LyricsStage({
           </button>
         </header>
 
-        <div className="relative min-h-0 flex-1">
+        <div className="relative min-h-0 flex-1 overflow-hidden">
           <div
-            className="absolute inset-0 grid place-items-center"
+            className="absolute inset-0"
             style={sideways ? { transform: 'rotate(90deg)' } : undefined}
           >
             <div
               className="relative h-full w-full"
               style={sideways ? { width: '92vh', height: '92vw' } : undefined}
             >
+              {/* A plain flex/block chain with a fixed-height scroller. The old
+                  centred grid wrapper gave the box no definite height on some
+                  Android WebViews, so the list never scrolled by hand. */}
               <div
                 ref={scrollerRef}
-                className="og-lyric-scroller h-full overflow-y-auto overscroll-contain px-6 py-[38vh] text-center"
+                data-lyrics-scroller="true"
+                className="og-lyric-scroller h-full w-full overflow-y-auto overscroll-contain px-6 text-center"
+                style={{ touchAction: 'pan-y', WebkitOverflowScrolling: 'touch' }}
               >
+                <div aria-hidden="true" className="h-[38vh]" />
                 {lines.length === 0 ? (
                   <div className="mx-auto max-w-sm">
                     <p className="text-lg font-medium text-white/80">No lyrics for this track yet.</p>
@@ -221,10 +248,10 @@ export function LyricsStage({
                   </div>
                 ) : (
                   lines.map((line, index) => {
-                    const active = synced && index === activeLine;
-                    const estimated = !synced && index === followLine;
+                    const active = timedSheet && index === activeLine;
+                    const estimated = !timedSheet && index === followLine;
                     const timed = typeof line.atMs === 'number';
-                    const seekable = Boolean(synced && timed && onSeek);
+                    const seekable = Boolean(timedSheet && timed && onSeek);
                     return (
                       <button
                         key={`${line.atMs}-${index}`}
@@ -233,7 +260,7 @@ export function LyricsStage({
                           lineRefs.current[index] = node;
                         }}
                         onClick={seekable ? () => onSeek?.(line.atMs) : undefined}
-                        disabled={!seekable}
+                        aria-disabled={seekable ? undefined : true}
                         aria-current={active ? 'true' : undefined}
                         className={clsx(
                           'og-lyric-line mx-auto block w-full max-w-[46ch] px-1 py-1.5 text-balance transition-[opacity,transform,filter] duration-500',
@@ -254,6 +281,7 @@ export function LyricsStage({
                     );
                   })
                 )}
+                <div aria-hidden="true" className="h-[38vh]" />
               </div>
             </div>
           </div>

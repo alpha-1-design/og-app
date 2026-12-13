@@ -407,3 +407,61 @@ covers. This round addressed those surfaces before the equalizer rebuild.
   are DEVICE-UNVERIFIED: no Android SDK/emulator is available in this
   environment. Pre-existing Vite `__dirname`, chunk-size, dynamic-import and
   test `act(...)` warnings remain non-fatal.
+
+### Round 6 — sheet entry no longer shows the screen behind it (tester)
+
+- Tester report: tapping the player's three-dot menu (and other sheet buttons)
+  showed the full player screen for a moment before the panel appeared.
+- Cause: `@keyframes og-sheet-in` started at `opacity: 0`, so for the first
+  ~300 ms every `Sheet` panel was transparent and the view underneath painted
+  through it. Every modal in the app uses this one primitive.
+- Fix: the panel keyframe now animates position and scale only and is opaque on
+  its first frame; the scrim fade is 120 ms (was 200 ms) and the panel entry is
+  260 ms (was 300 ms). Files: `src/styles/globals.css`,
+  `src/components/ui/Sheet.tsx`.
+- Verified in this workspace: `npx tsc -b --noEmit`, `npm run lint`,
+  `npm run test:run` (536/536 across 92 files), `npm run build`. The visual
+  difference is DEVICE-UNVERIFIED: no Android device or emulator here, and the
+  web build has no library to open the player with.
+
+### Round 6b — the same first-frame flash outside `Sheet`
+
+Checked every full-screen overlay that does not use `Sheet`: `LyricsStage`,
+`PhotoViewer`, `PhotoEditor`, `VideoSurface`, `DocumentReader`, `EpubReader`,
+`TextViewer`, `LegalPage`, `WhiteboardCanvas`, `FileInfoSheet`,
+`MediaActionsSheet`, `VideoTrimSheet`, `WallpaperSheet`, `RenameDialog`,
+`CaptureSheet`, `ShortcutCheatSheet`, `WelcomeBack`, `IncomingMedia` fallback.
+They mount with a solid background and have no opacity lead-in, so they were
+already correct.
+
+Two shared animations still started transparent and were fixed the same way:
+
+- `og-view-forward` / `og-view-back` (`src/styles/globals.css`): the module
+  view fades in from opacity 0 on tab switches when the browser has no View
+  Transitions API, so the shell background flashed first. Now movement only.
+- `og-pop-in` (`src/modules/notes/notes.css`): note menus and the shortcuts
+  dialog used it, so the notes screen showed through the panel while it opened.
+  Now movement only.
+
+### Round 6c — full-screen lyrics move and scroll; boot is never blank (tester)
+
+- Tester report 1: the full-screen lyrics board is static, sits at the bottom and
+  cannot be scrolled by hand.
+  - The lyric list sat in a centred CSS grid wrapper with percentage heights. On
+    the device the scroller had no definite height, so there was nothing to
+    scroll, and a sheet flagged "synced" with no real timestamps left the follow
+    line pinned. The board now uses a plain full-height scroller with fixed
+    `38vh` spacers, `touch-action: pan-y`, line buttons are no longer `disabled`
+    (a disabled control can swallow touches), a sync flag with no timestamps
+    falls back to estimated timing, and the current line is centred again one
+    frame after the portal first paints.
+- Tester report 2: returning to the app after a while showed a blank screen for
+  a few seconds before the right screen appeared.
+  - `index.html` now paints an OG mark in the saved theme before the bundle
+    loads; `src/main.tsx` removes it on the first React paint (and after 8 s at
+    the latest, so a crash cannot leave it up). `MainActivity.onResume()` asks
+    the WebView for a frame so a backgrounded WebView does not come back blank.
+- Verified: `npx tsc -b --noEmit`, `npm run lint`, `npm run test:run`
+  (536/536 across 92 files), `npm run build`. DEVICE-UNVERIFIED: no Android
+  device here, scroll feel and the native resume path need a phone; the Java
+  change needs the Android CI job to compile.

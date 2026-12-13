@@ -320,9 +320,11 @@ ol.og-md-list > li {
   from { opacity: 0; }
   to { opacity: 1; }
 }
+/* Menus and the shortcuts dialog stay opaque from the first frame; fading
+   them in showed the note screen through the panel while it opened. */
 @keyframes og-pop-in {
-  from { opacity: 0; transform: translateY(-4px) scale(0.96); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
+  from { transform: translateY(-4px) scale(0.96); }
+  to { transform: translateY(0) scale(1); }
 }
 @keyframes og-toast-in {
   from { opacity: 0; transform: translateY(12px); }

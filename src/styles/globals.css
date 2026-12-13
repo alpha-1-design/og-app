@@ -123,9 +123,11 @@
 }
 
 /* Sheet + overlay motion, used by the shared Sheet primitive. */
+/* The panel never starts transparent: an opacity lead-in let the screen
+   underneath (the whole player, a gallery) paint through the sheet for the
+   first frames, which read as a glitch on Android WebView. Movement only. */
 @keyframes og-sheet-in {
   from {
-    opacity: 0;
     transform: translateY(18px) scale(0.995);
   }
   to {
@@ -154,24 +156,23 @@
   }
 }
 
+/* Module entry (the fallback when the browser has no View Transitions).
+   The incoming view is opaque on its first frame and only moves: fading it in
+   let the shell background flash through for a frame on every tab switch. */
 @keyframes og-view-forward {
   from {
-    opacity: 0;
     transform: translate3d(14px, 6px, 0) scale(0.994);
   }
   to {
-    opacity: 1;
     transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
 @keyframes og-view-back {
   from {
-    opacity: 0;
     transform: translate3d(-14px, 6px, 0) scale(0.994);
   }
   to {
-    opacity: 1;
     transform: translate3d(0, 0, 0) scale(1);
   }
 }
