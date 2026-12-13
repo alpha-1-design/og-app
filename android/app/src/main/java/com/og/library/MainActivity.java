@@ -45,7 +45,7 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
-    protected void onResume() {
+    public void onResume() {
         super.onResume();
         // Android can freeze the WebView while OG is in the background and hand
         // the activity a blank surface on return. Ask for a frame at once so the
