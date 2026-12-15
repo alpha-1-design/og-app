@@ -25,6 +25,7 @@ import {
   Check,
   CheckCheck,
   FileUp,
+  Wifi,
   Pencil,
   Trash2,
   RotateCcw,
@@ -40,6 +41,7 @@ import { groupDuplicates } from '../../services/discovery/duplicates';
 import { onScanProgress } from '../../services/deviceLibrary';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { useShareStore } from '../../store/useShareStore';
+import { useNearbyStore } from '../../store/useNearbyStore';
 import { PhotoViewer } from './PhotoViewer';
 import { MediaArtwork } from '../media/MediaArtwork';
 import {
@@ -1289,6 +1291,18 @@ export function FilesModule({
                           <option value="size">Largest first</option>
                         </select>
                       </label>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          useNearbyStore.getState().openReceive();
+                        }}
+                        className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 text-sm font-medium hover:bg-[var(--hover)]"
+                      >
+                        <Wifi aria-hidden size={16} />
+                        Receive files nearby
+                      </button>
                       {onScanDevice && (
                         <button
                           type="button"
@@ -1412,6 +1426,15 @@ export function FilesModule({
               className="grid size-11 shrink-0 place-items-center rounded-lg text-[var(--muted)] disabled:opacity-40"
             >
               <FileUp aria-hidden size={18} />
+            </button>
+            <button
+              type="button"
+              aria-label="Send selected to a nearby OG"
+              disabled={selectedFiles.length === 0}
+              onClick={() => useNearbyStore.getState().openSend(selectedFiles)}
+              className="grid size-11 shrink-0 place-items-center rounded-lg text-[var(--muted)] disabled:opacity-40"
+            >
+              <Wifi aria-hidden size={18} />
             </button>
             <button
               type="button"

@@ -14,6 +14,7 @@ import { StickyNotesPanel } from './notes/StickyNotesPanel';
 import { ProfileAvatar } from './profile/ProfileAvatar';
 import { ProfileDialog } from './profile/ProfileDialog';
 import { ShareSheet } from './share/ShareSheet';
+import { NearbyPanel } from '../modules/nearby/NearbyPanel';
 import { WelcomeBack } from './WelcomeBack';
 import { hasFullscreenOverlay, hasModalSheet } from '../services/fullscreenOverlay';
 import { BrandMark } from './BrandMark';
@@ -337,6 +338,7 @@ export function Shell() {
         />
       )}
       <ShareSheet />
+      <NearbyPanel />
       <WelcomeBack />
     </div>
   );

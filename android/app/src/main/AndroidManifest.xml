@@ -112,6 +112,14 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
+        <!-- Nearby transfer keeps running while the screen is off. "connectedDevice"
+             is the type Google names for sending data to a locally connected device;
+             unlike dataSync it has no daily time cap. -->
+        <service
+            android:name=".NearbyTransferService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+
         <!-- The wallpaper picker binds this service; the photos it shows are
              private copies inside the app's own files directory. -->
         <service
@@ -156,6 +164,10 @@
         android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Nearby transfer: find another OG on this network and keep mDNS alive. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- AlarmService holds a wake lock while ringing. -->

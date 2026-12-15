@@ -20,6 +20,7 @@ public class MainActivity extends BridgeActivity {
         NativeCrashHandler.install(this);
         registerPlugin(DeviceScannerPlugin.class);
         registerPlugin(IntentRouterPlugin.class);
+        registerPlugin(NearbyTransferPlugin.class);
         registerPlugin(NativeMediaPlayerPlugin.class);
         registerPlugin(AudioOutputPlugin.class);
         registerPlugin(ReminderStorePlugin.class);

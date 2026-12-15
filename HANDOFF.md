@@ -465,3 +465,36 @@ Two shared animations still started transparent and were fixed the same way:
   (536/536 across 92 files), `npm run build`. DEVICE-UNVERIFIED: no Android
   device here, scroll feel and the native resume path need a phone; the Java
   change needs the Android CI job to compile.
+
+### Round 7 — Nearby transfer (new feature)
+
+Phone-to-phone send over the local network; design and sources in
+`docs/NEARBY-TRANSFER.md`.
+
+- Discovery: mDNS/NSD (`_ogshare._tcp`) with a `MulticastLock` while the screen
+  is open. No runtime permission on Android 13+. Wi-Fi Direct, hotspot and
+  Google Nearby were deliberately left out of this round: the first needs
+  `NEARBY_WIFI_DEVICES` and has OEM bugs, the second is unreliable when the host
+  advertises its own hotspot, and the third needs Google Play services.
+- Transport: one raw TCP socket, frames of `[4-byte big-endian length][JSON]`,
+  then raw bytes, SHA-256 per file, 6-digit pairing code plus a per-session
+  token. The receiver must tap Accept; nothing is written before that.
+- Received files land in `Download/OG/Nearby` (app storage as a fallback) with
+  ` (2)` style names, so nothing is overwritten.
+- Screen: `src/modules/nearby/NearbyPanel.tsx` (Send / Receive tabs, code entry,
+  peer list, incoming offer with Accept/Decline, byte-driven progress ring,
+  cancel). Entries: Files selection bar → Wi-Fi button, and Files menu →
+  “Receive files nearby”. Web build says it needs the Android app.
+- Native: `NearbyTransferPlugin.java` (NSD, server, client, framing) and
+  `NearbyTransferService.java` (foreground service, type `connectedDevice`),
+  registered in `MainActivity`. Manifest gains `ACCESS_NETWORK_STATE`,
+  `CHANGE_WIFI_MULTICAST_STATE` and `FOREGROUND_SERVICE_CONNECTED_DEVICE`.
+- Tests: `src/services/nearby/__tests__/protocol.test.ts` (frames, code,
+  progress, naming) and `src/modules/nearby/__tests__/NearbyPanel.test.tsx`
+  (code display, file list, disabled send, web notice).
+- Verified: `npx tsc -b --noEmit`, `npm run lint`, `npm run test:run`
+  (561/561 across 94 files), `npm run build`. DEVICE-UNVERIFIED: no Android
+  device here, so no real phone-to-phone transfer was run. Discovery between two
+  phones, AP isolation on guest Wi-Fi, hotspot mode and real throughput are
+  untested; the Java change needs the Android CI job to compile. QR-code and
+  hotspot fallbacks from the design doc are not built yet.
