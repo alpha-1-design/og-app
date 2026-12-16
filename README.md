@@ -14,7 +14,7 @@ see the [poster](docs/media/og-explainer-poster.png), or rebuild it with
 
 Current version: `0.2.0`. Settings → About shows the build channel and version.
 
-Public beta: [download the signed APK](https://github.com/alpha-1-design/og-beta/releases/latest). The OG source code remains private during the beta.
+Public beta: [download the signed APK](https://github.com/alpha-1-design/og-app/releases/latest) from this repository's Releases. Source and signed builds are now both public; verify the APK with the `.sha256` file and the signing fingerprint in [`SIGNING-FINGERPRINT.txt`](SIGNING-FINGERPRINT.txt).
 
 ## Screenshots
 

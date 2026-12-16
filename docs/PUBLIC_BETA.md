@@ -1,26 +1,19 @@
-# OG private beta
+# OG public beta
 
-OG is in a private, invite-only beta. This is not a public release: it is not on
-Google Play or F-Droid, and the APK must not be reposted.
+OG is in a public beta. It is not on Google Play or F-Droid; the signed APK is
+distributed here on GitHub.
 
 ## Where the beta lives
 
-The signed APK is attached to a **published prerelease** in the private
+The signed APK is attached to a **published prerelease** in the public
 [`alpha-1-design/og-app`](https://github.com/alpha-1-design/og-app) repository.
-Only people invited to the repository can open the release or download the asset.
+Source code and downloadable builds live in the same public repository.
 
-For broad distribution, use the **public beta mirror** at
-[`alpha-1-design/og-beta`](https://github.com/alpha-1-design/og-beta/releases/latest).
-It contains only the signed APK, checksum, signing fingerprint and public
-instructions. Never put source code, private issues or internal docs there.
+1. Open [Releases](https://github.com/alpha-1-design/og-app/releases).
+2. Open `v0.2.0-beta.1`.
+3. Download `og-v0.2.0-beta.1.apk` and, optionally, the `.sha256` file beside it.
 
-1. Accept the GitHub invite for `alpha-1-design/og-app`.
-2. Open [Releases](https://github.com/alpha-1-design/og-app/releases).
-3. Open `v0.2.0-beta.1`.
-4. Download `og-v0.2.0-beta.1.apk` and, optionally, the `.sha256` file beside it.
-
-If you cannot see the release, you have not been invited yet — ask Alpha1 Studio
-for access rather than requesting a public link.
+The release is public — no invitation is needed.
 
 ## Install on Android
 
@@ -98,10 +91,8 @@ If the fingerprint or checksum does not match, do not install the APK.
 
 ## For maintainers
 
-- The repository stays private until public release is approved.
-- Keep `og-app` private and invite only the collaborators who should see internal releases.
-- The public mirror `alpha-1-design/og-beta` is the only approved public surface. Keep it downloads/docs only; source code stays in `og-app`.
-- Remove a tester's repo access to revoke their download access.
+- The repository and its releases are public; there is no separate mirror.
+- The release keystore lives in GitHub repository secrets, never in Git.
 - The release keystore lives in GitHub repository secrets, never in Git.
 - If a keystore or secret leaks, rotate the signing key before any public
   release and tell testers to uninstall the old build.

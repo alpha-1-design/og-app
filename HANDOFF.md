@@ -465,3 +465,7 @@ Two shared animations still started transparent and were fixed the same way:
   (536/536 across 92 files), `npm run build`. DEVICE-UNVERIFIED: no Android
   device here, scroll feel and the native resume path need a phone; the Java
   change needs the Android CI job to compile.
+
+## 2026-12-16 — public repo consolidation
+
+`alpha-1-design/og-beta` (download-only mirror) has been retired. `alpha-1-design/og-app` is now a public repository holding both the source and the signed APK prerelease `v0.2.0-beta.1`. The APK in this release is the refreshed signed build from 2026-12-15 (SHA-256 `867ecfe036c0975be6ac54928ff62593622f319a14e1a70f2f5f569a6348a923`), same signing key, versionCode 3. `docs/PRIVATE_BETA.md` was replaced by `docs/PUBLIC_BETA.md`; README and release notes now point here. No secret material is committed; the release keystore stays in GitHub Actions secrets.
