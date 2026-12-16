@@ -469,3 +469,7 @@ Two shared animations still started transparent and were fixed the same way:
 ## 2026-12-16 — public repo consolidation
 
 `alpha-1-design/og-beta` (download-only mirror) has been retired. `alpha-1-design/og-app` is now a public repository holding both the source and the signed APK prerelease `v0.2.0-beta.1`. The APK in this release is the refreshed signed build from 2026-12-15 (SHA-256 `867ecfe036c0975be6ac54928ff62593622f319a14e1a70f2f5f569a6348a923`), same signing key, versionCode 3. `docs/PRIVATE_BETA.md` was replaced by `docs/PUBLIC_BETA.md`; README and release notes now point here. No secret material is committed; the release keystore stays in GitHub Actions secrets.
+
+## 2026-12-16 — beta.2 from latest CI
+
+Created public prerelease `v0.2.0-beta.2` from CI run #49810076071 (commit `8024382`) with a freshly signed APK (SHA-256 `1598d3cc6316dd2e2fb3a67bbbc4b7ae38dd0cacaaebaa8c6a48c0d911307d6b`). Same signing key as beta.1; versionCode unchanged at 3. `docs/PUBLIC_BETA.md` and README updated to beta.2. Repo description added. og-beta confirmed deleted (404).
