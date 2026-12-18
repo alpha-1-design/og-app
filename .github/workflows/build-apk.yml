@@ -93,7 +93,7 @@ jobs:
           path: android/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
 
-      - name: Name private beta APK
+      - name: Name public beta APK
         if: startsWith(github.ref, 'refs/tags/') && env.OG_RELEASE_KEYSTORE_BASE64 != ''
         shell: bash
         run: |
@@ -107,19 +107,18 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         run: test -s "android/app/build/outputs/apk/release/og-${GITHUB_REF_NAME}.apk"
 
-      - name: Create private beta release
+      - name: Create public beta release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v3
         with:
           draft: false
           prerelease: true
-          name: OG ${{ github.ref_name }} — private beta
+          name: OG ${{ github.ref_name }} — public beta
           body: |
-            Invite-only signed beta for OG.
+            Signed beta for OG. The repository and this release are public.
 
-            Download the APK below and follow [`docs/PRIVATE_BETA.md`](https://github.com/alpha-1-design/og-app/blob/${{ github.ref_name }}/docs/PRIVATE_BETA.md).
-
-            This release is in a private repository. Do not share the asset publicly.
+            Download the APK below and follow [`docs/PUBLIC_BETA.md`](https://github.com/alpha-1-design/og-app/blob/${{ github.ref_name }}/docs/PUBLIC_BETA.md).
+            Verify it with the `.sha256` file beside it and the fingerprint in `SIGNING-FINGERPRINT.txt`.
           files: |
             android/app/build/outputs/apk/release/og-${{ github.ref_name }}.apk
             android/app/build/outputs/apk/release/og-${{ github.ref_name }}.apk.sha256

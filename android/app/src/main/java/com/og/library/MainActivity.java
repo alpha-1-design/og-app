@@ -3,11 +3,34 @@ package com.og.library;
 import android.content.Intent;
 import android.graphics.drawable.ColorDrawable;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.webkit.WebView;
+import android.widget.ImageView;
 
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+    /** Branded frame shown while a backgrounded WebView prepares its first frame on return. */
+    private ImageView resumeCover;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+
+    private void buildResumeCover(boolean light) {
+        ImageView cover = new ImageView(this);
+        cover.setImageResource(light ? R.drawable.splash : R.drawable.splash_night);
+        cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        cover.setBackgroundColor(WindowChromePlugin.storedBackground(this));
+        cover.setVisibility(View.GONE);
+        ViewGroup decor = (ViewGroup) getWindow().getDecorView();
+        decor.addView(cover, new ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT));
+        resumeCover = cover;
+    }
+
     @Override
     protected void onCreate(android.os.Bundle savedInstanceState) {
         // Chosen before the window exists: a dark theme must never show the cream splash
@@ -38,6 +61,7 @@ public class MainActivity extends BridgeActivity {
         if (getBridge() != null && getBridge().getWebView() != null) {
             getBridge().getWebView().setBackgroundColor(background);
         }
+        buildResumeCover(WindowChromePlugin.isStoredThemeLight(this));
         if (PrivacyPlugin.shouldBlockScreenshots(this)) {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         }
@@ -45,13 +69,35 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
+    public void onPause() {
+        // Put the branded frame up before Android freezes the WebView. On return
+        // the first visible frame is the mark, never a blank/black WebView surface.
+        if (resumeCover != null) resumeCover.setVisibility(View.VISIBLE);
+        super.onPause();
+    }
+
+    @Override
     public void onResume() {
         super.onResume();
-        // Android can freeze the WebView while OG is in the background and hand
-        // the activity a blank surface on return. Ask for a frame at once so the
-        // last screen reappears instead of a few seconds of nothing.
-        if (getBridge() != null && getBridge().getWebView() != null) {
-            getBridge().getWebView().postInvalidateOnAnimation();
+        final int background = WindowChromePlugin.storedBackground(this);
+        getWindow().setBackgroundDrawable(new ColorDrawable(background));
+        final WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+        if (webView != null) {
+            webView.setBackgroundColor(background);
+            webView.resumeTimers();
+            webView.requestLayout();
+            webView.invalidate();
+            webView.postInvalidateOnAnimation();
+        }
+        if (resumeCover != null) {
+            resumeCover.bringToFront();
+            resumeCover.setVisibility(View.VISIBLE);
+            final Runnable reveal = () -> resumeCover.setVisibility(View.GONE);
+            // Two frames is enough for a healthy WebView; the timeout keeps a slow
+            // one from leaving the cover up forever.
+            if (webView != null) webView.post(() -> webView.post(reveal));
+            else mainHandler.post(reveal);
+            mainHandler.postDelayed(reveal, 1500);
         }
     }
 

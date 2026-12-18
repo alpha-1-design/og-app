@@ -10,8 +10,8 @@ The signed APK is attached to a **published prerelease** in the public
 Source code and downloadable builds live in the same public repository.
 
 1. Open [Releases](https://github.com/alpha-1-design/og-app/releases).
-2. Open `v0.2.0-beta.2`.
-3. Download `og-v0.2.0-beta.2.apk` and, optionally, the `.sha256` file beside it.
+2. Open `v0.2.0-beta.3`.
+3. Download `og-v0.2.0-beta.3.apk` and, optionally, the `.sha256` file beside it.
 
 The release is public — no invitation is needed.
 
@@ -59,7 +59,7 @@ If OG will not open, email `alphariansamuel@gmail.com` with:
 - the `.txt` report from Settings → About if you can still reach it.
 
 Please report one issue per email or GitHub issue, and say that it is the
-`v0.2.0-beta.2` signed beta.
+`v0.2.0-beta.3` signed beta.
 
 ## Privacy and limits
 
@@ -78,7 +78,7 @@ The release asset has a `.sha256` file. On Android or a computer, compare the
 APK checksum with it:
 
 ```bash
-sha256sum -c og-v0.2.0-beta.2.apk.sha256
+sha256sum -c og-v0.2.0-beta.3.apk.sha256
 ```
 
 The signing certificate fingerprint for this beta is:

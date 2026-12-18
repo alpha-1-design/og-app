@@ -75,6 +75,7 @@ export function LyricsStage({
   const followLine = timedSheet ? activeLine : estimatedLine;
   const followRef = useRef(followLine);
   followRef.current = followLine;
+  const openedRef = useRef(false);
 
   // Centre the current line. Measured against the scroller's own box: the
   // buttons' offsetParent is the rotated wrapper, so offsetTop pointed at the
@@ -93,8 +94,15 @@ export function LyricsStage({
   }, []);
 
   useLayoutEffect(() => {
-    if (!open) return;
-    centreLine(prefersReducedMotion() ? 'auto' : 'smooth');
+    if (!open) {
+      openedRef.current = false;
+      return;
+    }
+    // The first centring must be instant. A smooth scroll starting from the
+    // top made the board visibly jump as it opened, then fight the follow line.
+    const first = !openedRef.current;
+    openedRef.current = true;
+    centreLine(first || prefersReducedMotion() ? 'auto' : 'smooth');
   }, [centreLine, followLine, lines.length, open, sideways]);
 
   // The portal has no measurable layout until after the first paint, so the

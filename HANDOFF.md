@@ -473,3 +473,22 @@ Two shared animations still started transparent and were fixed the same way:
 ## 2026-12-16 — beta.2 from latest CI
 
 Created public prerelease `v0.2.0-beta.2` from CI run #49810076071 (commit `8024382`) with a freshly signed APK (SHA-256 `1598d3cc6316dd2e2fb3a67bbbc4b7ae38dd0cacaaebaa8c6a48c0d911307d6b`). Same signing key as beta.1; versionCode unchanged at 3. `docs/PUBLIC_BETA.md` and README updated to beta.2. Repo description added. og-beta confirmed deleted (404).
+
+## 2026-12-18 — launch, resume and sheet transitions (tester)
+
+Tester report: a black screen on cold launch, the same blank screen when returning after a few minutes of music playback, and a visible flash of the player before the three-dot menu and lyrics sheet settled. The earlier opacity-only fixes did not remove it on the device.
+
+- **Splash artwork:** the flat green text badge in every `splash*.png` was stale. All light and dark splash resources now use the approved crystal `og-mark.png`, centred on cream (`#f3f1ea`) or ink (`#121311`). `drawable/splash_night.xml` (flat dark rectangle) was replaced by real dark drawables in every density/orientation bucket.
+- **Splash motion:** `index.html` inlines the mark as a data URI so it paints on the first frame, then springs it in with two expanding rings and a rule that draws underneath. The mark itself is opaque on frame one; only transform moves. `src/main.tsx` holds the cover for at least 720 ms and removes it only after React has painted two frames, with an 8 s fail-safe. Reduced motion shows a static mark.
+- **Resume:** `MainActivity.onPause()` now puts a branded `resumeCover` over the WebView before Android freezes it. `onResume()` restores the window/WebView background, resumes timers, forces layout/invalidation, then uncovers after two WebView frames with a 1.5 s fallback. No black gap while the compositor warms up.
+- **Sheets:** the shared scrim is opaque from its first frame (no fade), and on touch pointers the panel entry animation is skipped so the screen underneath cannot read as a flash. `LyricsStage` now centres the current line instantly on open and only uses smooth scrolling for later line changes.
+- Verified here: `npm run build` (tsc + Vite), `npm run lint`, `npm run test:run` (536/536 across 92 files), plus a 360×800 browser capture of the splash entrance with no console errors. DEVICE-UNVERIFIED: the native cover/resume path needs a phone and the Java change needs the Android CI job to compile.
+
+## 2026-12-18 — new files appear without a manual scan (tester)
+
+Tester report: after the first scan, a file that landed on the phone stayed invisible until "scan" was pressed again; a normal file manager showed it immediately.
+
+- `DeviceScannerPlugin` now registers a `ContentObserver` on `MediaStore.Files.getContentUri("external")` with descendants, coalesces bursts for 900 ms, and emits a `libraryChanged` event. It is unregistered with the plugin; a device that refuses the observer keeps the existing unlock/resume scans.
+- `deviceScanner.ts` exposes `onLibraryChanged`. `App.tsx` listens and calls `autoDiscoverLibrary(true)` (bypassing the two-minute cooldown), then refreshes the store. A 1.2 s guard stops a long copy job from becoming a rescan per file, and the existing `scanInFlight` join still applies.
+- Verified: `npm run build`, `npm run lint`, `npm run test:run` (536/536 across 92 files). DEVICE-UNVERIFIED: MediaStore event delivery and native observer lifecycle need a phone and Android CI compile.
+- Release prep: the tag-triggered workflow still wrote an invite-only release body pointing at the retired `docs/PRIVATE_BETA.md`. It now publishes a public prerelease pointing at `docs/PUBLIC_BETA.md`; README and public beta doc moved to `v0.2.0-beta.3`.

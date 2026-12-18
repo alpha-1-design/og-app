@@ -12,6 +12,8 @@ void startWindowChrome().catch(() => undefined);
 startHardwareBackHandling();
 
 const container = document.getElementById('root')!;
+const bootStartedAt = performance.now();
+let bootSplashDismissed = false;
 
 createRoot(container).render(
   <StrictMode>
@@ -21,21 +23,27 @@ createRoot(container).render(
 
 /**
  * The boot mark in index.html covers the empty page while the bundle starts.
- * Drop it as soon as React has painted something, and never leave it up if the
- * app cannot render: the error boundary sits under it.
+ * Keep it up long enough for its entrance to finish, then fade it only after
+ * React has painted a frame. A hard 8 s stop keeps a failed render from leaving
+ * the cover up forever.
  */
 function dismissBootSplash() {
   const splash = document.getElementById('boot-splash');
-  if (!splash) return;
-  splash.style.opacity = '0';
-  window.setTimeout(() => splash.remove(), 260);
+  if (!splash || bootSplashDismissed) return;
+  bootSplashDismissed = true;
+  const remaining = Math.max(0, 720 - (performance.now() - bootStartedAt));
+  window.setTimeout(() => {
+    splash.style.opacity = '0';
+    window.setTimeout(() => splash.remove(), 260);
+  }, remaining);
 }
 
 if (document.getElementById('boot-splash')) {
   const observer = new MutationObserver(() => {
     if (container.childElementCount === 0) return;
     observer.disconnect();
-    dismissBootSplash();
+    // A React commit is not a paint: two frames later the real UI is on screen.
+    window.requestAnimationFrame(() => window.requestAnimationFrame(dismissBootSplash));
   });
   observer.observe(container, { childList: true });
   window.setTimeout(dismissBootSplash, 8000);

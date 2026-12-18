@@ -136,6 +136,12 @@
   }
 }
 
+/* On a phone the panel is already opaque on its first frame. Skipping the
+   entry movement keeps the player underneath from reading as a flash. */
+@media (hover: none), (pointer: coarse) {
+  .og-sheet-panel { animation: none !important; }
+}
+
 @keyframes og-fade-in {
   from {
     opacity: 0;

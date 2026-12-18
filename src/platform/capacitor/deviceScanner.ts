@@ -70,8 +70,8 @@ interface NativeDeviceScannerPlugin {
   getArtwork(options: { uri: string }): Promise<{ dataUrl: string | null }>;
   getThumbnail(options: { uri: string; mime: string; maxPx?: number }): Promise<{ dataUrl: string | null }>;
   addListener(
-    eventName: 'scanProgress' | 'storageVolumesChanged',
-    listener: (event: { phase?: string; count?: number; event?: string; path?: string; action?: string }) => void,
+    eventName: 'scanProgress' | 'storageVolumesChanged' | 'libraryChanged',
+    listener: (event: { phase?: string; count?: number; event?: string; path?: string; action?: string; source?: string }) => void,
   ): Promise<PluginListenerHandle>;
 }
 
@@ -127,6 +127,8 @@ interface DeviceScannerPlugin {
   onScanProgress(listener: (progress: { phase: string; count: number }) => void): () => void;
   /** Android SD-card mount/unmount notices; returns an unsubscribe. */
   onStorageVolumesChanged(listener: (event: { event: 'mounted' | 'unmounted'; path: string }) => void): () => void;
+  /** MediaStore changed (a file landed or was removed); returns an unsubscribe. */
+  onLibraryChanged(listener: () => void): () => void;
 }
 
 // Formats other gallery and file apps commonly refuse. OG claims them so a
@@ -467,6 +469,25 @@ export const deviceScanner: DeviceScannerPlugin = {
       })
       .catch(() => {
         // Older native builds simply have no hot-plug events.
+      });
+    return () => {
+      active = false;
+      void handle?.remove();
+    };
+  },
+  onLibraryChanged(listener: () => void): () => void {
+    let handle: PluginListenerHandle | null = null;
+    let active = true;
+    void nativeDeviceScanner
+      .addListener('libraryChanged', () => {
+        if (active) listener();
+      })
+      .then((registered) => {
+        handle = registered;
+        if (!active) void registered.remove();
+      })
+      .catch(() => {
+        // Older native builds simply have no MediaStore observer.
       });
     return () => {
       active = false;

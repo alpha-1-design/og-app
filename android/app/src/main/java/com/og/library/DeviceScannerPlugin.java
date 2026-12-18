@@ -13,6 +13,7 @@ import android.content.ClipData;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.database.ContentObserver;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -26,6 +27,8 @@ import android.webkit.MimeTypeMap;
 import android.graphics.pdf.PdfRenderer;
 import android.os.Build;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.os.StatFs;
 import android.os.storage.StorageManager;
@@ -148,6 +151,19 @@ public class DeviceScannerPlugin extends Plugin {
     private List<String> pendingDeleteIds = Collections.emptyList();
     private ActivityResultLauncher<IntentSenderRequest> deleteRequestLauncher;
     private boolean storageReceiverRegistered;
+    /** Watches MediaStore so a newly landed photo/video/download is not waiting for a manual scan. */
+    private ContentObserver mediaObserver;
+    private boolean mediaObserverRegistered;
+    private final Handler libraryHandler = new Handler(Looper.getMainLooper());
+    private final Runnable libraryChanged = () -> {
+        JSObject event = new JSObject();
+        event.put("source", "mediaStore");
+        try {
+            notifyListeners("libraryChanged", event);
+        } catch (Exception ignored) {
+            // A missed live notice only falls back to the existing scan on resume.
+        }
+    };
     /** Tells the web layer when a removable volume appears or disappears. */
     private final BroadcastReceiver storageReceiver = new BroadcastReceiver() {
         @Override
@@ -172,12 +188,56 @@ public class DeviceScannerPlugin extends Plugin {
             result -> completeMediaDelete(result.getResultCode())
         );
         registerStorageReceiver();
+        registerMediaObserver();
     }
 
     @Override
     public void handleOnDestroy() {
         unregisterStorageReceiver();
+        unregisterMediaObserver();
+        libraryHandler.removeCallbacks(libraryChanged);
         super.handleOnDestroy();
+    }
+
+    private void registerMediaObserver() {
+        if (mediaObserverRegistered) return;
+        mediaObserver = new ContentObserver(new Handler(Looper.getMainLooper())) {
+            @Override
+            public void onChange(boolean selfChange) {
+                scheduleLibraryChange();
+            }
+
+            @Override
+            public void onChange(boolean selfChange, Uri uri) {
+                scheduleLibraryChange();
+            }
+        };
+        try {
+            // MediaStore's Files URI includes images, video, audio and indexed
+            // documents. Descendants make a new download trigger this too.
+            getContext().getContentResolver().registerContentObserver(
+                MediaStore.Files.getContentUri("external"), true, mediaObserver);
+            mediaObserverRegistered = true;
+        } catch (RuntimeException ignored) {
+            // Older/odd devices can refuse the observer; resume/unlock scans still work.
+        }
+    }
+
+    private void unregisterMediaObserver() {
+        if (!mediaObserverRegistered || mediaObserver == null) return;
+        try {
+            getContext().getContentResolver().unregisterContentObserver(mediaObserver);
+        } catch (RuntimeException ignored) {
+            // Already gone with the process.
+        } finally {
+            mediaObserverRegistered = false;
+        }
+    }
+
+    /** Collapses a burst of inserts into one refresh, so a batch copy is not a scan per file. */
+    private void scheduleLibraryChange() {
+        libraryHandler.removeCallbacks(libraryChanged);
+        libraryHandler.postDelayed(libraryChanged, 900L);
     }
 
     private void registerStorageReceiver() {

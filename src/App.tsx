@@ -76,6 +76,22 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (getPlatform().kind !== 'capacitor') return;
+    // A file that lands while OG is open should appear without a manual scan.
+    // Native collapses the MediaStore burst; this guard stops a long copy job
+    // from turning into a full rescan per file.
+    let lastLiveScanAt = 0;
+    return deviceScanner.onLibraryChanged(() => {
+      const now = Date.now();
+      if (now - lastLiveScanAt < 1200) return;
+      lastLiveScanAt = now;
+      void autoDiscoverLibrary(true)
+        .then(() => useLibraryStore.getState().refresh())
+        .catch(() => undefined);
+    });
+  }, []);
+
+  useEffect(() => {
     if (!privacyReady) return;
     void getPlatform().privacy.setSecure(blockScreenshots).catch(() => undefined);
   }, [blockScreenshots, privacyReady]);
