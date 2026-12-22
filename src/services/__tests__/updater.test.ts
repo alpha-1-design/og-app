@@ -74,6 +74,10 @@ describe('updater', () => {
     expect(isUpdateAvailable('0.2.0-beta.3', '0.2.0', 2)).toBe(true);
     // Web builds have no versionCode, so the same beta is not offered as new.
     expect(isUpdateAvailable('0.2.0-beta.3', '0.2.0', 0)).toBe(false);
+    // A tester on beta.3 (versionCode 3) is offered the beta.4 fix, and a
+    // tester already on beta.4 (versionCode 4) sees that they are up to date.
+    expect(isUpdateAvailable('0.2.0-beta.4', '0.2.0', 3)).toBe(true);
+    expect(isUpdateAvailable('0.2.0-beta.4', '0.2.0', 4)).toBe(false);
     // A newer base version is always offered.
     expect(isUpdateAvailable('0.2.0-beta.3', '0.1.0', 1)).toBe(true);
   });
