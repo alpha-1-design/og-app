@@ -10,7 +10,11 @@ import { useAppearanceStore } from '../../store/useAppearanceStore';
 
 interface MediaArtworkProps {
   item: OgItem;
-  shape?: 'square' | 'poster' | 'tile' | 'banner';
+  shape?: 'square' | 'poster' | 'tile' | 'banner' | 'circle';
+  /** Letters shown when a circular portrait has no real artwork (e.g. an artist name). */
+  monogram?: string;
+  /** Seed for the circular fallback colour; defaults to the item title. */
+  seed?: string;
 }
 
 // Bounded on purpose: a library of thousands of screenshots would otherwise
@@ -114,17 +118,27 @@ function titleHue(title: string): number {
   return hash;
 }
 
-export function MediaArtwork({ item, shape = 'square' }: MediaArtworkProps) {
+function monogramOf(value: string): string {
+  const words = value.replace(/[^\p{L}\p{N}\s-]/gu, ' ').trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return 'OG';
+  if (words.length === 1) return words[0].slice(0, 2).toLocaleUpperCase();
+  return `${words[0][0]}${words[words.length - 1][0]}`.toLocaleUpperCase();
+}
+
+export function MediaArtwork({ item, shape = 'square', monogram, seed }: MediaArtworkProps) {
   const declared = mediaArtwork(item);
   const coverStyle = useAppearanceStore((state) => state.coverStyle);
   const isTile = shape === 'tile';
   const isBanner = shape === 'banner';
+  const isCircle = shape === 'circle';
   const [deviceArtwork, setDeviceArtwork] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const Icon = item.kind === 'video' ? Clapperboard : item.kind === 'image' ? ImageIcon : item.kind === 'document' ? FileText : Music2;
   const generated = generateCoverDataUrl(item, coverStyle);
-  const artwork = declared ?? deviceArtwork ?? generated;
-  const hue = titleHue(item.title || item.id);
+  // Circular portraits are a person, not a file: generated covers carry the song
+  // title, so a portrait without real artwork uses a named monogram instead.
+  const artwork = declared ?? deviceArtwork ?? (isCircle ? null : generated);
+  const hue = titleHue(seed ?? (item.title || item.id));
 
   useEffect(() => {
     setFailed(false);
@@ -143,9 +157,10 @@ export function MediaArtwork({ item, shape = 'square' }: MediaArtworkProps) {
 
   return (
     <div
-      className={`relative overflow-hidden rounded-lg bg-[var(--surface-2)] ${
+      className={`relative overflow-hidden ${isCircle ? 'rounded-full' : 'rounded-lg'} bg-[var(--surface-2)] ${
         isBanner ? 'aspect-[4/3]' : isTile ? 'h-32 w-full' : shape === 'poster' ? 'aspect-[2/3]' : 'aspect-square'
       }`}
+      style={isCircle ? { containerType: 'inline-size' } : undefined}
     >
       {artwork && !failed ? (
         <img
@@ -163,10 +178,18 @@ export function MediaArtwork({ item, shape = 'square' }: MediaArtworkProps) {
           aria-hidden="true"
           className="flex h-full w-full items-center justify-center"
           style={{
-            background: `linear-gradient(150deg, hsl(${hue} 30% 34%), hsl(${(hue + 24) % 360} 34% 18%))`,
+            background: isCircle
+              ? `linear-gradient(145deg, hsl(${hue} 58% 44%), hsl(${(hue + 36) % 360} 54% 20%))`
+              : `linear-gradient(150deg, hsl(${hue} 30% 34%), hsl(${(hue + 24) % 360} 34% 18%))`,
           }}
         >
-          <Icon size={isBanner ? 40 : shape === 'poster' ? 32 : 24} strokeWidth={1.5} className="text-white/75" />
+          {isCircle ? (
+            <span className="font-semibold tracking-wide text-white/90" style={{ fontSize: 'clamp(1rem, 30cqw, 2.4rem)' }}>
+              {monogramOf(monogram ?? (item.title || 'OG'))}
+            </span>
+          ) : (
+            <Icon size={isBanner ? 40 : shape === 'poster' ? 32 : 24} strokeWidth={1.5} className="text-white/75" />
+          )}
         </div>
       )}
     </div>

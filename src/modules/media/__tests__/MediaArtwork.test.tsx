@@ -49,12 +49,12 @@ let activeContainer: HTMLDivElement | null = null;
  * The root stays mounted so the test can read the DOM; afterEach cleans up.
  * The MediaArtwork cache is per id, so every case needs a fresh id.
  */
-async function mount(item: OgItem): Promise<HTMLDivElement> {
+async function mount(item: OgItem, props: { shape?: 'circle'; monogram?: string; seed?: string } = {}): Promise<HTMLDivElement> {
   activeContainer = document.createElement('div');
   document.body.appendChild(activeContainer);
   activeRoot = createRoot(activeContainer);
   await act(async () => {
-    activeRoot!.render(<MediaArtwork item={item} />);
+    activeRoot!.render(<MediaArtwork item={item} {...props} />);
   });
   await act(async () => {
     for (let tick = 0; tick < 6; tick += 1) await Promise.resolve();
@@ -96,5 +96,12 @@ describe('MediaArtwork preview requests', () => {
     const container = await mount(item('p2', 'image', 'image/jpeg'));
     const image = container.querySelector('img');
     expect(image?.getAttribute('src')).toBe('data:image/jpeg;base64,PREVIEW');
+  });
+
+  it('shows an artist monogram, not the song cover, in a circular portrait without artwork', async () => {
+    const container = await mount(item('c1', 'audio', 'audio/flac'), { shape: 'circle', monogram: 'Miles Davis', seed: 'Miles Davis' });
+    expect(container.querySelector('img')).toBeNull();
+    expect(container.textContent).toBe('MD');
+    expect(container.querySelector('.rounded-full')).not.toBeNull();
   });
 });

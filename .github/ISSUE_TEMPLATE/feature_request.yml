@@ -3,11 +3,6 @@ description: Suggest a change that makes OG more useful or calmer.
 title: "[Feature]: "
 labels: ["enhancement"]
 body:
-  - type: markdown
-    attributes:
-      value: |
-        Please read [`AGENTS.md`](https://github.com/alpha-1-design/og-app/blob/main/AGENTS.md)
-        first — some behaviours that look odd are deliberate product decisions.
   - type: textarea
     id: problem
     attributes:

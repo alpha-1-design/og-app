@@ -91,6 +91,11 @@ If the fingerprint or checksum does not match, do not install the APK.
 
 ## For maintainers
 
+- Betas keep `versionName "0.2.0"` and use the beta number as `versionCode`
+  (beta.3 ships versionCode 3). The in-app update check reads the GitHub
+  release list, not `releases/latest`, because every beta is a prerelease; it
+  compares the new beta number with the installed `versionCode` so testers on
+  an older beta get offered the newer one.
 - The repository and its releases are public; there is no separate mirror.
 - The release keystore lives in GitHub repository secrets, never in Git.
 - The release keystore lives in GitHub repository secrets, never in Git.

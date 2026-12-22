@@ -31,7 +31,7 @@
 ## Privacy and product checks
 
 - [ ] No account, upload or telemetry was introduced.
-- [ ] `AGENTS.md` product decisions are unchanged (or the change is explained below).
+- [ ] Deliberate product behaviours (see `CONTRIBUTING.md`) are unchanged, or the change is explained below.
 - [ ] No private library data appears in tests, screenshots or logs.
 - [ ] Motion has a reduced-motion path where applicable.
 

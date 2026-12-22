@@ -63,10 +63,10 @@ function starField(value: number, count = 30): string {
   }).join('');
 }
 
-function nebulaSvg(value: number, label: string, title: string, kind: string): string {
-  const deep = 225 + (value % 50);
-  const violet = (deep + 52) % 360;
-  const cyan = (deep + 310) % 360;
+function nebulaSvg(hue: number, value: number, label: string, title: string, kind: string): string {
+  const deep = hue;
+  const violet = (hue + 38 + (value % 44)) % 360;
+  const cyan = (hue + 190 + (value % 90)) % 360;
   const stars = starField(value);
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
@@ -100,9 +100,9 @@ function nebulaSvg(value: number, label: string, title: string, kind: string): s
 </svg>`;
 }
 
-function galaxySvg(value: number, label: string, title: string, kind: string): string {
-  const blue = 205 + (value % 40);
-  const violet = (blue + 62) % 360;
+function galaxySvg(hue: number, value: number, label: string, title: string, kind: string): string {
+  const blue = hue;
+  const violet = (hue + 44 + (value % 46)) % 360;
   const tilt = value % 50 - 25;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
   <defs>
@@ -132,9 +132,9 @@ function galaxySvg(value: number, label: string, title: string, kind: string): s
 </svg>`;
 }
 
-function blackHoleSvg(value: number, label: string, title: string, kind: string): string {
-  const heat = 24 + (value % 28);
-  const cold = 188 + (value % 34);
+function blackHoleSvg(hue: number, value: number, label: string, title: string, kind: string): string {
+  const heat = hue;
+  const cold = (hue + 150 + (value % 60)) % 360;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
   <defs>
     <radialGradient id="bg" cx="0.5" cy="0.5" r="0.75">
@@ -163,8 +163,8 @@ function blackHoleSvg(value: number, label: string, title: string, kind: string)
 </svg>`;
 }
 
-function moonSvg(value: number, label: string, title: string, kind: string): string {
-  const sky = 205 + (value % 35);
+function moonSvg(hue: number, value: number, label: string, title: string, kind: string): string {
+  const sky = hue;
   const craters = Array.from({ length: 6 }, (_, index) => {
     const cx = 300 + ((value + index * 61) % 150) - 75;
     const cy = 250 + ((value * 2 + index * 43) % 150) - 75;
@@ -299,20 +299,20 @@ export function generateCoverSvg(item: OgItem, style: CoverArtStyle = 'galaxy'):
     case 'aurora':
       return auroraSvg(hue, second, third, value, label, title, kind);
     case 'blackhole':
-      return blackHoleSvg(value, label, title, kind);
+      return blackHoleSvg(hue, value, label, title, kind);
     case 'grid':
       return gridSvg(hue, second, value, label, title, kind);
     case 'moon':
-      return moonSvg(value, label, title, kind);
+      return moonSvg(hue, value, label, title, kind);
     case 'nebula':
-      return nebulaSvg(value, label, title, kind);
+      return nebulaSvg(hue, value, label, title, kind);
     case 'riso':
       return risoSvg(hue, second, value, label, title, kind);
     case 'signal':
       return signalSvg(hue, second, value, label, title, kind);
     case 'galaxy':
     default:
-      return galaxySvg(value, label, title, kind);
+      return galaxySvg(hue, value, label, title, kind);
   }
 }
 

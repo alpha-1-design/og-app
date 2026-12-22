@@ -21,6 +21,8 @@ import { useStorageVolumesStore } from '../../store/useStorageVolumesStore';
 import { deviceScanner } from '../../platform/capacitor/deviceScanner';
 import { getPlatform } from '../../platform/runtime';
 import { VideoTrimSheet } from './VideoTrimSheet';
+import { SeriesSheet } from '../../components/movies/SeriesSheet';
+import { buildSeries, type MovieSeries } from '../../services/movieSeries';
 import { MediaActionsSheet } from '../media/MediaActionsSheet';
 import { RenameDialog } from '../../components/ui/RenameDialog';
 import { useBackClose } from '../../services/backNavigation';
@@ -237,6 +239,7 @@ export function MoviesModule({
   const [volumeFilter, setVolumeFilter] = useState('all');
   const [sort, setSort] = useState<MovieSort>('recent');
   const [selected, setSelected] = useState<OgItem | null>(null);
+  const [seriesOpen, setSeriesOpen] = useState<MovieSeries | null>(null);
   const [scanning, setScanning] = useState(false);
   const [scanProgress, setScanProgress] = useState<number | null>(null);
   const [scanCount, setScanCount] = useState<number | null>(null);
@@ -281,6 +284,7 @@ export function MoviesModule({
   }, [genre, movies, organizationId, query, sort, viewing]);
   const continuing = filtered.filter(isInProgress);
   const episodeGroups = useMemo(() => groupEpisodes(movies), [movies]);
+  const seriesGroups = useMemo(() => buildSeries(filtered), [filtered]);
   const selectItem = (item: OgItem) => {
     onSelect?.(item);
     setSelected(item);
@@ -646,6 +650,37 @@ export function MoviesModule({
                 <MovieGrid items={continuing} onSelect={selectItem} onPlay={onPlay} onToggleWatchlist={toggleWatchlist} onLongPress={setActionItem} selectionMode={selectionMode} selectedIds={selectedIds} onToggleSelect={toggleSelected} />
               </section>
             )}
+            {seriesGroups.length > 0 && (
+              <section aria-labelledby="movies-series-rail-title" className="min-w-0">
+                <div className="mb-3 flex items-baseline justify-between gap-3">
+                  <h2 id="movies-series-rail-title" className="og-section-label text-base">Series</h2>
+                  <button
+                    type="button"
+                    onClick={() => setShowSeries(true)}
+                    className="text-xs font-medium text-[var(--accent-movies)]"
+                  >
+                    See all
+                  </button>
+                </div>
+                <ul className="chip-scroller -mx-4 flex gap-4 overflow-x-auto px-4 pb-2 sm:-mx-6 sm:px-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                  {seriesGroups.slice(0, 20).map((entry) => (
+                    <li key={entry.name} className="shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setSeriesOpen(entry)}
+                        aria-label={`Open series ${entry.name}`}
+                        className="group flex w-24 flex-col items-center gap-2 text-center"
+                      >
+                        <span className="block size-24 overflow-hidden rounded-full shadow-md ring-1 ring-[var(--border)] transition-transform duration-200 group-active:scale-95">
+                          <MediaArtwork item={entry.artworkItem} shape="circle" monogram={entry.name} seed={entry.name} />
+                        </span>
+                        <span className="w-full truncate text-xs font-medium">{entry.name}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
             {showSeries && episodeGroups.length > 0 && (
               <section aria-labelledby="movies-series-heading">
                 <h2 id="movies-series-heading" className="mb-3 text-lg font-semibold">Series</h2>
@@ -720,6 +755,14 @@ export function MoviesModule({
           {actionNotice}
           <button type="button" onClick={() => setActionNotice(null)} className="ml-2 font-medium text-[var(--accent-ink)]">Dismiss</button>
         </p>
+      )}
+      {seriesOpen && (
+        <SeriesSheet
+          series={seriesOpen}
+          onClose={() => setSeriesOpen(null)}
+          onPlay={onPlay ? (item, queue) => onPlay(item, queue) : undefined}
+          onSelect={(item) => { setSeriesOpen(null); selectItem(item); }}
+        />
       )}
       {selected && (
         <MediaItemDetail

@@ -68,6 +68,51 @@ describe('MusicModule', () => {
     expect(findHeading(root, 'Abbey Road')).not.toBeNull();
   });
 
+  it('shows circular artist banners and opens all of that artist’s songs', () => {
+    const items = [
+      audioItem('1', 'Blue in Green', 'Kind of Blue', 'Miles Davis', 20, 'Jazz'),
+      audioItem('2', 'So What', 'Kind of Blue', 'Miles Davis', 30, 'Jazz'),
+      audioItem('3', 'Come Together', 'Abbey Road', 'The Beatles', 10, 'Rock'),
+    ];
+    const onPlay = vi.fn();
+    const root = render(<MusicModule items={items} onPlay={onPlay} />);
+
+    const rail = findSection(root, 'Artists');
+    expect(rail).not.toBeNull();
+    expect(rail!.querySelectorAll('button[aria-label^="Open artist"]').length).toBe(2);
+    expect(rail!.querySelector('.rounded-full')).not.toBeNull();
+
+    click(findButton(root, 'Open artist Miles Davis'));
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog?.getAttribute('aria-labelledby')).toBe('artist-sheet-title');
+    expect(dialog?.textContent).toContain('Miles Davis');
+    expect(dialog?.textContent).toContain('Blue in Green');
+    expect(dialog?.textContent).toContain('So What');
+    expect(dialog?.textContent).not.toContain('Come Together');
+
+    click(findButton(root, 'Play So What by Miles Davis'));
+    expect(onPlay).toHaveBeenCalledWith(items[1], [items[1], items[0]]);
+    click(findButton(root, 'Close artist'));
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('shows circular artists in the Artists view instead of a flat list', () => {
+    const items = [
+      audioItem('1', 'Real Song', 'Album', 'Artist One', 10, 'Jazz'),
+      audioItem('2', 'Other Song', 'Record', 'Artist Two', 20, 'Jazz'),
+    ];
+    const root = render(<MusicModule items={items} />);
+
+    click(findButton(root, 'artists'));
+    const grid = findSection(root, 'Artists');
+    expect(grid).not.toBeNull();
+    expect(grid!.querySelectorAll('button[aria-label^="Open artist"]').length).toBe(2);
+    expect(root.querySelector('section[aria-label="Featured album"]')).toBeNull();
+    click(findButton(grid!, 'Open artist Artist Two'));
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Other Song');
+    expect(document.querySelector('[role="dialog"]')?.textContent).not.toContain('Real Song');
+  });
+
   it('opens accessible details and invokes selection and playback callbacks', () => {
     const item = audioItem('1', 'Blue in Green', 'Kind of Blue', 'Miles Davis', 20, 'Jazz');
     const onSelect = vi.fn();

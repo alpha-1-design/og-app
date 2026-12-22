@@ -4,10 +4,9 @@ Thanks for helping make OG calmer and more useful. OG is a **local-first**
 library: nothing is uploaded, there is no account, and privacy fixes are never  
 "just a nice-to-have". Please keep that promise intact.
 
-Before you change anything, read [`AGENTS.md`](AGENTS.md). It records the  
-product decisions that must not be reverted (the one-row Files filters, the  
-gallery grid, voice-note separation, offline legal text, the no-F-Droid rule,  
-and more).
+Some behaviours that look odd are deliberate product decisions: the one-row  
+Files filters, the gallery grid, voice-note separation, offline legal text, the  
+no-F-Droid rule, and more. Do not revert them without explaining why in the PR.
 
 ## Quick start
 
@@ -32,7 +31,6 @@ debug APK in `.github/workflows/build-apk.yml`.
 - [ ] New pure helpers live in `src/services/*` with a `__tests__` sibling; UI behaviour is tested with React Testing Library.
 - [ ] Existing assertions were not weakened to make a suite pass.
 - [ ] Mobile layout was checked at **360 × 800** and a wider phone viewport.
-- [ ] Any change from tester feedback is appended to `HANDOFF.md`.
 - [ ] Anything not verified on a real device is stated plainly in the PR.
 
 Use a short, imperative PR title (`fix(music): keep queue edits gapless`) and  
@@ -84,7 +82,8 @@ py -3.12 docs/media/make-icon-assets.py
 py -3.12 docs/media/make-explainer.py --ffmpeg /path/to/ffmpeg
 ```
 
-Screenshots must come from the real app at 360 × 800; do not stretch them.
+Screenshots must come from the real app at a phone-size viewport (360–390 px
+wide); do not stretch them.
 
 ## Code of conduct
 

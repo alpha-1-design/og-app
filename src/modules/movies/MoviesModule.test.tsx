@@ -113,6 +113,36 @@ describe('MoviesModule', () => {
     expect(findText(root, 'Playback is unavailable until a player is connected.')).not.toBeNull();
   });
 
+  it('shows circular series banners and opens every episode of that series in a full sheet', () => {
+    const items = [
+      videoItem({ id: 'e2', title: 'Second Signal', metadata: { series: 'Night Signals', season: 1, episode: 2, duration: 1800 } }),
+      videoItem({ id: 'e1', title: 'First Signal', metadata: { series: 'Night Signals', season: 1, episode: 1, duration: 1860 } }),
+      videoItem({ id: 'film', title: 'Arrival', metadata: { year: 2016, duration: 7200, genre: 'Science fiction' } }),
+    ];
+    const onPlay = vi.fn();
+    const root = render(<MoviesModule items={items} onSelect={vi.fn()} onPlay={onPlay} />);
+
+    const rail = findSection(root, 'Series');
+    expect(rail).not.toBeNull();
+    expect(rail!.querySelectorAll('button[aria-label^="Open series"]').length).toBe(1);
+    expect(rail!.querySelector('.rounded-full')).not.toBeNull();
+
+    click(findButton(root, 'Open series Night Signals'));
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog?.getAttribute('aria-labelledby')).toBe('series-sheet-title');
+    expect(dialog?.textContent).toContain('Night Signals');
+    expect(dialog?.textContent).toContain('2 episodes');
+    expect(dialog?.textContent).toContain('First Signal');
+    expect(dialog?.textContent).toContain('Second Signal');
+    expect(dialog?.textContent).not.toContain('Arrival');
+    expect(dialog?.className).toContain('h-[100dvh]');
+
+    click(findButton(root, 'Play Second Signal from Night Signals'));
+    expect(onPlay).toHaveBeenCalledWith(items[0], [items[1], items[0]]);
+    click(findButton(root, 'Close series'));
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
   it('sorts movies by title and exposes retry', () => {
     const root = render(<MoviesModule items={[
       videoItem({ id: 'zulu', title: 'Zulu', createdAt: 30 }),
