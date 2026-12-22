@@ -18,14 +18,17 @@ Public beta: [download the signed APK](https://github.com/alpha-1-design/og-app/
 
 ## Screenshots
 
-Captured from the real 360 × 800 phone build with a sample library; the
-Android build renders the same surfaces.
+Captured from the real app at 390 × 844 with a sample library; the Android
+build renders the same surfaces.
 
 | | | |
 | --- | --- | --- |
-| [<img src="docs/screenshots/home.png" alt="Home: sticky board, library summary, continue watching and Explore" width="240">](docs/screenshots/home.png) | [<img src="docs/screenshots/files.png" alt="Files: search, one-row filters and a uniform gallery grid" width="240">](docs/screenshots/files.png) | [<img src="docs/screenshots/music.png" alt="Music: album spotlight, search, filters and track rows" width="240">](docs/screenshots/music.png) |
-| **Home** — sticky board, library at a glance, continue watching | **Files** — search, one scrollable filter row, gallery grid | **Music** — albums, lyrics, queues |
-| [<img src="docs/screenshots/movies.png" alt="Movies: continue watching, posters and resume progress" width="240">](docs/screenshots/movies.png) | [<img src="docs/screenshots/notes.png" alt="Notes: search, filters and note list with excerpts" width="240">](docs/screenshots/notes.png) | |
+| [<img src="docs/screenshots/home.png" alt="Home: library summary, continue watching and Explore" width="240">](docs/screenshots/home.png) | [<img src="docs/screenshots/files.png" alt="Files: search, one-row filters and a uniform gallery grid" width="240">](docs/screenshots/files.png) | [<img src="docs/screenshots/music.png" alt="Music: circular artist banners, search, filters and track rows" width="240">](docs/screenshots/music.png) |
+| **Home** — library at a glance, continue watching | **Files** — search, one scrollable filter row, gallery grid | **Music** — circular artists, songs, lyrics, queues |
+| [<img src="docs/screenshots/artist.png" alt="Artist page: full-screen sheet with a circular portrait, Play, Shuffle and all songs by that artist" width="240">](docs/screenshots/artist.png) | [<img src="docs/screenshots/movies.png" alt="Movies: circular series banners and the movie grid" width="240">](docs/screenshots/movies.png) | [<img src="docs/screenshots/series.png" alt="Series page: full-screen sheet with a circular portrait, Play and every episode in order" width="240">](docs/screenshots/series.png) |
+| **Artist** — tap a circle for every song by that artist | **Movies** — circular series, continue watching, posters | **Series** — tap a circle for every episode in order |
+| [<img src="docs/screenshots/notes.png" alt="Notes: search, filters and note list with excerpts" width="240">](docs/screenshots/notes.png) | | |
+| **Notes** — search, tags, pinned notes | | |
 
 ## What's inside
 
@@ -34,14 +37,16 @@ Android build renders the same surfaces.
   filter row, folders, duplicates, hidden files, integrity checks, archives, and
   a reversible **OG Trash** separate from deleting from the device.
 - **Photos** — full-screen viewer, pinch/pan, editor, set as wallpaper, details.
-- **Music** — songs, albums, artists, playlists, queue, shuffle/repeat, sleep
+- **Music** — circular artist banners that open a full-screen artist page with
+  every song, songs, albums, artists, playlists, queue, shuffle/repeat, sleep
   timer, a five-band equalizer with presets, synced and plain lyrics (stored →
   embedded tags → `.lrc` → in-app LRCLIB search and picker), an in-app cover-art
   picker that saves the chosen cover to the track, voice notes kept out of Songs,
   lock-screen controls.
-- **Movies** — posters (with an in-app poster picker), continue watching,
-  series grouping, resume, playback speed, subtitles and audio track selection,
-  trim, watchlist, delete from anywhere readable.
+- **Movies** — circular series banners that open a full-screen series page
+  with every episode in order, posters (with an in-app poster picker), continue
+  watching, series grouping, resume, playback speed, subtitles and audio track
+  selection, trim, watchlist, delete from anywhere readable.
 - **Notes** — markdown notes, sticky board, tags, search, reminders with native
   alarms, voice-note attachments.
 - **Reader** — PDF (fits the whole page by default, width-fit on request), EPUB,
@@ -103,11 +108,9 @@ and [GIA Cowork](https://gia-cowork.vercel.app) (desktop counterpart).
 
 | File | What it covers |
 | --- | --- |
-| [`AGENTS.md`](AGENTS.md) | Working agreement, commands, and the product decisions that must not be reverted |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Setup, pull-request checklist, reporting bugs and feature ideas |
 | [`docs/PUBLIC_BETA.md`](docs/PUBLIC_BETA.md) | Public signed beta: access, install, verification and feedback |
 | [`docs/TESTING.md`](docs/TESTING.md) | Unit, E2E and device checks; how to read CI results |
-| [`HANDOFF.md`](HANDOFF.md) | Dated status log: what was built, what is verified, tester rounds |
 | [`docs/DOCUMENTS-ROADMAP.md`](docs/DOCUMENTS-ROADMAP.md) | Reader, citations, whiteboard, integrity inspector |
 | [`docs/POWER-ROADMAP.md`](docs/POWER-ROADMAP.md) | Music/Movies power features and waves |
 | [`docs/PRIVACY-ROADMAP.md`](docs/PRIVACY-ROADMAP.md) | Privacy lockdown backlog |

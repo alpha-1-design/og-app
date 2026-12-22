@@ -42,6 +42,16 @@ describe('generated cover art', () => {
     expect(generateCoverDataUrl(track({ id: 'one' }))).not.toBe(generateCoverDataUrl(track({ id: 'two' })));
   });
 
+  it('gives different files their own colour family, not one blue-violet palette', () => {
+    const hues = ['one', 'two', 'three', 'four', 'five'].map((id) => {
+      const svg = generateCoverSvg(track({ id }), 'galaxy');
+      return svg.match(/hsl\((\d+)/)?.[1];
+    });
+    expect(new Set(hues).size).toBe(5);
+    expect(hues.some((hue) => Number(hue) < 180)).toBe(true);
+    expect(hues.some((hue) => Number(hue) > 180)).toBe(true);
+  });
+
   it('renders a distinct local style for every cover option', () => {
     const svgs = COVER_STYLES.map((style) => generateCoverSvg(track(), style));
     const rendered = (style: CoverArtStyle) => generateCoverSvg(track(), style);

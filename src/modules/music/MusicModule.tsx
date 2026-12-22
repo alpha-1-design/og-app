@@ -34,6 +34,8 @@ import { EqualizerSheet } from '../../components/player/EqualizerSheet';
 import { useEqualizerStore } from '../../store/useEqualizerStore';
 import { describeEqualizer } from '../../services/equalizer';
 import { AddToPlaylistSheet, PlaylistsSheet } from '../../components/music/PlaylistSheets';
+import { ArtistSheet } from '../../components/music/ArtistSheet';
+import { buildArtists, type MusicArtist } from '../../services/musicArtists';
 import { usePlaylistStore } from '../../store/usePlaylistStore';
 import { playlistTracks } from '../../services/playlists';
 import type { Playlist } from '../../types/Playlist';
@@ -108,6 +110,7 @@ export function MusicModule({
   const equalizerLabel = useEqualizerStore((state) => describeEqualizer(state.settings));
   const [playlistsOpen, setPlaylistsOpen] = useState(false);
   const [addToPlaylistItem, setAddToPlaylistItem] = useState<OgItem | null>(null);
+  const [artistOpen, setArtistOpen] = useState<MusicArtist | null>(null);
   // Songs first: an album grid made it look as if only the first few dozen
   // tracks existed when a library was large.
   const [view, setView] = useState<MusicView>('songs');
@@ -244,6 +247,8 @@ export function MusicModule({
       return (b.tracks[0]?.createdAt ?? 0) - (a.tracks[0]?.createdAt ?? 0) || a.album.localeCompare(b.album);
     });
   }, [filtered, sort, view]);
+
+  const artistGroups = useMemo(() => buildArtists(filtered), [filtered]);
 
   const selectItem = (item: OgItem) => {
     onSelect?.(item);
@@ -407,7 +412,7 @@ export function MusicModule({
                 type="search"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search songs, artists, albums"
+                placeholder="Search music"
                 className="h-11 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-[var(--muted-2)]"
               />
             </label>
@@ -611,7 +616,7 @@ export function MusicModule({
           </div>
         ) : (
           <div className="space-y-7">
-            {view !== 'songs' && groups.length > 0 && (
+            {view !== 'songs' && view !== 'artists' && groups.length > 0 && (
               <section
                 aria-label="Featured album"
                 className="relative isolate overflow-hidden rounded-2xl bg-[var(--surface-2)] p-4 sm:p-6"
@@ -657,7 +662,62 @@ export function MusicModule({
                 </div>
               </section>
             )}
-            {groups.map((group, groupIndex) => (
+            {view === 'songs' && !voiceNoteView && artistGroups.length > 0 && (
+              <section aria-labelledby="music-artists-title" className="min-w-0">
+                <div className="mb-3 flex items-baseline justify-between gap-3">
+                  <h2 id="music-artists-title" className="og-section-label text-base">Artists</h2>
+                  <button
+                    type="button"
+                    onClick={() => setView('artists')}
+                    className="text-xs font-medium text-[var(--accent-music)]"
+                  >
+                    See all
+                  </button>
+                </div>
+                <ul className="chip-scroller -mx-4 flex gap-4 overflow-x-auto px-4 pb-2 sm:-mx-6 sm:px-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                  {artistGroups.slice(0, 20).map((entry) => (
+                    <li key={entry.name} className="shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setArtistOpen(entry)}
+                        aria-label={`Open artist ${entry.name}`}
+                        className="group flex w-24 flex-col items-center gap-2 text-center"
+                      >
+                        <span className="block size-24 overflow-hidden rounded-full shadow-md ring-1 ring-[var(--border)] transition-transform duration-200 group-active:scale-95">
+                          <MediaArtwork item={entry.artworkItem} shape="circle" monogram={entry.name} seed={entry.name} />
+                        </span>
+                        <span className="w-full truncate text-xs font-medium">{entry.name}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+            {view === 'artists' ? (
+              <section aria-labelledby="music-artist-grid-title">
+                <h2 id="music-artist-grid-title" className="sr-only">Artists</h2>
+                <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+                  {artistGroups.map((entry) => (
+                    <li key={entry.name}>
+                      <button
+                        type="button"
+                        onClick={() => setArtistOpen(entry)}
+                        aria-label={`Open artist ${entry.name}`}
+                        className="group flex w-full flex-col items-center gap-2 rounded-2xl p-3 text-center hover:bg-[var(--hover)]"
+                      >
+                        <span className="block aspect-square w-full max-w-40 overflow-hidden rounded-full shadow-lg ring-1 ring-[var(--border)] transition-transform duration-200 group-active:scale-95">
+                          <MediaArtwork item={entry.artworkItem} shape="circle" monogram={entry.name} seed={entry.name} />
+                        </span>
+                        <span className="block max-w-full truncate text-sm font-semibold">{entry.name}</span>
+                        <span className="block text-xs text-[var(--muted)]">
+                          {entry.tracks.length} {entry.tracks.length === 1 ? 'track' : 'tracks'}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : groups.map((group, groupIndex) => (
               <section key={group.key} aria-labelledby={`music-group-${groupIndex}`}>
                 <div className="mb-2 flex items-baseline justify-between gap-3">
                   <div className="min-w-0">
@@ -794,6 +854,19 @@ export function MusicModule({
       </div>
 
       {equalizerOpen && <EqualizerSheet onClose={() => setEqualizerOpen(false)} />}
+      {artistOpen && (
+        <ArtistSheet
+          artist={artistOpen}
+          onClose={() => setArtistOpen(null)}
+          onPlay={onPlay ? (item, queue) => onPlay(item, queue) : undefined}
+          onSelect={(item) => { setArtistOpen(null); selectItem(item); }}
+          onShuffle={onPlay ? () => {
+            if (!shuffle) toggleShuffle();
+            const pool = artistOpen.tracks;
+            onPlay(pool[Math.floor(Math.random() * pool.length)], pool);
+          } : undefined}
+        />
+      )}
       {playlistsOpen && (
         <PlaylistsSheet
           activeId={playlistId}

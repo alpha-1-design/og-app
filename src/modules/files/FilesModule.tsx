@@ -1327,7 +1327,7 @@ export function FilesModule({
           </div>
 
           {/* One horizontal row on purpose: wrapping pushed the list halfway
-              down the screen on phones. Keep it scrollable — see AGENTS.md. */}
+              down the screen on phones. Keep it scrollable. */}
           <div className={clsx('overflow-hidden transition-all duration-200', chipsHidden ? 'max-h-0 opacity-0' : 'max-h-16 opacity-100')}>
             <div className="chip-scroller -mx-1 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               <div role="group" aria-label="Filter files" className="flex w-max gap-2">
