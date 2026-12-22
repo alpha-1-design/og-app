@@ -1,4 +1,4 @@
-import { APP_VERSION, LATEST_RELEASE_API, RELEASES_URL } from '../config/appInfo';
+import { APP_VERSION, LATEST_RELEASES_API, RELEASES_URL } from '../config/appInfo';
 import { getNativeInstallInfo } from '../platform/capacitor/appInfo';
 import { getPlatform } from '../platform/runtime';
 
@@ -51,6 +51,8 @@ interface GitHubRelease {
   body?: string | null;
   published_at?: string;
   html_url?: string;
+  draft?: boolean;
+  prerelease?: boolean;
   assets?: GitHubAsset[];
 }
 
@@ -74,7 +76,40 @@ export function isNewerVersion(latest: string, current: string): boolean {
   for (let index = 0; index < 3; index += 1) {
     if (next[index] !== installed[index]) return next[index] > installed[index];
   }
-  return isPrerelease(current) && !isPrerelease(latest);
+  const nextPre = prereleaseParts(latest);
+  const installedPre = prereleaseParts(current);
+  if (!nextPre.length) return installedPre.length > 0;
+  if (!installedPre.length) return false;
+  const length = Math.max(nextPre.length, installedPre.length);
+  for (let index = 0; index < length; index += 1) {
+    const a = nextPre[index];
+    const b = installedPre[index];
+    if (a === b) continue;
+    if (a === undefined) return false;
+    if (b === undefined) return true;
+    const aNumeric = /^\d+$/.test(a);
+    const bNumeric = /^\d+$/.test(b);
+    if (aNumeric && bNumeric) return Number(a) > Number(b);
+    if (aNumeric !== bNumeric) return bNumeric;
+    return a > b;
+  }
+  return false;
+}
+
+/**
+ * OG betas keep the release version (`0.2.0`) in versionName and use the beta
+ * number as the Android versionCode (beta.3 ships versionCode 3). Compare that
+ * number with the installed versionCode so a tester on beta.2 is offered
+ * beta.3, while a tester already on beta.3 sees that they are up to date.
+ */
+export function isUpdateAvailable(latest: string, current: string, versionCode = 0): boolean {
+  if (isNewerVersion(latest, current)) return true;
+  const latestBase = parseVersion(latest).join('.');
+  const currentBase = parseVersion(current).join('.');
+  if (latestBase !== currentBase) return false;
+  if (!prereleaseParts(latest).length || prereleaseParts(current).length) return false;
+  const betaNumber = trailingNumber(latest);
+  return versionCode > 0 && betaNumber !== null && betaNumber > versionCode;
 }
 
 export function updateDestination(result: UpdateCheckResult): string {
@@ -112,7 +147,7 @@ export async function checkForUpdate(environment: UpdateEnvironment = {}): Promi
     install = await readInstall().catch(() => FALLBACK_INSTALL);
   }
 
-  const response = await fetcher(LATEST_RELEASE_API, {
+  const response = await fetcher(LATEST_RELEASES_API, {
     headers: { Accept: 'application/vnd.github+json' },
     cache: 'no-store',
   });
@@ -120,14 +155,15 @@ export async function checkForUpdate(environment: UpdateEnvironment = {}): Promi
     throw new Error(`Release check failed (${response.status}).`);
   }
 
-  const payload = (await response.json()) as GitHubRelease;
-  const latest = normalizeRelease(payload);
+  const payload: unknown = await response.json();
+  const latest = selectLatestRelease(payload);
   const currentVersion = install.version || APP_VERSION;
   const channel = channelForInstaller(install.installer, platformKind);
   const result: UpdateCheckResult = {
     currentVersion,
     latest,
-    updateAvailable: latest !== null && isNewerVersion(latest.version, currentVersion),
+    updateAvailable:
+      latest !== null && isUpdateAvailable(latest.version, currentVersion, install.versionCode),
     channel,
     destinationUrl: RELEASES_URL,
     checkedAt: environment.now?.() ?? Date.now(),
@@ -141,8 +177,37 @@ function parseVersion(value: string): number[] {
   return [0, 1, 2].map((index) => (Number.isFinite(parts[index]) ? (parts[index] ?? 0) : 0));
 }
 
-function isPrerelease(value: string): boolean {
-  return /[-+.]?(alpha|beta|rc|pre|dev)/i.test(value);
+function prereleaseParts(value: string): string[] {
+  const withoutPrefix = value.trim().replace(/^v/i, '');
+  const withoutBuild = withoutPrefix.split('+', 1)[0] ?? '';
+  const dash = withoutBuild.indexOf('-');
+  if (dash === -1) return [];
+  return withoutBuild
+    .slice(dash + 1)
+    .toLowerCase()
+    .split('.')
+    .filter((part) => part.length > 0);
+}
+
+function trailingNumber(value: string): number | null {
+  const parts = prereleaseParts(value);
+  for (let index = parts.length - 1; index >= 0; index -= 1) {
+    const part = parts[index] ?? '';
+    if (/^\d+$/.test(part)) return Number(part);
+  }
+  return null;
+}
+
+function selectLatestRelease(payload: unknown): UpdateRelease | null {
+  if (!Array.isArray(payload)) return null;
+  let best: UpdateRelease | null = null;
+  for (const entry of payload as GitHubRelease[]) {
+    if (!entry || entry.draft) continue;
+    const release = normalizeRelease(entry);
+    if (!release) continue;
+    if (!best || isNewerVersion(release.version, best.version)) best = release;
+  }
+  return best;
 }
 
 function normalizeRelease(payload: GitHubRelease): UpdateRelease | null {

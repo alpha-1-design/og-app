@@ -24,20 +24,35 @@ with sync_playwright() as p:
     b = p.chromium.launch(headless=True, executable_path=CHROME, args=["--no-sandbox"] + EXTRA_ARGS)
     pg = b.new_page(viewport={"width": 420, "height": 860})
     errs=[]; pg.on("pageerror", lambda e: errs.append(str(e)))
-    # Keep the updater check deterministic and offline in CI.
+    # Keep the updater check deterministic and offline in CI. The app reads the
+    # release list (not releases/latest) so published prereleases are included.
     pg.route(
-        "https://api.github.com/repos/alpha-1-design/og-app/releases/latest",
+        "https://api.github.com/repos/alpha-1-design/og-app/releases?per_page=20",
         lambda route: route.fulfill(
             status=200,
             content_type="application/json",
-            body=json.dumps({
-                "tag_name": "v0.3.0",
-                "name": "OG 0.3.0",
-                "body": "A test release note for browser checks.",
-                "published_at": "2026-02-01T00:00:00Z",
-                "html_url": "https://github.com/alpha-1-design/og-app/releases/tag/v0.3.0",
-                "assets": [{"name": "og-v0.3.0.apk", "browser_download_url": "https://example.invalid/og.apk"}],
-            }),
+            body=json.dumps([
+                {
+                    "tag_name": "v0.2.0-beta.3",
+                    "name": "OG v0.2.0-beta.3 — public beta",
+                    "body": "A test release note for browser checks.",
+                    "published_at": "2026-12-18T10:45:27Z",
+                    "html_url": "https://github.com/alpha-1-design/og-app/releases/tag/v0.2.0-beta.3",
+                    "draft": False,
+                    "prerelease": True,
+                    "assets": [{"name": "og-v0.2.0-beta.3.apk", "browser_download_url": "https://example.invalid/og.apk"}],
+                },
+                {
+                    "tag_name": "v0.3.0",
+                    "name": "OG 0.3.0",
+                    "body": "A test release note for browser checks.",
+                    "published_at": "2026-02-01T00:00:00Z",
+                    "html_url": "https://github.com/alpha-1-design/og-app/releases/tag/v0.3.0",
+                    "draft": False,
+                    "prerelease": False,
+                    "assets": [{"name": "og-v0.3.0.apk", "browser_download_url": "https://example.invalid/og.apk"}],
+                },
+            ]),
         ),
     )
     pg.goto(URL, wait_until="load"); pg.wait_for_timeout(900)
