@@ -1,0 +1,3 @@
+F-Droid submission build: GPL-3.0-or-later, Fastlane metadata, reproducible release signing setup and Gradle cleanup.
+
+Everything works offline by default: files, gallery, music, movies, notes, PDF/EPUB reader, encrypted vault and reminders. No accounts, ads or telemetry.

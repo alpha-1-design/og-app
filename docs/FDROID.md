@@ -2,7 +2,7 @@
 
 This document holds the draft `fdroiddata` recipe and submission checklist for publishing **OG** (`com.og.library`) on F-Droid.
 
-> **Current status:** OG is **not published on F-Droid yet**. Do not advertise an F-Droid listing in the app or README until the merge request is accepted and the first build succeeds.
+> **Current status:** Ready for submission, pending the `v0.2.0` tag and the `fdroiddata` merge request. OG is **not published on F-Droid yet**. Do not advertise an F-Droid listing in the app or README until the merge request is accepted and the first build succeeds.
 
 ## What was prepared in this repository
 
@@ -17,7 +17,7 @@ This document holds the draft `fdroiddata` recipe and submission checklist for p
 
 ## Draft `fdroiddata` recipe (`metadata/com.og.library.yml`)
 
-Adjust `commit`, `versionName`, and `versionCode` to match the release tag you submit (for example, `v0.2.0-beta.5` / `versionCode 5` once tagged with this F-Droid prep commit).
+Use the `v0.2.0` tag created **after** this F-Droid prep commit (never `v0.2.0-beta.4`, which predates `LICENSE` and the Gradle cleanup).
 
 ```yaml
 AntiFeatures:
@@ -44,29 +44,32 @@ Repo: https://github.com/alpha-1-design/og-app.git
 
 Builds:
   - versionName: 0.2.0
-    versionCode: 4
-    commit: v0.2.0-beta.4
+    versionCode: 5
+    commit: v0.2.0
     subdir: android/app
     sudo:
       - apt-get update
       - apt-get install -y nodejs npm
-    prebuild:
-      - pushd ../..
+    init:
+      - cd ../..
+      - node -v
       - npm ci --legacy-peer-deps
       - npm run build
       - npx cap sync android
-      - popd
     gradle:
       - yes
+    scandelete:
+      - node_modules/
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags
-UpdateCheckData: ^v([0-9]+\.[0-9]+\.[0-9]+)$
 CurrentVersion: 0.2.0
-CurrentVersionCode: 4
+CurrentVersionCode: 5
 ```
 
-> **Node.js version note:** Vite 8 / `package.json` requires Node **22+** (Debian stable's `apt` Node may be older). If the F-Droid build VM ships an older Node, use F-Droid's standard `srclibs` / `nvm` / Node binary pattern documented in `fdroiddata` (or pin `node` via the buildserver recipe recommended during review).
+Why `init` instead of `prebuild`: `dist/` and `android/app/src/main/assets/public/` are gitignored, so the web bundle must be built before F-Droid scans the source. This matches the accepted `com.blackbox.app` recipe. `scandelete: node_modules/` keeps third-party code out of the F-Droid source scan.
+
+> **Node.js version note:** Vite 8 requires Node `^20.19 || >=22.12`. Debian trixie (current F-Droid buildserver base) ships Node 20.19+, which satisfies it. If a build VM reports an older `node -v`, pin Node 22 LTS in `sudo` (for example via NodeSource `setup_22.x` or a checksum-verified official Node tarball) before `init`.
 
 ## Notes for F-Droid reviewers
 
@@ -77,10 +80,9 @@ CurrentVersionCode: 4
 
 ## Submission checklist
 
-1. Commit and push these F-Droid prep changes to `main`.
-2. Tag a fresh release **after** this commit (so the submitted tag contains `LICENSE`, `fastlane/`, clean `android/build.gradle`, and no root APK).
-3. Update `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` to match the new `versionCode`.
-4. Confirm `CI` and `Build APK` pass on that tag.
-5. Check `fdroiddata` guidelines and verify `npm ci --legacy-peer-deps && npm run build && npx cap sync android` + `./gradlew assembleRelease` builds cleanly offline/headless (note: Capacitor/Gradle still fetches Maven dependencies during `build`).
-6. Open a merge request at `https://gitlab.com/fdroid/fdroiddata` adding `metadata/com.og.library.yml` (or request inclusion via the F-Droid RFP issue tracker).
-7. Once F-Droid accepts and publishes OG, replace `og-app`'s `README.md` / `docs/PUBLIC_BETA.md` note ("not on F-Droid") with the live F-Droid link.
+1. Commit and push the `versionCode 5` bump, `changelogs/5.txt`, and updated recipe to `main`.
+2. Tag `v0.2.0` on that commit (so the submitted tag contains `LICENSE`, `fastlane/`, clean `android/build.gradle`, `versionCode 5`, and no root APK).
+3. Confirm `CI` and `Build APK` pass on the `v0.2.0` tag.
+4. Fork `https://gitlab.com/fdroid/fdroiddata`, add `metadata/com.og.library.yml` from the recipe above, and run `fdroid lint com.og.library`, `fdroid rewritemeta com.og.library`, and `fdroid build com.og.library` (or let GitLab CI test the branch).
+5. Open a merge request with the `New App` label, or request inclusion via `https://gitlab.com/fdroid/rfp/issues`.
+6. Once F-Droid accepts and publishes OG, replace the "not on F-Droid" notes in `README.md` and `docs/PUBLIC_BETA.md` with the live F-Droid link.
