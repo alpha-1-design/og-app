@@ -39,12 +39,19 @@ function dismissBootSplash() {
 }
 
 if (document.getElementById('boot-splash')) {
-  const observer = new MutationObserver(() => {
-    if (container.childElementCount === 0) return;
-    observer.disconnect();
-    // A React commit is not a paint: two frames later the real UI is on screen.
+  const revealWhenPainted = () => {
     window.requestAnimationFrame(() => window.requestAnimationFrame(dismissBootSplash));
-  });
-  observer.observe(container, { childList: true });
-  window.setTimeout(dismissBootSplash, 8000);
+  };
+  if (container.childElementCount > 0) {
+    revealWhenPainted();
+  } else {
+    const observer = new MutationObserver(() => {
+      if (container.childElementCount === 0) return;
+      observer.disconnect();
+      // A React commit is not a paint: two frames later the real UI is on screen.
+      revealWhenPainted();
+    });
+    observer.observe(container, { childList: true });
+  }
+  window.setTimeout(dismissBootSplash, 3500);
 }

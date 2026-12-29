@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useBackClose } from '../../services/backNavigation';
 
@@ -30,14 +30,43 @@ interface DragState {
  */
 export function Sheet({ labelledBy, onClose, children, size = 'full', panelClassName = '' }: SheetProps) {
   const panelRef = useRef<HTMLDivElement>(null);
+  const scrimRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragState | null>(null);
   const dragYRef = useRef(0);
-  const [dragY, setDragY] = useState(0);
+  const panelHeightRef = useRef(600);
+  const rafRef = useRef<number | null>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   useBackClose(onClose);
-  dragYRef.current = dragY;
+
+  const applyDragStyles = useCallback((y: number, dragging: boolean) => {
+    const panel = panelRef.current;
+    const scrim = scrimRef.current;
+    if (panel) {
+      if (dragging) {
+        panel.style.transition = 'none';
+        panel.style.willChange = 'transform';
+        panel.style.transform = `translate3d(0, ${y}px, 0)`;
+        panel.style.touchAction = 'none';
+      } else {
+        panel.style.transition = 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)';
+        panel.style.transform = '';
+        panel.style.touchAction = '';
+        panel.style.willChange = '';
+      }
+    }
+    if (scrim) {
+      if (dragging) {
+        const progress = Math.min(1, y / Math.max(1, panelHeightRef.current));
+        scrim.style.transition = 'none';
+        scrim.style.opacity = String(Math.max(0.15, 1 - progress * 0.55));
+      } else {
+        scrim.style.transition = 'opacity 220ms ease-out';
+        scrim.style.opacity = '';
+      }
+    }
+  }, []);
 
   useEffect(() => {
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -69,6 +98,7 @@ export function Sheet({ labelledBy, onClose, children, size = 'full', panelClass
 
     document.addEventListener('keydown', handleKeyDown);
     return () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
       document.removeEventListener('keydown', handleKeyDown);
       document.body.style.overflow = previousOverflow;
       previousFocus?.focus();
@@ -77,7 +107,9 @@ export function Sheet({ labelledBy, onClose, children, size = 'full', panelClass
 
   const beginDrag = useCallback((y: number, pointerId: number | null) => {
     if (size === 'screen') return;
-    dragRef.current = { startY: y, startTime: Date.now(), active: false, pointerId };
+    panelHeightRef.current = panelRef.current?.offsetHeight || 600;
+    dragYRef.current = 0;
+    dragRef.current = { startY: y, startTime: performance.now(), active: false, pointerId };
   }, [size]);
 
   const moveDrag = useCallback((y: number, prevent: () => void) => {
@@ -87,19 +119,33 @@ export function Sheet({ labelledBy, onClose, children, size = 'full', panelClass
     if (dy < 0 || (!drag.active && dy < 6)) return;
     drag.active = true;
     prevent();
-    setDragY(Math.min(dy, (panelRef.current?.offsetHeight ?? 600) * 0.9));
-  }, []);
+    dragYRef.current = Math.min(dy, panelHeightRef.current * 0.9);
+    if (rafRef.current === null) {
+      rafRef.current = requestAnimationFrame(() => {
+        rafRef.current = null;
+        if (dragRef.current?.active) applyDragStyles(dragYRef.current, true);
+      });
+    }
+  }, [applyDragStyles]);
 
   const endDrag = useCallback(() => {
     const drag = dragRef.current;
     dragRef.current = null;
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
     if (!drag?.active) return;
-    const panelHeight = panelRef.current?.offsetHeight ?? 600;
+    const panelHeight = panelHeightRef.current || 600;
     const distance = dragYRef.current;
-    const velocity = distance / Math.max(1, Date.now() - drag.startTime);
-    if (distance > Math.min(140, panelHeight * 0.24) || velocity > 0.5) closeRef.current();
-    setDragY(0);
-  }, []);
+    const velocity = distance / Math.max(1, performance.now() - drag.startTime);
+    dragYRef.current = 0;
+    if (distance > Math.min(140, panelHeight * 0.24) || velocity > 0.5) {
+      closeRef.current();
+      return;
+    }
+    applyDragStyles(0, false);
+  }, [applyDragStyles]);
 
   // Native touch listeners are needed because React's touch handlers are
   // passive: swiping a sheet down must be able to cancel content scrolling.
@@ -150,19 +196,16 @@ export function Sheet({ labelledBy, onClose, children, size = 'full', panelClass
     endDrag();
   };
 
-  const dragging = dragY > 0;
-  const dragProgress = Math.min(1, dragY / Math.max(1, panelRef.current?.offsetHeight ?? 600));
-
   // Portalled to <body> so a transformed or isolated ancestor (module entry
   // animations, cards) can never trap the sheet's z-index and let the page
   // paint over it. z-[80] keeps every sheet above the navigation/player chrome.
   return createPortal(
     <div data-modal-sheet="true" className="fixed inset-0 z-[80] flex items-end justify-center sm:items-center sm:p-6">
       <div
+        ref={scrimRef}
         aria-hidden="true"
         onClick={onClose}
         className="og-sheet-scrim absolute inset-0 bg-[var(--scrim)]"
-        style={dragging ? { opacity: Math.max(0.15, 1 - dragProgress * 0.55) } : undefined}
       />
       <div
         ref={panelRef}
@@ -180,9 +223,7 @@ export function Sheet({ labelledBy, onClose, children, size = 'full', panelClass
             : `max-h-[92dvh] rounded-t-[28px] shadow-2xl sm:rounded-[20px] ${size === 'full' ? 'sm:max-w-2xl' : 'sm:max-w-md'}`
         } ${panelClassName}`}
         style={{
-          transform: dragging ? `translate3d(0, ${dragY}px, 0)` : undefined,
-          transition: dragging ? 'none' : 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1)',
-          touchAction: dragging ? 'none' : undefined,
+          transition: 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)',
         }}
       >
         {size !== 'screen' && (

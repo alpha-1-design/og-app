@@ -52,6 +52,17 @@ describe('buildArtists', () => {
     expect(artists[0].tracks).toHaveLength(2);
   });
 
+  it('merges artist names regardless of casing using the most common casing', () => {
+    const artists = buildArtists([
+      track('1', 'One', { artist: 'Miles Davis' }),
+      track('2', 'Two', { artist: 'miles davis' }),
+      track('3', 'Three', { artist: 'Miles Davis' }),
+    ]);
+    expect(artists).toHaveLength(1);
+    expect(artists[0].name).toBe('Miles Davis');
+    expect(artists[0].tracks).toHaveLength(3);
+  });
+
   it('reads the artists list field when artist is missing', () => {
     expect(artistName(track('1', 'One', { artists: 'Various People' }))).toBe('Various People');
   });

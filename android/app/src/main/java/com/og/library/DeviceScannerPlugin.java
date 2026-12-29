@@ -151,6 +151,7 @@ public class DeviceScannerPlugin extends Plugin {
     private List<String> pendingDeleteIds = Collections.emptyList();
     private ActivityResultLauncher<IntentSenderRequest> deleteRequestLauncher;
     private boolean storageReceiverRegistered;
+    private Set<String> lastMountedVolumes = Collections.emptySet();
     /** Watches MediaStore so a newly landed photo/video/download is not waiting for a manual scan. */
     private ContentObserver mediaObserver;
     private boolean mediaObserverRegistered;
@@ -177,9 +178,32 @@ public class DeviceScannerPlugin extends Plugin {
             if (intent.getData() != null && intent.getData().getPath() != null) {
                 event.put("path", intent.getData().getPath());
             }
+            lastMountedVolumes = currentMountedVolumeIds();
             notifyListeners("storageVolumesChanged", event);
         }
     };
+
+    private Set<String> currentMountedVolumeIds() {
+        Set<String> mounted = new HashSet<>();
+        try {
+            StorageManager manager = (StorageManager) getContext().getSystemService(Context.STORAGE_SERVICE);
+            if (manager == null) return mounted;
+            File primary = Environment.getExternalStorageDirectory();
+            String primaryPath = primary == null ? "" : primary.getAbsolutePath();
+            for (StorageVolume volume : manager.getStorageVolumes()) {
+                if (!Environment.MEDIA_MOUNTED.equals(volume.getState())) continue;
+                File dir = volume.getDirectory();
+                String path = dir == null ? "" : dir.getAbsolutePath();
+                String name = dir == null ? "" : dir.getName();
+                boolean isPrimary = volume.isPrimary() || (!path.isEmpty() && path.equals(primaryPath));
+                String id = isPrimary ? "internal" : (!name.isEmpty() ? name : (!path.isEmpty() ? path : volume.getUuid()));
+                if (id != null && !id.isEmpty()) mounted.add(id);
+            }
+        } catch (RuntimeException ignored) {
+            // Volume inspection is best effort.
+        }
+        return mounted;
+    }
 
     @Override
     public void load() {
@@ -187,8 +211,34 @@ public class DeviceScannerPlugin extends Plugin {
             new ActivityResultContracts.StartIntentSenderForResult(),
             result -> completeMediaDelete(result.getResultCode())
         );
+        lastMountedVolumes = currentMountedVolumeIds();
         registerStorageReceiver();
         registerMediaObserver();
+    }
+
+    @Override
+    protected void handleOnResume() {
+        super.handleOnResume();
+        Set<String> current = currentMountedVolumeIds();
+        boolean added = false;
+        for (String id : current) {
+            if (!lastMountedVolumes.contains(id)) {
+                added = true;
+                break;
+            }
+        }
+        boolean removed = !added && !current.equals(lastMountedVolumes);
+        lastMountedVolumes = current;
+        if (added || removed) {
+            JSObject event = new JSObject();
+            event.put("event", added ? "mounted" : "unmounted");
+            event.put("action", "resumeVolumeDiff");
+            try {
+                notifyListeners("storageVolumesChanged", event);
+            } catch (Exception ignored) {
+                // JS listener may not be attached yet; resume auto-scan covers it.
+            }
+        }
     }
 
     @Override
@@ -251,7 +301,9 @@ public class DeviceScannerPlugin extends Plugin {
         filter.addDataScheme("file");
         try {
             if (Build.VERSION.SDK_INT >= 33) {
-                getContext().registerReceiver(storageReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+                // ACTION_MEDIA_* are protected system broadcasts; RECEIVER_EXPORTED
+                // ensures reliable delivery across Android 13/14+ OEM builds.
+                getContext().registerReceiver(storageReceiver, filter, Context.RECEIVER_EXPORTED);
             } else {
                 getContext().registerReceiver(storageReceiver, filter);
             }

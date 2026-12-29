@@ -475,18 +475,18 @@ export function MusicModule({
                 className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-3 text-sm ${activePlaylist ? MUSIC_ACTIVE_CHIP : 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)]'}`}
               >
                 <ListMusic size={14} aria-hidden="true" /> {activePlaylist ? activePlaylist.name : 'Playlists'}
-                {playlists.length > 0 && !activePlaylist && <span className="text-[11px] text-[var(--muted-2)]">{playlists.length}</span>}
+                {playlists.length > 0 && !activePlaylist && <span className="text-xs text-[var(--muted-2)]">{playlists.length}</span>}
               </button>
               <button
                 type="button"
                 aria-haspopup="dialog"
                 aria-label={`Equalizer, ${equalizerLabel}`}
-                title="Five-band equalizer with presets"
+                title="Ten-band equalizer with presets"
                 onClick={() => setEqualizerOpen(true)}
                 className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border border-[var(--border)] px-3 text-sm text-[var(--muted)] hover:bg-[var(--hover)]"
               >
                 <SlidersHorizontal size={14} aria-hidden="true" /> Equalizer
-                {equalizerLabel !== 'Off' && <span className="text-[11px] text-[var(--accent-ink)]">{equalizerLabel}</span>}
+                {equalizerLabel !== 'Off' && <span className="text-xs text-[var(--accent-ink)]">{equalizerLabel}</span>}
               </button>
               <button
                 type="button"
@@ -802,7 +802,7 @@ export function MusicModule({
                           <span className="h-11 w-11 shrink-0">
                             <MediaArtwork item={item} />
                           </span>
-                          <span className="min-w-0">
+                          <span className="min-w-0 flex-1">
                             <span className="flex items-center gap-1.5 text-sm font-medium">
                               <span className="truncate">{item.title}</span>
                               {item.metadata.favorite === true && (
@@ -810,19 +810,24 @@ export function MusicModule({
                               )}
                             </span>
                             <span className="block truncate text-xs text-[var(--muted)]">
-                              {metadataText(item, 'artist', 'artists') ?? group.artist}
-                              {metadataList(item, 'genres', 'genre')[0] ? ` · ${metadataList(item, 'genres', 'genre')[0]}` : ''}
+                              {[
+                                metadataText(item, 'artist', 'artists') ?? group.artist,
+                                metadataList(item, 'genres', 'genre')[0],
+                              ].filter(Boolean).join(' · ')}
+                              {duration !== undefined && (
+                                <span className="font-mono tabular-nums sm:hidden"> · {formatMediaTime(duration)}</span>
+                              )}
                             </span>
                             {provenance && (
-                              <span className="mt-0.5 block truncate text-[11px] text-[var(--muted-2)]">{provenance}</span>
+                              <span className="mt-0.5 block truncate text-xs text-[var(--muted-2)]">{provenance}</span>
                             )}
                             {(() => {
                               const quality = trackQuality(item);
                               if (!quality.lossless && !quality.hiRes) return null;
                               return (
-                                <span className="mt-0.5 inline-flex gap-1 align-middle">
-                                  {quality.lossless && <span className="rounded bg-[var(--surface-2)] px-1 text-[10px] font-medium">Lossless</span>}
-                                  {quality.hiRes && <span className="rounded bg-[var(--surface-2)] px-1 text-[10px] font-medium">Hi-Res</span>}
+                                <span className="mt-1 inline-flex gap-1 align-middle">
+                                  {quality.lossless && <span className="rounded-md bg-[var(--surface-2)] px-1.5 py-0.5 text-xs font-medium text-[var(--text-2)]">Lossless</span>}
+                                  {quality.hiRes && <span className="rounded-md bg-[var(--accent-music-soft)] px-1.5 py-0.5 text-xs font-medium text-[var(--accent-ink)]">Hi-Res</span>}
                                 </span>
                               );
                             })()}

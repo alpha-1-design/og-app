@@ -134,7 +134,7 @@ export function MediaArtwork({ item, shape = 'square', monogram, seed }: MediaAr
   const [deviceArtwork, setDeviceArtwork] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const Icon = item.kind === 'video' ? Clapperboard : item.kind === 'image' ? ImageIcon : item.kind === 'document' ? FileText : Music2;
-  const generated = generateCoverDataUrl(item, coverStyle);
+  const generated = generateCoverDataUrl(item, coverStyle, { clean: true });
   // Circular portraits are a person, not a file: generated covers carry the song
   // title, so a portrait without real artwork uses a named monogram instead.
   const artwork = declared ?? deviceArtwork ?? (isCircle ? null : generated);

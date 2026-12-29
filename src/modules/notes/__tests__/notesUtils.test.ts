@@ -14,6 +14,7 @@ import {
   readingTime,
   relativeDate,
   removeTag,
+  noteExcerpt,
   snippet,
   sortNotes,
   stripMarkdown,
@@ -116,6 +117,13 @@ describe('snippets and highlight', () => {
       'Title bold and code link',
     );
     expect(snippet('# Title\n\nBody text', 8)).toBe('Title B…');
+  });
+
+  it('strips duplicated leading titles and task markers from noteExcerpt', () => {
+    expect(noteExcerpt('# Weekend plans\n- [ ] Fix the bike light\n- [x] Call shop', 'Weekend plans')).toBe(
+      'Fix the bike light Call shop',
+    );
+    expect(noteExcerpt('# Lemon pasta\nZest two lemons.', 'Recipe: lemon pasta')).toBe('Zest two lemons.');
   });
 
   it('splits text around the first query match', () => {

@@ -15,27 +15,37 @@ export function artistName(item: OgItem): string {
 }
 
 /**
- * Groups tracks by artist, most prolific first, so the circular artist banners
- * and the Artists view show the same people in the same order.
+ * Groups tracks by artist (case-insensitively so "Miles" and "miles" share one
+ * banner), most prolific first, so the circular artist banners and the Artists
+ * view show the same people in the same order.
  */
 export function buildArtists(tracks: OgItem[]): MusicArtist[] {
-  const map = new Map<string, OgItem[]>();
+  const map = new Map<string, { names: Map<string, number>; tracks: OgItem[] }>();
   for (const track of tracks) {
-    const name = artistName(track);
-    const existing = map.get(name);
-    if (existing) existing.push(track);
-    else map.set(name, [track]);
+    const name = artistName(track).trim() || 'Unknown artist';
+    const key = name.toLocaleLowerCase();
+    const existing = map.get(key);
+    if (existing) {
+      existing.names.set(name, (existing.names.get(name) ?? 0) + 1);
+      existing.tracks.push(track);
+    } else {
+      map.set(key, { names: new Map([[name, 1]]), tracks: [track] });
+    }
   }
-  return [...map.entries()]
-    .map(([name, artistTracks]) => ({
-      name,
-      tracks: artistTracks,
-      albums: [...new Set(
-        artistTracks
-          .map((track) => metadataText(track, 'album', 'albumTitle'))
-          .filter((album): album is string => Boolean(album)),
-      )],
-      artworkItem: artistTracks.find((track) => Boolean(mediaArtwork(track))) ?? artistTracks[0],
-    }))
+  return [...map.values()]
+    .map(({ names, tracks: artistTracks }) => {
+      const displayName = [...names.entries()]
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0];
+      return {
+        name: displayName,
+        tracks: artistTracks,
+        albums: [...new Set(
+          artistTracks
+            .map((track) => metadataText(track, 'album', 'albumTitle'))
+            .filter((album): album is string => Boolean(album)),
+        )],
+        artworkItem: artistTracks.find((track) => Boolean(mediaArtwork(track))) ?? artistTracks[0],
+      };
+    })
     .sort((a, b) => b.tracks.length - a.tracks.length || a.name.localeCompare(b.name));
 }

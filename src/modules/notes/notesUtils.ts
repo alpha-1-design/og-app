@@ -329,6 +329,34 @@ export function snippet(body: string, max = 140): string {
   return plain.length > max ? `${plain.slice(0, max - 1)}…` : plain;
 }
 
+/**
+ * Preview text for rows/cards that already show the note title: strips a
+ * duplicated leading heading/title (including "Recipe: Foo" vs "Foo") and
+ * leftover checkbox markers so previews start with actual content.
+ */
+export function noteExcerpt(body: string, title = '', max = 140): string {
+  const normalizedTitle = title.trim().toLocaleLowerCase();
+  const titleCore = normalizedTitle.replace(/^[^:]{2,20}:\s*/, '').trim();
+  const lines = body.replace(/\r\n/g, '\n').split('\n');
+  let start = 0;
+  while (start < lines.length && !lines[start].trim()) start += 1;
+  if (start < lines.length) {
+    const first = stripMarkdown(lines[start]).toLocaleLowerCase();
+    if (
+      first &&
+      (first === normalizedTitle || (titleCore.length >= 3 && first === titleCore))
+    ) {
+      start += 1;
+    }
+  }
+  const rest = lines
+    .slice(start)
+    .join('\n')
+    .replace(/^\s*[-*+]\s+\[[ xX]\]\s*/gm, '')
+    .replace(/\[[ xX]\]\s*/g, '');
+  return snippet(rest, max);
+}
+
 export function highlightParts(
   text: string,
   raw: string,

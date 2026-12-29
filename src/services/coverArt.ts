@@ -288,36 +288,56 @@ function signalSvg(hue: number, second: number, value: number, label: string, ti
 </svg>`;
 }
 
+export interface CoverArtOptions {
+  /** Removes baked-in corner kind/title labels so artwork stays clean under UI overlays and cropped posters. */
+  clean?: boolean;
+}
+
+function stripCornerLabels(svg: string): string {
+  return svg.replace(/\s*<text\s+x="(?:40|42|54)"\s+y="(?:58|166|548)"[^>]*>[\s\S]*?<\/text>/g, '');
+}
+
 /** Deterministic, local cover art for items that arrive without any artwork. */
-export function generateCoverSvg(item: OgItem, style: CoverArtStyle = 'galaxy'): string {
+export function generateCoverSvg(item: OgItem, style: CoverArtStyle = 'galaxy', options?: CoverArtOptions): string {
   const { value, hue, second, third } = seedOf(item);
   const label = escapeXml(initials(item.title || 'OG'));
   const title = (item.title || 'Untitled').slice(0, 26);
   const kind = kindLabel(item.kind);
 
+  let svg: string;
   switch (style) {
     case 'aurora':
-      return auroraSvg(hue, second, third, value, label, title, kind);
+      svg = auroraSvg(hue, second, third, value, label, title, kind);
+      break;
     case 'blackhole':
-      return blackHoleSvg(hue, value, label, title, kind);
+      svg = blackHoleSvg(hue, value, label, title, kind);
+      break;
     case 'grid':
-      return gridSvg(hue, second, value, label, title, kind);
+      svg = gridSvg(hue, second, value, label, title, kind);
+      break;
     case 'moon':
-      return moonSvg(hue, value, label, title, kind);
+      svg = moonSvg(hue, value, label, title, kind);
+      break;
     case 'nebula':
-      return nebulaSvg(hue, value, label, title, kind);
+      svg = nebulaSvg(hue, value, label, title, kind);
+      break;
     case 'riso':
-      return risoSvg(hue, second, value, label, title, kind);
+      svg = risoSvg(hue, second, value, label, title, kind);
+      break;
     case 'signal':
-      return signalSvg(hue, second, value, label, title, kind);
+      svg = signalSvg(hue, second, value, label, title, kind);
+      break;
     case 'galaxy':
     default:
-      return galaxySvg(hue, value, label, title, kind);
+      svg = galaxySvg(hue, value, label, title, kind);
+      break;
   }
+
+  return options?.clean ? stripCornerLabels(svg) : svg;
 }
 
-export function generateCoverDataUrl(item: OgItem, style: CoverArtStyle = 'galaxy'): string {
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(generateCoverSvg(item, style))}`;
+export function generateCoverDataUrl(item: OgItem, style: CoverArtStyle = 'galaxy', options?: CoverArtOptions): string {
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(generateCoverSvg(item, style, options))}`;
 }
 
 export function hasStoredArtwork(item: OgItem): boolean {
@@ -325,6 +345,6 @@ export function hasStoredArtwork(item: OgItem): boolean {
 }
 
 /** Declared artwork first; generated art keeps every item visually complete. */
-export function artworkForItem(item: OgItem, style: CoverArtStyle = 'galaxy'): string | null {
-  return mediaArtwork(item) ?? generateCoverDataUrl(item, style);
+export function artworkForItem(item: OgItem, style: CoverArtStyle = 'galaxy', options?: CoverArtOptions): string | null {
+  return mediaArtwork(item) ?? generateCoverDataUrl(item, style, options);
 }

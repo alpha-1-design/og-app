@@ -188,14 +188,15 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
   const [selectedVideoTrackKey, setSelectedVideoTrackKey] = useState<string | null>(null);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
-  // The whole expanded sheet follows the finger down. The artwork keeps its
-  // own horizontal swipe for changing track; everything else moves as one.
-  const [sheetDrag, setSheetDrag] = useState<{ x: number; y: number; active: boolean }>({ x: 0, y: 0, active: false });
   const [dismissing, setDismissing] = useState(false);
   // The rise-in runs once per open; it is switched off afterwards so a drag
   // never re-triggers it.
   const [entering, setEntering] = useState(true);
   const sheetGesture = useRef<SheetGesture | null>(null);
+  const playerSheetRef = useRef<HTMLDivElement>(null);
+  const artworkSwipeRef = useRef<HTMLDivElement>(null);
+  const titleSwipeRef = useRef<HTMLDivElement>(null);
+  const sheetDragRafRef = useRef<number | null>(null);
   const dismissTimer = useRef(0);
 
   const [scrub, setScrub] = useState<{ direction: 1 | -1; delta: number } | null>(null);
@@ -486,11 +487,56 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
     if (expanded) setEntering(true);
   }, [expanded]);
 
+  const applySheetDrag = (x: number, y: number, axis: 'x' | 'y' | null) => {
+    const sheet = playerSheetRef.current;
+    if (sheet) {
+      sheet.dataset.playerSheet = 'dragging';
+      sheet.style.transition = 'none';
+      sheet.style.willChange = 'transform';
+      sheet.style.transform = `translate3d(0, ${y}px, 0)`;
+      sheet.style.borderRadius = y > 0 ? `${Math.min(28, y * 0.22)}px` : '';
+      sheet.style.boxShadow = y > 0 ? '0 -18px 50px -12px rgba(0, 0, 0, 0.45)' : '';
+    }
+    const swipeTransform = `translate3d(${x * 0.35}px, 0, 0) scale(${axis === 'x' ? 0.985 : 1})`;
+    for (const node of [artworkSwipeRef.current, titleSwipeRef.current]) {
+      if (!node) continue;
+      node.style.transition = 'none';
+      node.style.willChange = 'transform';
+      node.style.transform = swipeTransform;
+    }
+  };
+
+  const resetSheetDrag = (isDismissing = false) => {
+    if (sheetDragRafRef.current !== null) {
+      cancelAnimationFrame(sheetDragRafRef.current);
+      sheetDragRafRef.current = null;
+    }
+    const sheet = playerSheetRef.current;
+    if (sheet) {
+      sheet.dataset.playerSheet = isDismissing ? 'dismissing' : 'resting';
+      sheet.style.transition = `transform ${isDismissing ? SHEET_DISMISS_MS : 420}ms var(--ease-${isDismissing ? 'fast' : 'slow'}-effects), border-radius 420ms var(--ease-slow-effects), box-shadow 420ms var(--ease-slow-effects)`;
+      sheet.style.transform = isDismissing ? 'translate3d(0, 105%, 0)' : 'translate3d(0, 0, 0)';
+      sheet.style.borderRadius = isDismissing ? '28px' : '';
+      sheet.style.boxShadow = isDismissing ? '0 -18px 50px -12px rgba(0, 0, 0, 0.45)' : '';
+      sheet.style.willChange = '';
+    }
+    for (const node of [artworkSwipeRef.current, titleSwipeRef.current]) {
+      if (!node) continue;
+      node.style.transition = 'transform 420ms var(--ease-slow-spatial)';
+      node.style.transform = 'translate3d(0, 0, 0) scale(1)';
+      node.style.willChange = '';
+    }
+  };
+
+  useEffect(() => () => {
+    if (sheetDragRafRef.current !== null) cancelAnimationFrame(sheetDragRafRef.current);
+  }, []);
+
   /** Slides the sheet off the bottom; it continues from wherever a drag let go. */
   const dismissExpanded = () => {
     sheetGesture.current = null;
     setEntering(false);
-    setSheetDrag({ x: 0, y: 0, active: false });
+    resetSheetDrag(true);
     window.clearTimeout(dismissTimer.current);
     if (prefersReducedMotion()) {
       setExpanded(false);
@@ -552,10 +598,17 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
     if (gesture.axis === 'y') {
       // Down is 1:1; up resists so the sheet never leaves a gap above it.
       gesture.y = dy > 0 ? dy : dy * 0.22;
-      setSheetDrag({ x: 0, y: gesture.y, active: true });
+      gesture.x = 0;
     } else {
       gesture.x = dx;
-      setSheetDrag({ x: dx, y: 0, active: true });
+      gesture.y = 0;
+    }
+    if (sheetDragRafRef.current === null) {
+      sheetDragRafRef.current = requestAnimationFrame(() => {
+        sheetDragRafRef.current = null;
+        const active = sheetGesture.current;
+        if (active?.axis) applySheetDrag(active.x, active.y, active.axis);
+      });
     }
   };
 
@@ -564,12 +617,19 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
     if (!gesture || gesture.pointerId !== event.pointerId) return;
     sheetGesture.current = null;
     const { x, y, axis, velocity } = gesture;
-    setSheetDrag({ x: 0, y: 0, active: false });
-    if (cancelled) return;
-    if (axis === 'y') {
-      if (y > SHEET_DISMISS_PX || (y > SHEET_FLING_PX && velocity > SHEET_FLING_VELOCITY)) dismissExpanded();
+    if (cancelled) {
+      resetSheetDrag(false);
       return;
     }
+    if (axis === 'y') {
+      if (y > SHEET_DISMISS_PX || (y > SHEET_FLING_PX && velocity > SHEET_FLING_VELOCITY)) {
+        dismissExpanded();
+        return;
+      }
+      resetSheetDrag(false);
+      return;
+    }
+    resetSheetDrag(false);
     if (axis !== 'x' || !canSwipe) return;
     if (x < -70) next();
     else if (x > 70) previous();
@@ -585,10 +645,6 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
     onDragStart: (event: ReactDragEvent<HTMLElement>) => event.preventDefault(),
   };
 
-  // Rounded corners and a top shadow appear only once the sheet has left home,
-  // so the resting player still reads as a full-screen page. These curves do
-  // not overshoot: a bounce would lift the sheet off the top edge.
-  const sheetLifted = sheetDrag.active || dismissing;
   const sheetStyle: CSSProperties = {
     '--player-primary': palette.primary,
     '--player-glow': palette.glow,
@@ -597,17 +653,11 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
     '--ambient-b': palette.haze,
     '--ambient-c': palette.depth,
     '--ambient-base': 'var(--bg)',
-    transform: `translate3d(0, ${dismissing ? '105%' : `${sheetDrag.y}px`}, 0)`,
-    borderRadius: sheetLifted ? `${Math.min(28, Math.max(0, sheetDrag.y) * 0.22)}px` : undefined,
-    boxShadow: sheetLifted ? '0 -18px 50px -12px rgba(0, 0, 0, 0.45)' : undefined,
-    transition: sheetDrag.active
-      ? 'none'
-      : `transform ${dismissing ? SHEET_DISMISS_MS : 420}ms var(--ease-${dismissing ? 'fast' : 'slow'}-effects), border-radius 420ms var(--ease-slow-effects), box-shadow 420ms var(--ease-slow-effects)`,
+    transform: dismissing ? 'translate3d(0, 105%, 0)' : 'translate3d(0, 0, 0)',
+    borderRadius: dismissing ? '28px' : undefined,
+    boxShadow: dismissing ? '0 -18px 50px -12px rgba(0, 0, 0, 0.45)' : undefined,
+    transition: `transform ${dismissing ? SHEET_DISMISS_MS : 420}ms var(--ease-${dismissing ? 'fast' : 'slow'}-effects), border-radius 420ms var(--ease-slow-effects), box-shadow 420ms var(--ease-slow-effects)`,
   } as CSSProperties;
-  const swipeStyle: CSSProperties = {
-    transform: `translate3d(${sheetDrag.x * 0.35}px, 0, 0) scale(${sheetDrag.active && sheetGesture.current?.axis === 'x' ? 0.985 : 1})`,
-    transition: sheetDrag.active ? 'none' : 'transform 420ms var(--ease-slow-spatial)',
-  };
 
   if (!current) return null;
 
@@ -667,11 +717,12 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
 
       {expanded && (
         <div
+          ref={playerSheetRef}
           data-modal-sheet="true"
-          data-player-sheet={dismissing ? 'dismissing' : sheetDrag.active ? 'dragging' : 'resting'}
+          data-player-sheet={dismissing ? 'dismissing' : 'resting'}
           className={clsx(
             'fixed inset-0 z-50 flex flex-col overflow-hidden bg-[var(--bg)] pl-[var(--safe-area-left)] pr-[var(--safe-area-right)]',
-            !sheetDrag.active && !dismissing && entering && 'og-player-enter',
+            !dismissing && entering && 'og-player-enter',
           )}
           onAnimationEnd={(event) => {
             if (event.animationName === 'og-player-enter') setEntering(false);
@@ -698,7 +749,16 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
               alt=""
               aria-hidden="true"
               className="pointer-events-none absolute object-cover"
-              style={{ zIndex: -9, inset: '-25%', width: '150%', height: '150%', opacity: 0.38, filter: 'blur(58px) saturate(1.3)' }}
+              style={{
+                zIndex: -9,
+                inset: '-25%',
+                width: '150%',
+                height: '150%',
+                opacity: 0.38,
+                filter: 'blur(52px) saturate(1.25)',
+                transform: 'translateZ(0)',
+                willChange: 'transform',
+              }}
             />
           )}
           <div
@@ -742,13 +802,15 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
             <div className="mx-auto flex min-h-full w-full max-w-md flex-col items-center justify-between gap-4 py-2">
               <div className="flex w-full flex-col items-center gap-5">
               <div
+                ref={artworkSwipeRef}
                 role="group"
                 aria-label={canSwipe
                   ? 'Album artwork. Swipe left or right to change track, drag down to close the player.'
                   : 'Album artwork. Drag down to close the player.'}
                 {...sheetHandlers}
                 style={{
-                  ...swipeStyle,
+                  transform: 'translate3d(0, 0, 0) scale(1)',
+                  transition: 'transform 420ms var(--ease-slow-spatial)',
                   touchAction: 'none',
                   boxShadow: `0 36px 70px -32px rgba(0, 0, 0, 0.6), 0 18px 60px -28px ${palette.glow}`,
                 }}
@@ -763,7 +825,16 @@ export function PlayerSurface({ insetBottom = false }: { insetBottom?: boolean }
                 )}
               </div>
 
-              <div className="w-full cursor-grab select-none text-center active:cursor-grabbing" {...sheetHandlers} style={{ ...swipeStyle, touchAction: 'none' }}>
+              <div
+                ref={titleSwipeRef}
+                className="w-full cursor-grab select-none text-center active:cursor-grabbing"
+                {...sheetHandlers}
+                style={{
+                  transform: 'translate3d(0, 0, 0) scale(1)',
+                  transition: 'transform 420ms var(--ease-slow-spatial)',
+                  touchAction: 'none',
+                }}
+              >
                 <h2 className="line-clamp-2 text-[26px] font-semibold leading-tight tracking-[-0.02em]">{current.title}</h2>
                 <p className="mt-1.5 flex min-w-0 items-center justify-center gap-2 text-sm text-[var(--muted)]">
                   <AudioBars playing={isPlaying} size="md" className="text-[var(--accent-music)]" />

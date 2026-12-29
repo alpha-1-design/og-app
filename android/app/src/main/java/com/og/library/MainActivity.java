@@ -17,6 +17,16 @@ public class MainActivity extends BridgeActivity {
     /** Branded frame shown while a backgrounded WebView prepares its first frame on return. */
     private ImageView resumeCover;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private Runnable pendingReveal;
+    private long visualStateToken;
+
+    private void cancelPendingReveal() {
+        visualStateToken += 1;
+        if (pendingReveal != null) {
+            mainHandler.removeCallbacks(pendingReveal);
+            pendingReveal = null;
+        }
+    }
 
     private void buildResumeCover(boolean light) {
         ImageView cover = new ImageView(this);
@@ -70,34 +80,54 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onPause() {
+        cancelPendingReveal();
         // Put the branded frame up before Android freezes the WebView. On return
         // the first visible frame is the mark, never a blank/black WebView surface.
-        if (resumeCover != null) resumeCover.setVisibility(View.VISIBLE);
+        if (resumeCover != null) {
+            resumeCover.bringToFront();
+            resumeCover.setVisibility(View.VISIBLE);
+        }
         super.onPause();
     }
 
     @Override
     public void onResume() {
         super.onResume();
+        cancelPendingReveal();
         final int background = WindowChromePlugin.storedBackground(this);
         getWindow().setBackgroundDrawable(new ColorDrawable(background));
         final WebView webView = getBridge() != null ? getBridge().getWebView() : null;
         if (webView != null) {
             webView.setBackgroundColor(background);
+            webView.setVisibility(View.VISIBLE);
             webView.resumeTimers();
-            webView.requestLayout();
-            webView.invalidate();
             webView.postInvalidateOnAnimation();
         }
         if (resumeCover != null) {
             resumeCover.bringToFront();
             resumeCover.setVisibility(View.VISIBLE);
-            final Runnable reveal = () -> resumeCover.setVisibility(View.GONE);
-            // Two frames is enough for a healthy WebView; the timeout keeps a slow
-            // one from leaving the cover up forever.
-            if (webView != null) webView.post(() -> webView.post(reveal));
-            else mainHandler.post(reveal);
-            mainHandler.postDelayed(reveal, 1500);
+            final long token = visualStateToken;
+            final Runnable reveal = () -> {
+                if (token != visualStateToken || resumeCover == null) return;
+                resumeCover.setVisibility(View.GONE);
+                pendingReveal = null;
+            };
+            pendingReveal = reveal;
+            // Wait for Chromium's actual next painted frame (API 23+), with a
+            // tight 600ms ceiling so a slow renderer never stalls the screen.
+            if (webView != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+                webView.postVisualStateCallback(token, new WebView.VisualStateCallback() {
+                    @Override
+                    public void onComplete(long requestId) {
+                        if (requestId == visualStateToken) mainHandler.post(reveal);
+                    }
+                });
+            } else if (webView != null) {
+                webView.post(() -> webView.post(reveal));
+            } else {
+                mainHandler.post(reveal);
+            }
+            mainHandler.postDelayed(reveal, 600);
         }
     }
 

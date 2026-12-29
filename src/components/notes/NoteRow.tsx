@@ -2,7 +2,7 @@ import { clsx } from 'clsx';
 import { ListChecks, MoreVertical, Pin, RotateCcw, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { OgItem } from '../../types/OgItem';
-import { bodyOf, highlightParts, openTaskCount, relativeDate, snippet } from '../../modules/notes/notesUtils';
+import { bodyOf, highlightParts, noteExcerpt, openTaskCount, relativeDate } from '../../modules/notes/notesUtils';
 import { useBackClose } from '../../services/backNavigation';
 import { IconButton } from './IconButton';
 
@@ -88,7 +88,7 @@ export function NoteRow({
   };
 
   const tasks = openTaskCount(bodyOf(item));
-  const snippetText = snippet(bodyOf(item));
+  const snippetText = noteExcerpt(bodyOf(item), item.title);
   const highlighted = highlightParts(snippetText, query);
 
   const row = (

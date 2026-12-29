@@ -66,6 +66,14 @@ describe('generated cover art', () => {
     expect(rendered('signal')).toContain('<rect x="34"');
   });
 
+  it('omits baked-in corner labels in clean mode for overlays and posters', () => {
+    for (const style of COVER_STYLES) {
+      const clean = generateCoverSvg(track({ title: 'Holiday Photos.zip', kind: 'archive' }), style, { clean: true });
+      expect(clean).not.toContain('Holiday Photos.zip');
+      expect(clean).not.toContain('>ARCHIVE<');
+    }
+  });
+
   it('only marks stored artwork as saved artwork', () => {
     expect(hasStoredArtwork(track())).toBe(false);
     expect(hasStoredArtwork(track({ metadata: { artwork: 'data:image/png;base64,AAA' } }))).toBe(true);

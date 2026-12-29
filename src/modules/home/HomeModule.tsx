@@ -18,6 +18,7 @@ import { mediaDuration } from '../media/metadata';
 import { MediaArtwork } from '../media/MediaArtwork';
 import { countByVolume, volumesForItems } from '../../services/storageVolumes';
 import { useStorageVolumesStore } from '../../store/useStorageVolumesStore';
+import { noteExcerpt } from '../notes/notesUtils';
 
 interface HomeModuleProps {
   items: OgItem[];
@@ -130,11 +131,20 @@ export function HomeModule({ items, onNavigate, onOpenStickyNotes, onPlay, onOpe
       className="mx-auto flex h-full w-full max-w-5xl flex-col gap-6 overflow-y-auto px-4 pb-8 pt-5 text-[var(--text)] sm:px-6"
       aria-labelledby="home-title"
     >
-      <header className="flex items-center justify-end gap-3 md:justify-between">
+      <header className="flex items-center justify-between gap-2.5">
         <h1 id="home-title" className="hidden text-[28px] font-semibold leading-none tracking-[-0.03em] md:block">
           Home
         </h1>
-        <div className="flex items-center gap-2">
+        <button
+          type="button"
+          aria-label="Open Search"
+          onClick={() => onNavigate('search')}
+          className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-left text-sm text-[var(--muted)] transition-colors hover:bg-[var(--hover)] md:hidden"
+        >
+          <Search aria-hidden="true" size={16} className="shrink-0" />
+          <span className="truncate">Search your library</span>
+        </button>
+        <div className="flex shrink-0 items-center gap-2">
           {onOpenStickyNotes && (
             <button
               type="button"
@@ -149,7 +159,7 @@ export function HomeModule({ items, onNavigate, onOpenStickyNotes, onPlay, onOpe
             type="button"
             aria-label="Open Search"
             onClick={() => onNavigate('search')}
-            className="grid size-11 shrink-0 place-items-center rounded-xl border border-[var(--border)] text-[var(--text-2)] transition-colors hover:bg-[var(--hover)]"
+            className="hidden size-11 shrink-0 place-items-center rounded-xl border border-[var(--border)] text-[var(--text-2)] transition-colors hover:bg-[var(--hover)] md:grid"
           >
             <Search aria-hidden="true" size={18} />
           </button>
@@ -171,6 +181,7 @@ export function HomeModule({ items, onNavigate, onOpenStickyNotes, onPlay, onOpe
               const color = typeof note.metadata.stickyColor === 'string' && /^#[0-9a-f]{6}$/i.test(note.metadata.stickyColor)
                 ? note.metadata.stickyColor
                 : '#f3df7f';
+              const body = typeof note.metadata.body === 'string' ? noteExcerpt(note.metadata.body, note.title, 110) : '';
               return (
                 <button
                   key={note.id}
@@ -180,9 +191,11 @@ export function HomeModule({ items, onNavigate, onOpenStickyNotes, onPlay, onOpe
                   style={{ backgroundColor: color }}
                 >
                   <span className="block truncate text-xs font-bold text-[#20211d]">{note.title}</span>
-                  <span className="mt-1 line-clamp-2 block text-[11px] leading-relaxed text-[#20211d]/75">
-                    {typeof note.metadata.body === 'string' ? note.metadata.body : ''}
-                  </span>
+                  {body && (
+                    <span className="mt-1 line-clamp-2 block text-xs leading-relaxed text-[#20211d]/75">
+                      {body}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -267,13 +280,21 @@ export function HomeModule({ items, onNavigate, onOpenStickyNotes, onPlay, onOpe
                   type="button"
                   onClick={() => (onPlay ? onPlay(item) : onNavigate('movies'))}
                   aria-label={`Continue watching ${item.title || 'untitled video'}`}
-                  className="w-40 shrink-0 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 text-left transition-colors hover:bg-[var(--hover)]"
+                  className="group w-48 shrink-0 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] text-left transition-colors hover:bg-[var(--hover)]"
                 >
-                  <span className="block truncate text-sm font-medium">{item.title}</span>
-                  <span className="mt-2 block h-1 overflow-hidden rounded-full bg-[var(--surface-3)]">
-                    <span className="block h-full bg-[var(--accent)]" style={{ width: `${percent}%` }} />
+                  <span className="relative block aspect-[16/10] w-full overflow-hidden bg-[var(--surface-2)]">
+                    <MediaArtwork item={item} shape="banner" />
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-x-0 bottom-0 h-1 bg-black/50"
+                    >
+                      <span className="block h-full bg-[var(--accent-movies)]" style={{ width: `${percent}%` }} />
+                    </span>
                   </span>
-                  <span className="mt-1 block text-xs text-[var(--muted)]">{percent}% watched</span>
+                  <span className="block p-2.5">
+                    <span className="block truncate text-sm font-medium">{item.title}</span>
+                    <span className="mt-0.5 block text-xs text-[var(--muted)]">{percent}% watched</span>
+                  </span>
                 </button>
               );
             })}
