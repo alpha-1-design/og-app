@@ -1,0 +1,4 @@
+- Added circular artist banners and artist sheets in Music.
+- Added circular series banners and episode sheets in Movies.
+- Fixed the beta update check so prerelease-only releases are detected properly.
+- Refreshed app screenshots and dark-theme presentation.

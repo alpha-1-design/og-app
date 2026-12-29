@@ -110,6 +110,7 @@ and [GIA Cowork](https://gia-cowork.vercel.app) (desktop counterpart).
 | --- | --- |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Setup, pull-request checklist, reporting bugs and feature ideas |
 | [`docs/PUBLIC_BETA.md`](docs/PUBLIC_BETA.md) | Public signed beta: access, install, verification and feedback |
+| [`docs/FDROID.md`](docs/FDROID.md) | F-Droid readiness, Fastlane metadata and draft `fdroiddata` recipe |
 | [`docs/TESTING.md`](docs/TESTING.md) | Unit, E2E and device checks; how to read CI results |
 | [`docs/DOCUMENTS-ROADMAP.md`](docs/DOCUMENTS-ROADMAP.md) | Reader, citations, whiteboard, integrity inspector |
 | [`docs/POWER-ROADMAP.md`](docs/POWER-ROADMAP.md) | Music/Movies power features and waves |
@@ -117,6 +118,10 @@ and [GIA Cowork](https://gia-cowork.vercel.app) (desktop counterpart).
 | [`docs/media/README.md`](docs/media/README.md) | Explainer video source and how to regenerate it |
 | [`SECURITY.md`](SECURITY.md) | Supported versions and private vulnerability reports |
 | [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) | How we work together in issues and reviews |
+
+## License
+
+OG is free software licensed under the [GNU General Public License v3.0 or later](LICENSE) (`GPL-3.0-or-later`).
 
 Legal text (Terms and Privacy) ships inside the app at Settings → About → Legal,
 readable offline with no browser.

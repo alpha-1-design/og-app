@@ -98,7 +98,7 @@ export function AboutSection() {
 
   const currentVersion = result?.currentVersion || APP_VERSION;
   const destination = result ? updateDestination(result) : RELEASES_URL;
-  const actionLabel = channel === 'web' ? 'View release notes' : 'View signed release';
+  const actionLabel = channel === 'github' ? 'View signed release' : 'View release notes';
 
   return (
     <>
@@ -117,7 +117,7 @@ export function AboutSection() {
             </span>
           </div>
           <p className="mt-3 text-xs leading-relaxed text-[var(--muted)]">
-            Your notes, files and media stay on this device. OG has no account, no cloud and no telemetry.
+            Your notes, files and media stay on this device. OG has no account, no cloud and no telemetry. Open source under GPL-3.0-or-later.
           </p>
           <div className="mt-4 flex flex-wrap gap-2">
             <a

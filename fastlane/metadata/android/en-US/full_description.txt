@@ -1,0 +1,15 @@
+OG replaces a file manager, gallery, music player, video player, note app and document reader with one private, local-first index on your Android device. No account, no cloud, no ads and no telemetry.
+
+Everything works offline by default:
+
+* Files: browse internal storage, SD cards and granted folders, filter media in one scrollable row, inspect duplicates and hidden files, and use a reversible OG Trash separate from device deletion.
+* Photos: full-screen viewer with pinch/pan, photo editor, wallpaper setter and item details.
+* Music: songs, circular artist banners with artist sheets, albums, playlists, queue, shuffle/repeat, sleep timer, 10-band equalizer with per-output presets and live spectrum, and embedded/.lrc lyrics. Voice notes are kept out of Songs.
+* Movies: posters, circular series banners with episode lists, continue watching, playback speed, subtitles and audio tracks, trim and watchlist.
+* Notes: Markdown notes, sticky board, tags, search, voice-note attachments and native reminder alarms.
+* Reader: PDF (whole-page fit by default), EPUB and plain text with page-turn gestures.
+* Privacy: optional passphrase lock with biometrics, AES-GCM encrypted private vault, screenshot blocking, private lock-screen notifications and on-device crash reports.
+
+Optional online lookups (lyrics from LRCLIB/lyrics.ovh and cover art from iTunes/Deezer) are off by default and only run when enabled in Settings. A manual update check reads the public GitHub release feed only when you tap it.
+
+Permissions note: OG requests optional All files access (MANAGE_EXTERNAL_STORAGE) so it can index non-media files such as PDFs, EPUBs, archives and documents across shared storage. Android/data and Android/obb remain restricted by the OS.
